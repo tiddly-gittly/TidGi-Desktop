@@ -242,19 +242,6 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   conversationReferencesAttachment(agentId: string, contentHash: string): Promise<boolean>;
   getAgentCompactionCandidatePage(agentId: string, options: GetCompactionCandidatePageOptions): Promise<CompactionCandidatePage>;
   getAgentRetainedCompactionControls(agentId: string, options: GetRetainedCompactionControlsOptions): Promise<RetainedCompactionControlPage>;
-  /**
-   * Packaged E2E fixture using the conversation event store, so the renderer
-   * exercises SQLite projections and IPC paging with a long conversation.
-   */
-  seedLongConversationForE2E(input: {
-    conversationId: string;
-    turnCount: number;
-  }): Promise<{
-    conversationId: string;
-    turnCount: number;
-    messageCount: number;
-    compactionCount: number;
-  }>;
   appendLocalConversationEvent(draft: ConversationEventDraft): Promise<ConversationEvent>;
   appendLocalConversationEventsAtomic(drafts: readonly ConversationEventDraft[]): Promise<ConversationEvent[]>;
   insertConversationEventsIfAbsent(events: readonly ConversationEvent[]): Promise<void>;
@@ -442,7 +429,6 @@ export const AgentInstanceServiceIPCDescriptor = {
     deleteConversationTurn: ProxyPropertyType.Function,
     retryConversationTurn: ProxyPropertyType.Function,
     getLatestContextCompactionSummary: ProxyPropertyType.Function,
-    seedLongConversationForE2E: ProxyPropertyType.Function,
     getAgents: ProxyPropertyType.Function,
     getFrameworkConfigSchema: ProxyPropertyType.Function,
     getPromptPreviewAuditDetail: ProxyPropertyType.Function,

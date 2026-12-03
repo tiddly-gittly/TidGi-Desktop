@@ -1,18 +1,23 @@
 import { Given } from '@cucumber/cucumber';
 import { validateConversationTimelineResult } from '@memeloop/react-ui/chat/core';
 import assert from 'node:assert/strict';
+import { insertConversationFixture } from '../supports/insertConversationFixture';
+import { createLongConversationEvents } from '../supports/longConversationFixture';
 import type { ApplicationWorld } from './application';
 
 Given('I seed the active packaged agent with {int} long-conversation turns and repeated compactions', async function(this: ApplicationWorld, turnCount: number) {
   assert(this.currentWindow);
-  const result = await this.currentWindow.evaluate(async requestedTurnCount => {
+  assert(this.app);
+  assert(Number.isSafeInteger(turnCount) && turnCount >= 1 && turnCount <= 20_000, 'Invalid fixture turn count');
+  const conversationId = await this.currentWindow.evaluate(async () => {
     const agents = await window.service.agentInstance.getAgents(1, 20, { closed: false });
     if (agents.length !== 1) throw new Error(`Expected one conversation before seeding, received ${agents.length}`);
-    return window.service.agentInstance.seedLongConversationForE2E({ conversationId: agents[0].id, turnCount: requestedTurnCount });
-  }, turnCount);
-  assert.equal(result.turnCount, turnCount);
-  assert.equal(result.messageCount, turnCount * 2);
-  assert(result.compactionCount >= 2, 'The fixture must retain repeated compactions');
+    return agents[0].id;
+  });
+  const { events, compactionCount } = createLongConversationEvents({ conversationId, turnCount });
+  assert(compactionCount >= 2, 'The fixture must retain repeated compactions');
+  await insertConversationFixture(this.app, events);
+  const result = { conversationId, messageCount: turnCount * 2, compactionCount };
 
   // Verify the durable fixture through the same paged service used by the renderer.
   // UI navigation and residency assertions are separate steps in the feature.

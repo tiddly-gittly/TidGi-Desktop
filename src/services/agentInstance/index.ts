@@ -5,7 +5,6 @@ import { DataSource, Repository } from 'typeorm';
 
 import { USER_DATA_FOLDER } from '@/constants/appPaths';
 import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
-import { isTest } from '@/constants/environment';
 import type { IAgentBrowserService } from '@services/agentBrowser/interface';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
@@ -134,7 +133,6 @@ import * as conversationMessageWindowQueries from './conversationMessageWindowQu
 import * as conversationTimelineQueries from './conversationTimelineQueries';
 import { generateConversationTitle, writeConversationTitle } from './conversationTitle';
 import type { IAgentInstanceService, RendererAgentRunResult } from './interface';
-import { createLongConversationEvents } from './longConversationFixture';
 import { MemeLoopDesktopRuntime } from './runtime/runtime';
 import { createAgentDeviceRpcPendingUserMessage } from './runtime/userMessage';
 import { cleanupMCPClient } from './tools/modelContextProtocol';
@@ -1104,49 +1102,6 @@ export class AgentInstanceService implements IAgentInstanceService {
   ): Promise<RetainedCompactionControlPage> {
     this.ensureRepositories();
     return conversationEventQueries.getRetainedCompactionControls(this.dataSource!, agentId, options);
-  }
-
-  /**
-   * Seed a realistically large durable transcript for packaged renderer E2E.
-   *
-   * This intentionally uses the same canonical remote-merge path as device
-   * sync. It therefore creates raw events, message/detail projections, sparse
-   * timeline checkpoints and revision invalidations exactly as production
-   * would. Only the small fixture request crosses IPC; transcript bytes are
-   * constructed and retained in the main process.
-   */
-  public async seedLongConversationForE2E(input: {
-    conversationId: string;
-    turnCount: number;
-  }): Promise<{
-    conversationId: string;
-    turnCount: number;
-    messageCount: number;
-    compactionCount: number;
-  }> {
-    if (!isTest || process.env.E2E_TEST !== 'true') {
-      throw new Error('seedLongConversationForE2E is available only in packaged E2E');
-    }
-    if (
-      typeof input?.conversationId !== 'string' || input.conversationId.length === 0 || input.conversationId.length > 512 ||
-      !Number.isSafeInteger(input.turnCount) || input.turnCount < 1 || input.turnCount > 20_000
-    ) {
-      throw new TypeError('invalid long-conversation E2E seed request');
-    }
-    this.ensureRepositories();
-    const owner = await this.agentInstanceRepository!.findOne({ where: { id: input.conversationId } });
-    if (!owner) throw new Error('long-conversation E2E seed owner was not found');
-
-    const previousState = await this.getConversationState(input.conversationId);
-    const { events, compactionCount } = createLongConversationEvents(input);
-    await conversationEventStore.insertConversationEventsIfAbsent(this.dataSource!, events);
-    await this.publishConversationInvalidation(input.conversationId, previousState, 'reset');
-    return {
-      conversationId: input.conversationId,
-      turnCount: input.turnCount,
-      messageCount: input.turnCount * 2,
-      compactionCount,
-    };
   }
 
   public async appendLocalConversationEvent(draft: ConversationEventDraft): Promise<ConversationEvent> {
