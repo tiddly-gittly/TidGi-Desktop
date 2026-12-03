@@ -129,7 +129,7 @@ Feature: Shared conversation editing, status and wiki rendering
     And I should see a "restored bold response" element with selector "strong:text-is('WIKI_RENDERED_BOLD')" in frame "[data-testid='assistant-message'] iframe[data-testid='rendered-message']"
 
   @agent @mockOpenAI @conversationEditing @messageAppearance
-  Scenario Outline: <theme> <role> message surfaces and shared tools
+  Scenario Outline: Message surfaces and shared tools work in both themes
     When I use the "<theme>" application theme
     Given I add mock OpenAI responses:
       | response | stream |

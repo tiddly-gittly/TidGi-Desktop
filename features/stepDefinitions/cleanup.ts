@@ -1,4 +1,4 @@
-import { After, Before } from '@cucumber/cucumber';
+import { After, Before, formatterHelpers } from '@cucumber/cucumber';
 import fs from 'fs-extra';
 import { randomBytes } from 'node:crypto';
 import path from 'path';
@@ -15,10 +15,13 @@ import { clearHibernationTestData, clearSubWikiRoutingTestData } from './wiki';
 const testRunIdentifier = process.env.TIDGI_E2E_RUN_ID ??
   `${process.pid.toString(36)}-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
 
-Before(async function(this: ApplicationWorld, { pickle }) {
-  // Initialize scenario-specific paths
+Before(async function(this: ApplicationWorld, { pickle, gherkinDocument }) {
   this.scenarioName = pickle.name;
-  this.scenarioSlug = makeRunScopedScenarioSlug(pickle.name, testRunIdentifier);
+  // An outline's examples can all have the same name. Put the row before the truncated title.
+  const artifactName = pickle.astNodeIds.length > 1
+    ? `L${formatterHelpers.PickleParser.getPickleLocation({ pickle, gherkinDocument }).line}-${path.basename(pickle.uri, '.feature')}-${pickle.name}`
+    : pickle.name;
+  this.scenarioSlug = makeRunScopedScenarioSlug(artifactName, testRunIdentifier);
   this.scenarioTags = pickle.tags.map((tag) => tag.name);
 
   const scenarioRoot = path.resolve(process.cwd(), 'test-artifacts', this.scenarioSlug);
