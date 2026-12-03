@@ -1,5 +1,6 @@
 import { DataTable, Then, When } from '@cucumber/cucumber';
 import { backOff } from 'exponential-backoff';
+import assert from 'node:assert/strict';
 import { parseDataTableRows } from '../supports/dataTable';
 import { CUCUMBER_GLOBAL_TIMEOUT } from '../supports/timeouts';
 import {
@@ -24,6 +25,34 @@ const BACKOFF_OPTIONS = {
 };
 
 const BROWSER_VIEW_RETRY_DELAY_MS = 100;
+
+When('I drag tiddler {string} from {string} to {string} in browser view', async function(this: ApplicationWorld, title: string, source: string, target: string) {
+  assert(this.app);
+  await backOff(async () => {
+    assert(await elementExists(this.app!, source, this.currentWindow), 'Drag source is not ready');
+    assert(await elementExists(this.app!, target, this.currentWindow), 'Drop target is not ready');
+  }, BACKOFF_OPTIONS);
+  const result = await executeTiddlyWikiCode<boolean>(
+    this.app,
+    `(function() {
+    const source = document.querySelector(${JSON.stringify(source)});
+    const target = document.querySelector(${JSON.stringify(target)});
+    if (!(source instanceof HTMLElement) || !(target instanceof HTMLElement) || source.offsetParent === null || target.offsetParent === null) throw new Error('Missing or hidden drag source or target');
+    const dataTransfer = new DataTransfer();
+    source.dispatchEvent(new DragEvent('dragstart', {bubbles:true, cancelable:true, dataTransfer}));
+    try {
+      const payload = dataTransfer.getData('text/vnd.tiddler');
+      if (!payload || JSON.parse(payload).title !== ${JSON.stringify(title)}) throw new Error('Drag source did not produce the expected canonical tiddler payload');
+      for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, {bubbles:true, cancelable:true, dataTransfer}));
+      return true;
+    } finally {
+      source.dispatchEvent(new DragEvent('dragend', {bubbles:true, cancelable:true, dataTransfer}));
+    }
+  })()`,
+    this.currentWindow,
+  );
+  assert.equal(result, true);
+});
 
 type BrowserViewBackgroundMode = 'dark' | 'light';
 
@@ -445,7 +474,7 @@ When('I open tiddler {string} in browser view', async function(this: Application
   const escapedTitleForJs = JSON.stringify(tiddlerTitle);
   await backOff(
     async () => {
-      const result = await executeTiddlyWikiCode<{ success: boolean; error?: string }>(
+      const result = await executeTiddlyWikiCode<{ success: boolean; error?: string; diagnostics?: string[] }>(
         this.app!,
         `(function() {
           const title = ${escapedTitleForJs};
@@ -453,7 +482,15 @@ When('I open tiddler {string} in browser view', async function(this: Application
           if (!tiddler) {
             return { success: false, error: 'Tiddler not loaded: ' + title };
           }
-          try { if ($tw?.wiki?.removeFromStory) $tw.wiki.removeFromStory(title); } catch {}
+          const diagnostics = [];
+          const bestEffortMutation = (label, mutation) => {
+            try { mutation(); } catch (error) {
+              diagnostics.push(label + ': ' + String(error).slice(0, 160));
+            }
+          };
+          bestEffortMutation('removeFromStory', () => {
+            if ($tw?.wiki?.removeFromStory) $tw.wiki.removeFromStory(title);
+          });
           $tw.wiki.addToStory(title, undefined, '$:/StoryList', { openLinkFromOutsideRiver: 'top' });
           if ($tw?.pageWidgetNode?.refresh) {
             const changes = Object.create(null);
@@ -472,10 +509,13 @@ When('I open tiddler {string} in browser view', async function(this: Application
           if (!storyText) {
             return { success: false, error: 'Tiddler has no visible content: ' + title };
           }
-          return { success: true };
+          return { success: true, ...(diagnostics.length > 0 ? { diagnostics } : {}) };
         })()`,
         this.currentWindow,
       );
+      if (result?.diagnostics?.length) {
+        console.warn(`Best-effort browser-view mutations reported: ${result.diagnostics.join('; ').slice(0, 512)}`);
+      }
       if (!result?.success) {
         throw new Error(result?.error ?? `Failed to open tiddler ${tiddlerTitle}`);
       }
@@ -588,13 +628,19 @@ Then('image {string} should be loaded in browser view', async function(this: App
           naturalWidth: number;
           naturalHeight: number;
           canonicalUri: string;
+          diagnostics?: string[];
         }>(
           this.app!,
           `(function() {
               const title = ${JSON.stringify(tiddlerTitle)};
               const container = document.querySelector("[data-tiddler-title='" + title.replace(/'/g, "\\'") + "']");
               if (!container) {
-                try { if (typeof $tw !== 'undefined' && $tw.wiki) $tw.wiki.addToStory(title); } catch {}
+                let mutationDiagnostic = '';
+                try {
+                  if (typeof $tw !== 'undefined' && $tw.wiki) $tw.wiki.addToStory(title);
+                } catch (error) {
+                  mutationDiagnostic = String(error).slice(0, 160);
+                }
                 return {
                   loaded: false,
                   hasContainer: false,
@@ -604,6 +650,7 @@ Then('image {string} should be loaded in browser view', async function(this: App
                   naturalWidth: 0,
                   naturalHeight: 0,
                   canonicalUri: (typeof $tw !== 'undefined' && $tw.wiki && $tw.wiki.getTiddler(title)?.fields?._canonical_uri) || '',
+                  ...(mutationDiagnostic ? { diagnostics: ['addToStory: ' + mutationDiagnostic] } : {}),
                 };
               }
               const image = container.querySelector('img');
@@ -633,8 +680,12 @@ Then('image {string} should be loaded in browser view', async function(this: App
           this.currentWindow,
         );
         lastDiagnostic = JSON.stringify(diagnostic);
+        if (diagnostic?.diagnostics?.length) {
+          console.warn(`Best-effort browser-view mutations reported: ${diagnostic.diagnostics.join('; ').slice(0, 512)}`);
+        }
         isImageLoaded = Boolean(diagnostic?.loaded);
-      } catch {
+      } catch (error) {
+        lastDiagnostic = `renderer read failed: ${String(error).slice(0, 160)}`;
         isImageLoaded = false;
       }
 
