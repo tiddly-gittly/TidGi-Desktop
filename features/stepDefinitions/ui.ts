@@ -292,24 +292,11 @@ Then('the {string} element with selector {string} should have value {string}', a
   }
 });
 
-Then('I should see a(n) {string} element with selector {string} in frame {string}', async function(this: ApplicationWorld, _description: string, selector: string, frame: string) {
-  if (!this.currentWindow) throw new Error('No current window is available');
-  await this.currentWindow.frameLocator(frame).locator(selector).first().waitFor({ state: 'visible', timeout: CUCUMBER_GLOBAL_TIMEOUT });
-});
-
 Then(
   'I should see a(n) {string} element with selector {string} with CSS property {string} equal to {string}',
   async function(this: ApplicationWorld, _description: string, selector: string, property: string, expected: string) {
     assert(this.currentWindow);
     await assertComputedStyle(this.currentWindow.locator(selector).first(), property, expected);
-  },
-);
-
-Then(
-  'I should see a(n) {string} element with selector {string} in frame {string} with CSS property {string} equal to {string}',
-  async function(this: ApplicationWorld, _description: string, selector: string, frame: string, property: string, expected: string) {
-    assert(this.currentWindow);
-    await assertComputedStyle(this.currentWindow.frameLocator(frame).locator(selector).first(), property, expected);
   },
 );
 

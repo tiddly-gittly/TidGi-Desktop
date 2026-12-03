@@ -27,8 +27,8 @@ Feature: MemeLoop shared Agent UI inside a packaged TiddlyWiki renderer
       | sidebar input | [data-testid='memeloop-wiki-agent-sidebar'] [data-testid='agent-message-input'] |
       | sidebar send | [data-testid='memeloop-wiki-agent-sidebar'] [data-testid='agent-send-button'] |
     And there should be 1 open agent conversations
-    And the browser view element "[data-testid='memeloop-wiki-agent-sidebar'].memeloop-tw-chat--sidebar, [data-testid='memeloop-wiki-agent-sidebar'] .memeloop-tw-chat--sidebar" should be narrower than "[data-testid='memeloop-wiki-agent-full']" and at most 480 pixels wide
-    And the browser view element "[data-testid='memeloop-wiki-agent-sidebar'] .memeloop-tw-chat__selectors" should have CSS property "flex-direction" equal to "column"
+    And I execute TiddlyWiki code in browser view: "const sidebar = document.querySelector(`[data-testid='memeloop-wiki-agent-sidebar'].memeloop-tw-chat--sidebar, [data-testid='memeloop-wiki-agent-sidebar'] .memeloop-tw-chat--sidebar`).getBoundingClientRect().width; const full = document.querySelector(`[data-testid='memeloop-wiki-agent-full']`).getBoundingClientRect().width; if (!(sidebar > 0 && sidebar <= 480 && sidebar < full)) throw new Error('Sidebar must be visible, narrower than full view and at most 480px')"
+    And I execute TiddlyWiki code in browser view: "if (getComputedStyle(document.querySelector(`[data-testid='memeloop-wiki-agent-sidebar'] .memeloop-tw-chat__selectors`)).getPropertyValue('flex-direction') !== 'column') throw new Error('Sidebar selectors must stack vertically')"
 
     When I drag tiddler "MemeLoop E2E Attachment" from ".memeloop-e2e-drag-source" to "[data-testid='memeloop-wiki-agent-full'] [data-testid='memeloop-agent-chat']" in browser view
     Then I should see a "full-view attachment" element in browser view with selector "[data-testid='memeloop-wiki-agent-full'] [data-testid='wiki-tiddler-chip-0']:has-text('MemeLoop E2E Attachment')"
@@ -38,8 +38,8 @@ Feature: MemeLoop shared Agent UI inside a packaged TiddlyWiki renderer
       | element description | selector |
       | full response | [data-testid='memeloop-wiki-agent-full'] [data-testid='message-bubble']:has-text('WIKI_SHARED_RESPONSE_ONE') |
       | sidebar response | [data-testid='memeloop-wiki-agent-sidebar'] [data-testid='message-bubble']:has-text('WIKI_SHARED_RESPONSE_ONE') |
-    And there should be 2 elements in browser view matching "[data-testid='memeloop-wiki-agent-full'] [data-testid='message-bubble']"
-    And there should be 2 elements in browser view matching "[data-testid='memeloop-wiki-agent-sidebar'] [data-testid='message-bubble']"
+    And I execute TiddlyWiki code in browser view: "if (document.querySelectorAll(`[data-testid='memeloop-wiki-agent-full'] [data-testid='message-bubble']`).length !== 2) throw new Error('Expected 2 chat bubbles in full view')"
+    And I execute TiddlyWiki code in browser view: "if (document.querySelectorAll(`[data-testid='memeloop-wiki-agent-sidebar'] [data-testid='message-bubble']`).length !== 2) throw new Error('Expected 2 chat bubbles in sidebar')"
     And the last AI request user message should contain "MemeLoop E2E Attachment"
     And the last AI request user message should contain "MEMELOOP_REAL_TIDDLER_CONTENT_8f4d2b"
 
@@ -51,7 +51,7 @@ Feature: MemeLoop shared Agent UI inside a packaged TiddlyWiki renderer
       | element description | selector |
       | full response | [data-testid='memeloop-wiki-agent-full'] [data-testid='message-bubble']:has-text('WIKI_SHARED_RESPONSE_TWO') |
       | sidebar response | [data-testid='memeloop-wiki-agent-sidebar'] [data-testid='message-bubble']:has-text('WIKI_SHARED_RESPONSE_TWO') |
-    And there should be 4 elements in browser view matching "[data-testid='memeloop-wiki-agent-full'] [data-testid='message-bubble']"
-    And there should be 4 elements in browser view matching "[data-testid='memeloop-wiki-agent-sidebar'] [data-testid='message-bubble']"
+    And I execute TiddlyWiki code in browser view: "if (document.querySelectorAll(`[data-testid='memeloop-wiki-agent-full'] [data-testid='message-bubble']`).length !== 4) throw new Error('Expected 4 chat bubbles in full view')"
+    And I execute TiddlyWiki code in browser view: "if (document.querySelectorAll(`[data-testid='memeloop-wiki-agent-sidebar'] [data-testid='message-bubble']`).length !== 4) throw new Error('Expected 4 chat bubbles in sidebar')"
     And the last AI request user message should contain "MemeLoop E2E Attachment"
     And the last AI request user message should contain "MEMELOOP_REAL_TIDDLER_CONTENT_8f4d2b"

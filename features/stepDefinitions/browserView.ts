@@ -54,44 +54,6 @@ When('I drag tiddler {string} from {string} to {string} in browser view', async 
   assert.equal(result, true);
 });
 
-Then('there should be {int} elements in browser view matching {string}', async function(this: ApplicationWorld, expected: number, selector: string) {
-  assert(this.app);
-  await backOff(async () => {
-    const count = await executeTiddlyWikiCode<number>(this.app!, `document.querySelectorAll(${JSON.stringify(selector)}).length`, this.currentWindow);
-    assert.equal(count, expected, selector);
-  }, BACKOFF_OPTIONS);
-});
-
-Then(
-  'the browser view element {string} should have CSS property {string} equal to {string}',
-  async function(this: ApplicationWorld, selector: string, property: string, expected: string) {
-    assert(this.app);
-    await backOff(async () => {
-      const value = await executeTiddlyWikiCode<string>(
-        this.app!,
-        `getComputedStyle(document.querySelector(${JSON.stringify(selector)})).getPropertyValue(${JSON.stringify(property)})`,
-        this.currentWindow,
-      );
-      assert.equal(value, expected, `${selector}: ${property}`);
-    }, BACKOFF_OPTIONS);
-  },
-);
-
-Then(
-  'the browser view element {string} should be narrower than {string} and at most {int} pixels wide',
-  async function(this: ApplicationWorld, selector: string, reference: string, maximum: number) {
-    assert(this.app);
-    await backOff(async () => {
-      const widths = await executeTiddlyWikiCode<number[]>(
-        this.app!,
-        `[${JSON.stringify(selector)}, ${JSON.stringify(reference)}].map(selector => document.querySelector(selector).getBoundingClientRect().width)`,
-        this.currentWindow,
-      );
-      assert(widths && widths[0] > 0 && widths[0] <= maximum && widths[0] < widths[1], `Unexpected widths: ${JSON.stringify(widths)}`);
-    }, BACKOFF_OPTIONS);
-  },
-);
-
 type BrowserViewBackgroundMode = 'dark' | 'light';
 
 function parseRgbColor(backgroundColor: string): { alpha: number; red: number; green: number; blue: number } | undefined {

@@ -110,7 +110,7 @@ Feature: Shared conversation editing, status and wiki rendering
     And I type "Render HTML safely" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see 2 messages in chat history
-    And I should see a "rendered HTML marker" element with selector "strong:has-text('HTML_RENDERED')" in frame "[data-testid='assistant-message'] iframe[data-testid='rendered-message']"
+    And I should see a "rendered HTML marker" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:has-text('HTML_RENDERED')"
     And the window property "chatScriptExecuted" should be unset in the host and frame "[data-testid='assistant-message'] iframe[data-testid='rendered-message']" after rendering "strong"
 
   @agent @mockOpenAI @conversationEditing
@@ -123,10 +123,10 @@ Feature: Shared conversation editing, status and wiki rendering
     And I type "Render a wiki response" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see 2 messages in chat history
-    And I should see a "rendered bold response" element with selector "strong:text-is('WIKI_RENDERED_BOLD')" in frame "[data-testid='assistant-message'] iframe[data-testid='rendered-message']"
+    And I should see a "rendered bold response" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:text-is('WIKI_RENDERED_BOLD')"
     When I reload the current window
     Then I should see a "selected wiki" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']:text-is('wiki')"
-    And I should see a "restored bold response" element with selector "strong:text-is('WIKI_RENDERED_BOLD')" in frame "[data-testid='assistant-message'] iframe[data-testid='rendered-message']"
+    And I should see a "restored bold response" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:text-is('WIKI_RENDERED_BOLD')"
 
   @agent @mockOpenAI @conversationEditing @messageAppearance
   Scenario Outline: Message surfaces and shared tools work in both themes
@@ -139,7 +139,7 @@ Feature: Shared conversation editing, status and wiki rendering
     And I type "''TOOLBAR_QUESTION''" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see 2 messages in chat history
-    And I should see a "rendered toolbar reply" element with selector "strong:text-is('TOOLBAR_REPLY')" in frame "[data-testid='assistant-message'] iframe[data-testid='rendered-message']"
+    And I should see a "rendered toolbar reply" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:text-is('TOOLBAR_REPLY')"
     And I should not see a "pending run" element with selector "[data-testid='assistant-run-status']"
     And the element with selector "<root> iframe[data-testid='rendered-message']" should be at most 30 pixels high
     And I should not see a "toolbar inside user surface" element with selector "[data-testid='user-message-surface'] [data-testid='message-toolbar']"
@@ -197,28 +197,28 @@ Feature: Shared conversation editing, status and wiki rendering
     And I press "Enter" key
     Then I should see 2 messages in chat history
     And I should not see a "pending run" element with selector "[data-testid='assistant-run-status']"
-    And I should see an "expanded local variable" element with selector "tbody tr:has-text('变量已展开')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see an "expanded parameterized macro" element with selector "tbody tr:has-text('欢迎，宏已展开！')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "computed filter" element with selector "tbody tr:has-text('过滤器计算'):has-text('5')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "transcluded wiki field" element with selector "tbody tr:has-text('核心条目字段转入'):has(td:text-matches('[0-9]+[.][0-9]+[.][0-9]+'))" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see an "exact two item list" element with selector "ul:has(li:nth-child(1):text-is('Alpha')):has(li:nth-child(2):text-is('Beta')):not(:has(li:nth-child(3)))" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "bold table cell" element with selector "table strong:text-is('加粗')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see an "italic table cell" element with selector "table em:text-is('斜体')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "blockquote expansion" element with selector "blockquote:has-text('变量已展开')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "table border" element with selector "td" in frame "<root> iframe[data-testid='rendered-message']" with CSS property "border-top-style" equal to "solid"
+    And I should see an "expanded local variable" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> tbody tr:has-text('变量已展开')"
+    And I should see an "expanded parameterized macro" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> tbody tr:has-text('欢迎，宏已展开！')"
+    And I should see a "computed filter" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> tbody tr:has-text('过滤器计算'):has-text('5')"
+    And I should see a "transcluded wiki field" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> tbody tr:has-text('核心条目字段转入'):has(td:text-matches('[0-9]+[.][0-9]+[.][0-9]+'))"
+    And I should see an "exact two item list" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> ul:has(li:nth-child(1):text-is('Alpha')):has(li:nth-child(2):text-is('Beta')):not(:has(li:nth-child(3)))"
+    And I should see a "bold table cell" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table strong:text-is('加粗')"
+    And I should see an "italic table cell" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table em:text-is('斜体')"
+    And I should see a "blockquote expansion" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> blockquote:has-text('变量已展开')"
+    And I should see a "table border" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> td" with CSS property "border-top-style" equal to "solid"
     And I should not see a "source toggle" element with selector "<root> [data-testid='message-render-toggle']"
     When I hover on a "rendered message" element with selector "<root>"
     And I capture the current window as "advanced-wiki-<theme>-<role>.png"
     When I reload the current window
-    Then I should see an "expanded local variable after reload" element with selector "tbody tr:has-text('变量已展开')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see an "expanded macro after reload" element with selector "tbody tr:has-text('欢迎，宏已展开！')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "computed filter after reload" element with selector "tbody tr:has-text('过滤器计算'):has-text('5')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "transcluded wiki field after reload" element with selector "tbody tr:has-text('核心条目字段转入'):has(td:text-matches('[0-9]+[.][0-9]+[.][0-9]+'))" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see an "exact list after reload" element with selector "ul:has(li:nth-child(1):text-is('Alpha')):has(li:nth-child(2):text-is('Beta')):not(:has(li:nth-child(3)))" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "bold cell after reload" element with selector "table strong:text-is('加粗')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see an "italic cell after reload" element with selector "table em:text-is('斜体')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "blockquote after reload" element with selector "blockquote:has-text('变量已展开')" in frame "<root> iframe[data-testid='rendered-message']"
-    And I should see a "table border after reload" element with selector "td" in frame "<root> iframe[data-testid='rendered-message']" with CSS property "border-top-style" equal to "solid"
+    Then I should see an "expanded local variable after reload" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> tbody tr:has-text('变量已展开')"
+    And I should see an "expanded macro after reload" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> tbody tr:has-text('欢迎，宏已展开！')"
+    And I should see a "computed filter after reload" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> tbody tr:has-text('过滤器计算'):has-text('5')"
+    And I should see a "transcluded wiki field after reload" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> tbody tr:has-text('核心条目字段转入'):has(td:text-matches('[0-9]+[.][0-9]+[.][0-9]+'))"
+    And I should see an "exact list after reload" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> ul:has(li:nth-child(1):text-is('Alpha')):has(li:nth-child(2):text-is('Beta')):not(:has(li:nth-child(3)))"
+    And I should see a "bold cell after reload" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table strong:text-is('加粗')"
+    And I should see an "italic cell after reload" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table em:text-is('斜体')"
+    And I should see a "blockquote after reload" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> blockquote:has-text('变量已展开')"
+    And I should see a "table border after reload" element with selector "<root> iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> td" with CSS property "border-top-style" equal to "solid"
     And I should not see a "source toggle after reload" element with selector "<root> [data-testid='message-render-toggle']"
     When I hover on a "restored message" element with selector "<root>"
     And I capture the current window as "advanced-wiki-<theme>-<role>-restored.png"
