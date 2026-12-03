@@ -129,7 +129,7 @@ Feature: Shared conversation editing, status and wiki rendering
     And I should see a "restored bold response" element with selector "strong:text-is('WIKI_RENDERED_BOLD')" in frame "[data-testid='assistant-message'] iframe[data-testid='rendered-message']"
 
   @agent @mockOpenAI @conversationEditing @messageAppearance
-  Scenario Outline: Message surfaces and shared tools work in both themes
+  Scenario Outline: <theme> <role> message surfaces and shared tools
     When I use the "<theme>" application theme
     Given I add mock OpenAI responses:
       | response | stream |
@@ -150,16 +150,15 @@ Feature: Shared conversation editing, status and wiki rendering
     When I hover on a "message" element with selector "<root>"
     Then I should see a "revealed toolbar" element with selector "<root> [data-testid='message-toolbar']" with CSS property "opacity" equal to "1"
     And I capture the current window as "message-<theme>-<role>-hover.png"
-    Given I clear the clipboard
+    Given I observe copy actions in the current window
     When I click on a "copy source" element with selector "<root> [data-testid='message-copy']"
-    Then the clipboard should contain exactly "<source>"
+    Then the current window should have copied exactly "<source>"
     When I focus on a "chat input" element with selector "[data-testid='agent-message-input']"
     And I hover on a "chat input" element with selector "[data-testid='agent-message-input']"
     And I focus on a "copy source" element with selector "<root> [data-testid='message-copy']"
     Then I should see a "keyboard revealed toolbar" element with selector "<root> [data-testid='message-toolbar']" with CSS property "opacity" equal to "1"
-    Given I clear the clipboard
     When I press "Enter" key
-    Then the clipboard should contain exactly "<source>"
+    Then the current window should have copied exactly "<source>"
     And I should not see a "source toggle" element with selector "<root> [data-testid='message-render-toggle']"
     When I hover on a "user message" element with selector "[data-memeloop-turn-anchor='true']"
     And I click on an "edit message" element with selector "[data-testid='message-edit']"
@@ -176,9 +175,8 @@ Feature: Shared conversation editing, status and wiki rendering
     And I hover on a "chat input" element with selector "[data-testid='agent-message-input']"
     Then I should see an "always visible touch toolbar" element with selector "<root> [data-testid='message-toolbar']" with CSS property "opacity" equal to "1"
     And I capture the current window as "message-<theme>-<role>-narrow-touch.png"
-    Given I clear the clipboard
     When I tap on a "copy source" element with selector "<root> [data-testid='message-copy']"
-    Then the clipboard should contain exactly "<source>"
+    Then the current window should have copied exactly "<source>"
 
     Examples:
       | theme | role | root | surface | source |

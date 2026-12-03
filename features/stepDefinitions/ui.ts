@@ -13,7 +13,6 @@ const UI_ACTION_TIMEOUT = Math.max(1000, CUCUMBER_GLOBAL_TIMEOUT - 1000);
 const UI_ASSERT_TIMEOUT = Math.max(1000, CUCUMBER_GLOBAL_TIMEOUT - 5000);
 
 const elementSnapshots = new WeakMap<ApplicationWorld, Map<string, { text: string | null; attribute: string | null }[]>>();
-const originalClipboards = new WeakMap<ApplicationWorld, string>();
 const touchSessions = new WeakMap<ApplicationWorld, CDPSession>();
 
 Then(
@@ -58,20 +57,33 @@ Then(/^I should (see|no longer see) "([^"]+)" text in "([^"]+)" or its frames$/,
   }, { numOfAttempts: Math.ceil(UI_ASSERT_TIMEOUT / 100), startingDelay: 100, timeMultiple: 1, maxDelay: 100 });
 });
 
-Given('I clear the clipboard', async function(this: ApplicationWorld) {
-  assert(this.app);
-  if (!originalClipboards.has(this)) originalClipboards.set(this, await this.app.evaluate(({ clipboard }) => clipboard.readText()));
-  await this.app.evaluate(({ clipboard }) => {
-    clipboard.clear();
+Given('I observe copy actions in the current window', async function(this: ApplicationWorld) {
+  assert(this.currentWindow);
+  await this.currentWindow.evaluate(() => {
+    // The OS clipboard is shared with other scenarios and the developer.
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          document.documentElement.dataset.e2eCopiedText = text;
+        },
+      },
+    });
   });
 });
 
-Then('the clipboard should contain exactly {string}', async function(this: ApplicationWorld, expected: string) {
-  assert(this.app);
-  await backOff(async () => {
-    const actual = await this.app!.evaluate(({ clipboard }) => clipboard.readText());
-    assert(actual === expected, `Clipboard differs from expected text; actual length=${actual.length}`);
-  }, { numOfAttempts: 20, startingDelay: 100, timeMultiple: 1, maxDelay: 100 });
+Then('the current window should have copied exactly {string}', async function(this: ApplicationWorld, expected: string) {
+  assert(this.currentWindow);
+  await this.currentWindow.waitForFunction(
+    text => {
+      const { dataset } = document.documentElement;
+      if (dataset.e2eCopiedText !== text) return false;
+      delete dataset.e2eCopiedText;
+      return true;
+    },
+    expected,
+    { timeout: UI_ASSERT_TIMEOUT },
+  );
 });
 
 When('I use a touch viewport of {int} by {int}', async function(this: ApplicationWorld, width: number, height: number) {
@@ -97,19 +109,10 @@ When('I tap on a(n) {string} element with selector {string}', async function(thi
 
 After(async function(this: ApplicationWorld) {
   const session = touchSessions.get(this);
-  try {
-    if (session) {
-      await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-      await session.send('Emulation.clearDeviceMetricsOverride');
-      await session.detach();
-    }
-  } finally {
-    const original = originalClipboards.get(this);
-    if (original !== undefined && this.app) {
-      await this.app.evaluate(({ clipboard }, text) => {
-        clipboard.writeText(text);
-      }, original);
-    }
+  if (session) {
+    await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await session.send('Emulation.clearDeviceMetricsOverride');
+    await session.detach();
   }
 });
 
