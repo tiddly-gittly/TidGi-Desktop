@@ -100,6 +100,7 @@ export enum PreferenceSections {
   updates = 'updates',
   wiki = 'wiki',
   externalAPI = 'externalAPI',
+  defaultModels = 'defaultModels',
   aiAgent = 'aiAgent',
   workspaceGroups = 'workspaceGroups',
 }

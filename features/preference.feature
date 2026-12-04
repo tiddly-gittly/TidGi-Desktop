@@ -50,17 +50,19 @@ Feature: TidGi Preference
     And I clear text in "output modalities input" element with selector "[data-testid='model-output-modalities-input']"
     And I type "image" in "output modalities input" element with selector "[data-testid='model-output-modalities-input']"
     When I click on a "save model button" element with selector "[data-testid='save-new-model-button']"
-    # Step 9: Verify the default model selected for each capability.
-    Then I should see "model assignments and chips" elements with selectors:
+    Then I should see "provider model chips" elements with selectors:
+      | element description              | selector                                                                          |
+      | language model chip              | [data-testid='model-chip-test-model']                                             |
+      | embedding model chip             | [data-testid='model-chip-test-embedding-model']                                   |
+      | speech model chip                | [data-testid='model-chip-test-speech-model']                                      |
+      | image model chip                 | [data-testid='model-chip-test-image-model']                                       |
+    When I click on a "default models section" element with selector "[data-testid='preference-section-defaultModels']"
+    Then I should see "model assignments" elements with selectors:
       | element description              | selector                                                                          |
       | default language model input     | [data-testid='default-model-selector'] input[value='test-model']                  |
       | default embedding model input    | [data-testid='embedding-model-selector'] input[value='test-embedding-model']      |
       | default speech model input       | [data-testid='speech-model-selector'] input[value='test-speech-model']            |
       | default image model input        | [data-testid='image-generation-model-selector'] input[value='test-image-model']   |
-      | language model chip              | [data-testid='model-chip-test-model']                                             |
-      | embedding model chip             | [data-testid='model-chip-test-embedding-model']                                   |
-      | speech model chip                | [data-testid='model-chip-test-speech-model']                                      |
-      | image model chip                 | [data-testid='model-chip-test-image-model']                                       |
     # Step 10: Close preferences window
     When I close "preferences" window
     And I ensure test ai settings exists
