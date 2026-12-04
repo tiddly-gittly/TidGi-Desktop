@@ -44,9 +44,9 @@ describe('new chat tab entry points', () => {
     render(<TabListDropdown />);
     const user = userEvent.setup();
     await user.click(screen.getByTestId('tab-list-button'));
-    await user.click(await screen.findByTestId('tab-list-agent-management'));
+    await user.click(await screen.findByTestId('create-new-agent-button'));
     await waitFor(() => {
-      expect(addTab).toHaveBeenCalledWith(TabType.NEW_TAB);
+      expect(addTab).toHaveBeenCalledWith(TabType.CREATE_NEW_AGENT);
     });
   });
   it('edits a chat definition from the compact tab dropdown', async () => {

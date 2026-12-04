@@ -405,13 +405,9 @@
     "Title": "выбор модели"
   },
   "NewTab": {
-    "CreateDefaultAgent": "Создать агента по умолчанию",
-    "CreateInstance": "создать экземпляр",
     "CreateNewAgent": "Создать нового интеллектуального агента",
     "EditDefinition": "редактировать определение",
-    "NewTab": "Новая вкладка",
-    "QuickAccess": "Быстрый доступ",
-    "SearchPlaceholder": "Поиск вкладок или интеллектуальных агентов..."
+    "NewTab": "Новая вкладка"
   },
   "Preference": {
     "ModelAdvanced": "Дополнительные настройки API и модели",
@@ -487,7 +483,7 @@
     "DeleteProvider": "удалить поставщика",
     "DisabledProviderInfo": "Этот поставщик отключен, его модели не будут отображаться в списке выбора моделей",
     "EnableProvider": "Включить этого поставщика",
-    "ExternalAPI": "Внешний интерфейс",
+    "ExternalAPI": "Поставщики токенов ИИ",
     "ExternalAPIDebug": "Включить журнал отладки API",
     "ExternalAPIDebugDescription": "После включения все запросы и ответы API будут записываться в базу данных для отладки.",
     "ExternalApiDatabaseDescription": "База данных, содержащая отладочную информацию внешнего API, занимает пространство размером {{size}}.",
@@ -1010,14 +1006,8 @@
     }
   },
   "Search": {
-    "AvailableAgents": "доступные агенты",
-    "FailedToCreateChatWithAgent": "Не удалось создать диалог с агентом.",
     "FailedToFetchAgents": "Не удалось получить список агентов",
-    "NoAgentsFound": "Агент не найден",
-    "NoClosedTabsFound": "Нет недавно закрытых вкладок",
-    "NoTabsFound": "Вкладка не найдена.",
-    "OpenTabs": "открытые вкладки",
-    "RecentlyClosedTabs": "Недавно закрытые вкладки"
+    "NoAgentsFound": "Агент не найден"
   },
   "SplitView": {
     "NoTabs": "В разделенном экране нет вкладок."

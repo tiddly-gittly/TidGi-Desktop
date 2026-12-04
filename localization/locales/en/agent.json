@@ -405,13 +405,9 @@
     "Title": "model selection"
   },
   "NewTab": {
-    "CreateDefaultAgent": "Create Default Agent",
-    "CreateInstance": "Create Instance",
     "CreateNewAgent": "Create New Agent",
     "EditDefinition": "Edit Definition",
-    "NewTab": "New Tab",
-    "QuickAccess": "quick access",
-    "SearchPlaceholder": "Search for tabs or agents..."
+    "NewTab": "New Tab"
   },
   "Preference": {
     "ModelAdvanced": "Advanced API and model settings",
@@ -462,7 +458,7 @@
     "DeleteProvider": "Delete provider",
     "DisabledProviderInfo": "This provider is disabled, and its models will not appear in the model selection list",
     "EnableProvider": "Enable this provider",
-    "ExternalAPI": "External API",
+    "ExternalAPI": "AI token providers",
     "ExternalAPIDebug": "Enable API Debug Logging",
     "ExternalAPIDebugDescription": "When enabled, all API requests and responses will be logged to the database for debugging purposes",
     "ExternalApiDatabaseDescription": "Database containing external API debug information, occupying {{size}}",
@@ -993,14 +989,8 @@
     }
   },
   "Search": {
-    "AvailableAgents": "Available Agents",
-    "FailedToCreateChatWithAgent": "Unable to create a conversation with the agent.",
     "FailedToFetchAgents": "Failed to retrieve the agent list",
-    "NoAgentsFound": "Agent not found",
-    "NoClosedTabsFound": "No recently closed tabs",
-    "NoTabsFound": "No tabs found",
-    "OpenTabs": "Open tabs",
-    "RecentlyClosedTabs": "Recently closed tabs"
+    "NoAgentsFound": "Agent not found"
   },
   "SplitView": {
     "NoTabs": "No tabs in split-screen view"

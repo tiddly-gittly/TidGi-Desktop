@@ -405,13 +405,9 @@
     "Title": "モデル選択"
   },
   "NewTab": {
-    "CreateDefaultAgent": "デフォルトエージェントを作成する",
-    "CreateInstance": "インスタンスを作成する",
     "CreateNewAgent": "新しいインテリジェントエージェントを作成",
     "EditDefinition": "定義を編集する",
-    "NewTab": "新しいタブ",
-    "QuickAccess": "クイックアクセス",
-    "SearchPlaceholder": "タブまたはインテリジェントエージェントを検索..."
+    "NewTab": "新しいタブ"
   },
   "Preference": {
     "ModelAdvanced": "API とモデルの詳細設定",
@@ -487,7 +483,7 @@
     "DeleteProvider": "プロバイダーを削除する",
     "DisabledProviderInfo": "このプロバイダーは無効になっており、そのモデルはモデル選択リストに表示されません",
     "EnableProvider": "このプロバイダーを有効にする",
-    "ExternalAPI": "外部APIインターフェース",
+    "ExternalAPI": "AIトークンプロバイダー",
     "ExternalAPIDebug": "APIデバッグログを有効にする",
     "ExternalAPIDebugDescription": "有効にすると、すべてのAPIリクエストとレスポンスがデバッグのためにデータベースに記録されます。",
     "ExternalApiDatabaseDescription": "外部APIデバッグ情報を含むデータベースで、占有スペースは{{size}}です",
@@ -1010,14 +1006,8 @@
     }
   },
   "Search": {
-    "AvailableAgents": "利用可能なインテリジェントエージェント",
-    "FailedToCreateChatWithAgent": "スマートエージェントとの対話を作成できません",
     "FailedToFetchAgents": "インテリジェントエージェントリストの取得に失敗しました",
-    "NoAgentsFound": "エージェントが見つかりません",
-    "NoClosedTabsFound": "最近閉じたタブはありません",
-    "NoTabsFound": "タブが見つかりません",
-    "OpenTabs": "開いているタブ",
-    "RecentlyClosedTabs": "最近閉じたタブ"
+    "NoAgentsFound": "エージェントが見つかりません"
   },
   "SplitView": {
     "NoTabs": "分割ビューにタグがありません"

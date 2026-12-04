@@ -19,9 +19,8 @@ Feature: Create New Agent Workflow
     # Ensure we are in the correct workspace before each scenario
     When I click on an "agent workspace button" element with selector "[data-testid='workspace-agent']"
     And I should see a "new tab button" element with selector "[data-tab-id='new-tab-button']"
-    # Step 1: Open new tab and navigate to CreateNewAgent
+    # Step 1: Open the agent creation wizard
     When I click on a "tab list" element with selector "[data-testid='tab-list-button']"
-    And I click on an "agent quick access" element with selector "[data-testid='tab-list-agent-management']"
     And I click on a "create new agent button" element with selector "[data-testid='create-new-agent-button']"
     # Step 2: Verify first step content (Setup Agent: Name + Template)
     Then I should see "step title and search input and agent name input field" elements with selectors:
@@ -87,11 +86,8 @@ Feature: Create New Agent Workflow
     # Ensure we are in the correct workspace before each scenario
     When I click on an "agent workspace button" element with selector "[data-testid='workspace-agent']"
     And I should see a "new tab button" element with selector "[data-tab-id='new-tab-button']"
-    # Step 1: Open new tab to access create default agent card
     When I click on a "tab list" element with selector "[data-testid='tab-list-button']"
-    And I click on an "agent quick access" element with selector "[data-testid='tab-list-agent-management']"
-    # Step 2: Right-click on create default agent card to open context menu
-    When I right-click on a "create default agent card" element with selector "[data-testid='create-default-agent-button']"
+    And I right-click on an "active chat tab" element with selector "[data-testid^='tab-list-item-'][data-tab-type='chat']:first-of-type"
     # Step 3: Click on edit definition option in context menu
     When I click on a "edit definition menu item" element with selector "[data-testid='edit-definition-menu-item']"
     # Step 4: Verify direct edit interface (no steps - all content visible)

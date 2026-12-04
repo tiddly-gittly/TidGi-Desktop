@@ -58,6 +58,7 @@ export class AgentBrowserService implements IAgentBrowserService {
       // Get repositories
       this.dataSource = await this.databaseService.getDatabase(MEME_LOOP_DATABASE_KEY);
       this.tabRepository = this.dataSource.getRepository(AgentBrowserTabEntity);
+      await this.tabRepository.delete({ tabType: TabType.NEW_TAB });
       logger.debug('Agent browser repository initialized');
     } catch (error) {
       logger.error('Failed to initialize agent browser service', { error });

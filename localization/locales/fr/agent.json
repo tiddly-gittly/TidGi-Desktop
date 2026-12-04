@@ -405,13 +405,9 @@
     "Title": "sélection de modèle"
   },
   "NewTab": {
-    "CreateDefaultAgent": "Créer un agent intelligent par défaut",
-    "CreateInstance": "créer une instance",
     "CreateNewAgent": "Créer un nouvel agent intelligent",
     "EditDefinition": "éditer la définition",
-    "NewTab": "Nouvel onglet",
-    "QuickAccess": "accès rapide",
-    "SearchPlaceholder": "Rechercher un onglet ou un agent intelligent..."
+    "NewTab": "Nouvel onglet"
   },
   "Preference": {
     "ModelAdvanced": "Paramètres avancés de l’API et du modèle",
@@ -486,7 +482,7 @@
     "DeleteProvider": "supprimer le fournisseur",
     "DisabledProviderInfo": "Ce fournisseur est désactivé et ses modèles n'apparaîtront pas dans la liste de sélection des modèles",
     "EnableProvider": "Activer ce fournisseur",
-    "ExternalAPI": "API externe",
+    "ExternalAPI": "Fournisseurs de jetons IA",
     "ExternalAPIDebug": "Activer le journal de débogage de l'API",
     "ExternalAPIDebugDescription": "Une fois activé, toutes les requêtes et réponses API seront enregistrées dans la base de données à des fins de débogage.",
     "ExternalApiDatabaseDescription": "Base de données contenant des informations de débogage d'API externes, occupant un espace de {{size}}",
@@ -1009,14 +1005,8 @@
     }
   },
   "Search": {
-    "AvailableAgents": "agents intelligents disponibles",
-    "FailedToCreateChatWithAgent": "Impossible de créer une conversation avec l'agent intelligent.",
     "FailedToFetchAgents": "Échec de l'obtention de la liste des agents intelligents",
-    "NoAgentsFound": "Agent non trouvé",
-    "NoClosedTabsFound": "Aucun onglet récemment fermé",
-    "NoTabsFound": "Aucun onglet trouvé",
-    "OpenTabs": "onglets ouverts",
-    "RecentlyClosedTabs": "Onglets récemment fermés"
+    "NoAgentsFound": "Agent non trouvé"
   },
   "SplitView": {
     "NoTabs": "Aucun onglet dans la vue fractionnée."

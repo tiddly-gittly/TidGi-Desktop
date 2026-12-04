@@ -405,13 +405,9 @@
     "Title": "模型選擇"
   },
   "NewTab": {
-    "CreateDefaultAgent": "創建默認智慧體",
-    "CreateInstance": "創建實例",
     "CreateNewAgent": "創建新智慧體",
     "EditDefinition": "編輯定義",
-    "NewTab": "新建標籤頁",
-    "QuickAccess": "快速訪問",
-    "SearchPlaceholder": "搜索標籤頁或智慧體..."
+    "NewTab": "新建標籤頁"
   },
   "Preference": {
     "ModelAdvanced": "進階 API 與模型設定",
@@ -484,7 +480,7 @@
     "DeleteProvider": "刪除提供商",
     "DisabledProviderInfo": "此提供商已禁用，其模型不會在模型選擇列表中顯示",
     "EnableProvider": "啟用此提供商",
-    "ExternalAPI": "外部服務介面",
+    "ExternalAPI": "AI 詞元提供商",
     "ExternalAPIDebug": "啟用介面除錯日誌",
     "ExternalAPIDebugDescription": "開啟後，所有介面請求和響應將被記錄到資料庫中以便除錯",
     "ExternalApiDatabaseDescription": "包含外部介面Debug 資訊的資料庫，占用空間為 {{size}}",
@@ -993,14 +989,8 @@
     }
   },
   "Search": {
-    "AvailableAgents": "可用的智慧體",
-    "FailedToCreateChatWithAgent": "無法創建與智慧體的對話",
     "FailedToFetchAgents": "獲取智慧體列表失敗",
-    "NoAgentsFound": "未找到智慧體",
-    "NoClosedTabsFound": "沒有最近關閉的標籤頁",
-    "NoTabsFound": "沒有找到標籤頁",
-    "OpenTabs": "打開的標籤頁",
-    "RecentlyClosedTabs": "最近關閉的標籤頁"
+    "NoAgentsFound": "未找到智慧體"
   },
   "SplitView": {
     "NoTabs": "分屏視圖中沒有標籤"

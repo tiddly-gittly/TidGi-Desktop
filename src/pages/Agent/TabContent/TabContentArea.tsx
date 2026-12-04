@@ -1,14 +1,13 @@
 import { Box } from '@mui/material';
 import { styled } from '@mui/material/styles';
+import { getDefaultAgentDefinitionId } from '@services/agentDefinition/defaults';
 import { WindowNames } from '@services/windows/WindowProperties';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TabListDropdown } from '../components/TabBar/TabListDropdown';
-import { TEMP_TAB_ID_PREFIX } from '../constants/tab';
 import { useTabStore } from '../store/tabStore';
-import { TabItem, TabState, TabType } from '../types/tab';
+import { TabItem, TabType } from '../types/tab';
 
 import { TabContentView } from './TabContentView';
-import { NewTabContent } from './TabTypes/NewTabContent';
 
 const ContentContainer = styled(Box)`
   flex: 1;
@@ -39,7 +38,9 @@ function getWikiEmbedWorkspaceIds(tab: TabItem): string[] {
 }
 
 export const TabContentArea: React.FC = () => {
-  const { tabs, activeTabId } = useTabStore();
+  const { tabs, activeTabId, initialized, addTab } = useTabStore();
+  const openingConversation = useRef(false);
+  const [showTabControls, setShowTabControls] = useState(false);
   const previousActiveTabIdReference = useRef<string | null>(null);
   const tabsReference = useRef(tabs);
   tabsReference.current = tabs;
@@ -63,8 +64,21 @@ export const TabContentArea: React.FC = () => {
     }
   }, [activeTabId]);
 
-  // Get the current active tab
-  const activeTab = activeTabId ? tabs.find(tab => tab.id === activeTabId) : null;
+  const activeTab = tabs.find(tab => tab.id === activeTabId);
+
+  useEffect(() => {
+    if (!initialized || activeTab || openingConversation.current) return;
+    openingConversation.current = true;
+    setShowTabControls(false);
+    void addTab(TabType.CHAT, { agentDefId: getDefaultAgentDefinitionId() })
+      .catch((error: unknown) => {
+        void window.service.native.log('error', 'Failed to open the default conversation', { error });
+      })
+      .finally(() => {
+        openingConversation.current = false;
+        setShowTabControls(true);
+      });
+  }, [initialized, activeTab, addTab]);
 
   // Render tab content
   if (activeTab) {
@@ -75,23 +89,13 @@ export const TabContentArea: React.FC = () => {
     );
   }
 
-  // Render new tab page when no active tab
   return (
     <ContentContainer>
-      <FallbackHeader>
-        <TabListDropdown />
-      </FallbackHeader>
-      <NewTabContent
-        tab={{
-          id: `${TEMP_TAB_ID_PREFIX}new-tab`,
-          type: TabType.NEW_TAB,
-          title: '',
-          state: TabState.INACTIVE,
-          isPinned: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        }}
-      />
+      {showTabControls && (
+        <FallbackHeader>
+          <TabListDropdown />
+        </FallbackHeader>
+      )}
     </ContentContainer>
   );
 };

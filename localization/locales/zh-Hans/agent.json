@@ -406,13 +406,9 @@
     "Title": "模型选择"
   },
   "NewTab": {
-    "CreateDefaultAgent": "创建默认智能体",
-    "CreateInstance": "创建实例",
     "CreateNewAgent": "创建新智能体",
     "EditDefinition": "编辑定义",
-    "NewTab": "新建标签页",
-    "QuickAccess": "快速访问",
-    "SearchPlaceholder": "搜索标签页或智能体..."
+    "NewTab": "新建标签页"
   },
   "Preference": {
     "ModelAdvanced": "高级 API 与模型设置",
@@ -463,7 +459,7 @@
     "DeleteProvider": "删除提供商",
     "DisabledProviderInfo": "此提供商已禁用，其模型不会在模型选择列表中显示",
     "EnableProvider": "启用此提供商",
-    "ExternalAPI": "外部服务接口",
+    "ExternalAPI": "AI词元提供商",
     "ExternalAPIDebug": "启用接口调试日志",
     "ExternalAPIDebugDescription": "开启后，所有接口请求和响应将被记录到数据库中以便调试",
     "ExternalApiDatabaseDescription": "包含外部接口Debug 信息的数据库，占用空间为 {{size}}",
@@ -984,14 +980,8 @@
     }
   },
   "Search": {
-    "AvailableAgents": "可用的智能体",
-    "FailedToCreateChatWithAgent": "无法创建与智能体的对话",
     "FailedToFetchAgents": "获取智能体列表失败",
-    "NoAgentsFound": "未找到智能体",
-    "NoClosedTabsFound": "没有最近关闭的标签页",
-    "NoTabsFound": "没有找到标签页",
-    "OpenTabs": "打开的标签页",
-    "RecentlyClosedTabs": "最近关闭的标签页"
+    "NoAgentsFound": "未找到智能体"
   },
   "SplitView": {
     "NoTabs": "分屏视图中没有标签"

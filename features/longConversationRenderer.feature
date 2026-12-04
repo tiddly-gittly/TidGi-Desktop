@@ -9,10 +9,7 @@ Feature: Bounded long-conversation renderer
     Then I launch the TidGi application
     And I wait for the page to load completely
     And I wait for "workspace initialization" log marker "[test-id-ALL_WORKSPACE_VIEW_INITIALIZED]"
-    And I click on "agent workspace button and new tab button" elements with selectors:
-      | element description | selector                        |
-      | agent workspace     | [data-testid='workspace-agent'] |
-      | new tab button      | [data-tab-id='new-tab-button']  |
+    And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
     Then I should see a "message input box" element with selector "[data-testid='agent-message-input']"
 
     When I seed the active packaged agent with 2048 long-conversation turns and repeated compactions

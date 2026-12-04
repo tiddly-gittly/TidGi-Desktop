@@ -10,11 +10,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then I launch the TidGi application
     And I wait for the page to load completely
     And I wait for "workspace initialization" log marker "[test-id-ALL_WORKSPACE_VIEW_INITIALIZED]"
-    # Navigate to agent workspace for all scenarios
-    And I click on "agent workspace button and new tab button" elements with selectors:
-      | element description | selector                        |
-      | agent workspace     | [data-testid='workspace-agent'] |
-      | new tab button      | [data-tab-id='new-tab-button']  |
+    And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
     Then I should see a "message input box" element with selector "[data-testid='agent-message-input']"
 
   @agent @mockOpenAI @modelParameters
@@ -197,23 +193,11 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     And I should see "已成功在工作区 wiki 中创建条目" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
 
   @agent
-  Scenario: Close all tabs then create default agent from fallback page
-    # Ensure starting from black/fallback page with no open tabs
-    # Open tab list dropdown and force-click all close buttons (they have opacity: 0)
+  Scenario: Closing the last tab opens a fresh conversation
     Given I click on a "tab list button" element with selector "[data-testid='tab-list-button']"
     And I should see a "tab list dropdown" element with selector "[data-testid='tab-list-dropdown']"
     When I click all "tab close button" elements matching selector "[data-testid^='tab-close-']"
-    # The welcome page remains available when every conversation is closed.
-    And I should see "new tab button and Create Default Agent" elements with selectors:
-      | element description     | selector                                    |
-      | new tab button          | [data-tab-id='new-tab-button']              |
-      | Create Default Agent    | [data-testid='create-default-agent-button'] |
-    When I click on a "create default agent button" element with selector "[data-testid='create-default-agent-button']"
-    And I should see a "message input box" element with selector "[data-testid='agent-message-input']"
-    # Open dropdown again and close all tabs
-    When I click on a "tab list button" element with selector "[data-testid='tab-list-button']"
-    And I should see a "tab list dropdown" element with selector "[data-testid='tab-list-dropdown']"
-    Then I click all "tab close button" elements matching selector "[data-testid^='tab-close-']"
+    Then I should see a "message input box" element with selector "[data-testid='agent-message-input']"
 
   @agent @mockOpenAI
   Scenario: Streamed assistant response can be cancelled mid-stream and send button returns

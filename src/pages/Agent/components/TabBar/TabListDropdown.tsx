@@ -274,12 +274,12 @@ export const TabListDropdown: React.FC = () => {
             <Box sx={{ p: 0.5 }}>
               <ListItemButton
                 onClick={() => {
-                  void addTab(TabType.NEW_TAB).then(handleClose);
+                  void addTab(TabType.CREATE_NEW_AGENT).then(handleClose);
                 }}
                 sx={{ borderRadius: 6, mx: 0.5 }}
-                data-testid='tab-list-agent-management'
+                data-testid='create-new-agent-button'
               >
-                <ListItemText primary={t('NewTab.QuickAccess')} slotProps={{ primary: { variant: 'body2' } }} />
+                <ListItemText primary={t('NewTab.CreateNewAgent')} slotProps={{ primary: { variant: 'body2' } }} />
               </ListItemButton>
               <ListItemButton
                 onClick={() => {
