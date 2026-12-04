@@ -1,6 +1,8 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
 export class CompleteAgentDefinitions1796256000000 implements MigrationInterface {
+  readonly name = 'CompleteAgentDefinitions1796256000000';
+
   async up(queryRunner: QueryRunner): Promise<void> {
     const definitions = await queryRunner.getTable('agent_definitions');
     if (!definitions) return;
