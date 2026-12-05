@@ -1,31 +1,12 @@
 // Downward-expanding model picker with name preview, placed in the bottom toolbar.
 // Uses MUI Popper so the menu automatically flips when bottom space is insufficient.
 
-import { useAIConfigManagement } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
-import { getReasoningEffortLabels, ModelParameterFields } from '@memeloop/react-ui/agent';
+import type { ScopedAIConfigManagementResult } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import SwitchCameraIcon from '@mui/icons-material/SwitchCamera';
-import TuneIcon from '@mui/icons-material/Tune';
-import {
-  Alert,
-  Autocomplete,
-  Box,
-  Button,
-  ButtonBase,
-  ClickAwayListener,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  IconButton,
-  Paper,
-  Popper,
-  TextField,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import { Autocomplete, Box, ButtonBase, ClickAwayListener, Paper, Popper, TextField, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
-import type { AgentModelConfig, AgentModelParameters, ProviderAccountConfig, ProviderModelRoute } from 'memeloop';
+import type { AgentModelConfig, ProviderAccountConfig, ProviderModelRoute } from 'memeloop';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -51,9 +32,7 @@ const DropdownPaper = styled(Paper)(({ theme }) => ({
 }));
 
 interface ModelSelectorProps {
-  agentId?: string;
-  agentDefId?: string;
-  showParameters?: boolean;
+  configManagement: ScopedAIConfigManagementResult;
   disabled?: boolean;
 }
 
@@ -70,35 +49,20 @@ function modelDisplayName(option: ModelOption): string {
   return `${providerName} - ${modelName}`;
 }
 
-function catalogModel(account: ProviderAccountConfig | undefined, modelId: string | undefined) {
+export function catalogModel(account: ProviderAccountConfig | undefined, modelId: string | undefined) {
   const route = account?.models.find(route => route.modelId === modelId);
   return account?.catalogProvider?.models.find(model => model.id === modelId) ??
     account?.catalogProvider?.models.find(model => model.id === route?.wireModelId);
 }
 
-export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ agentId, agentDefId, showParameters, disabled }) => {
-  const { t, i18n } = useTranslation('agent');
+export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManagement, disabled }) => {
+  const { t } = useTranslation('agent');
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   const open = Boolean(anchorElement);
   const searchInputReference = useRef<HTMLInputElement>(null);
-  const [parametersOpen, setParametersOpen] = useState(false);
-  const [parameters, setParameters] = useState<AgentModelParameters>({});
-  const configManagement = useAIConfigManagement({
-    agentId,
-    agentDefId,
-  });
   const { accounts, handleModelChange } = configManagement;
-  const config = 'handleEmbeddingModelChange' in configManagement
-    ? configManagement.config?.default
-    : configManagement.config;
+  const config = configManagement.config;
   const busy = disabled || configManagement.loading || configManagement.saving;
-  const selectedCatalogModel = catalogModel(accounts.find(account => account.providerId === config?.providerId), config?.modelId);
-  const parameterContext = `${agentId ?? ''}:${agentDefId ?? ''}:${config?.providerId ?? ''}:${config?.modelId ?? ''}`;
-  const currentParameterContext = useRef(parameterContext);
-  currentParameterContext.current = parameterContext;
-  useEffect(() => {
-    setParametersOpen(false);
-  }, [parameterContext]);
 
   const modelOptions: ModelOption[] = [];
   for (const account of accounts) {
@@ -110,7 +74,6 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ agentId, ag
         value: {
           providerId: account.providerId,
           modelId: route.modelId,
-          ...(config?.parameters === undefined ? {} : { parameters: config.parameters }),
         },
       });
     }
@@ -138,10 +101,10 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ agentId, ag
   const handleSelect = useCallback(
     async (option: ModelOption | null) => {
       if (!option || busy) return;
-      await handleModelChange(option.value);
+      if (option.value.providerId !== config?.providerId || option.value.modelId !== config?.modelId) await handleModelChange(option.value);
       handleClose();
     },
-    [handleModelChange, handleClose, busy],
+    [handleModelChange, handleClose, busy, config?.modelId, config?.providerId],
   );
 
   useEffect(() => {
@@ -181,7 +144,7 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ agentId, ag
       >
         <ClickAwayListener onClickAway={handleClose}>
           <DropdownPaper data-testid='model-selector-dropdown'>
-            <Autocomplete<ModelOption, false, true>
+            <Autocomplete<ModelOption>
               noOptionsText={t('Agent.Attachment.NoOptions')}
               openText={t('translation:Open')}
               closeText={t('ContextMenu.Close')}
@@ -190,7 +153,7 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ agentId, ag
               size='small'
               options={modelOptions}
               getOptionLabel={modelDisplayName}
-              value={selectedModel ?? (modelOptions[0]) ?? null}
+              value={selectedModel ?? null}
               onChange={(_event, value) => {
                 void handleSelect(value).catch(() => undefined);
               }}
@@ -241,83 +204,10 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ agentId, ag
                 listbox: { sx: { maxHeight: 280 }, 'data-testid': 'model-selector-listbox' } as React.HTMLAttributes<HTMLUListElement>,
               }}
               disablePortal
-              disableClearable
             />
           </DropdownPaper>
         </ClickAwayListener>
       </Popper>
-      {showParameters && (
-        <>
-          <Tooltip title={t('Preference.ModelParameters')}>
-            <span>
-              <IconButton
-                size='small'
-                aria-label={t('Preference.ModelParameters')}
-                data-testid='conversation-model-parameters'
-                disabled={busy || !config}
-                onClick={() => {
-                  configManagement.clearError?.();
-                  setParameters({ ...config?.parameters });
-                  setParametersOpen(true);
-                }}
-              >
-                <TuneIcon />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Dialog
-            data-testid='conversation-model-parameters-dialog'
-            open={parametersOpen}
-            onClose={() => {
-              if (!configManagement.saving) setParametersOpen(false);
-            }}
-            fullWidth
-            maxWidth='xs'
-          >
-            <DialogTitle>{t('Preference.ModelParameters')} — {selectedCatalogModel?.name ?? config?.modelId}</DialogTitle>
-            <DialogContent>
-              {configManagement.error && <Alert severity='error'>{t('Preference.FailedToSaveModelParameters')}</Alert>}
-              <Box sx={{ pt: 1 }}>
-                <ModelParameterFields
-                  model={selectedCatalogModel}
-                  value={parameters}
-                  onChange={setParameters}
-                  disabled={busy}
-                  reasoningEffortLabels={getReasoningEffortLabels(i18n.language)}
-                  labels={{
-                    reasoningEffort: t('Preference.ReasoningEffort'),
-                    temperature: t('Preference.Temperature'),
-                    maxOutputTokens: t('Preference.MaxOutputTokens'),
-                    defaultValue: t('Preference.ModelDefault'),
-                    unavailable: t('Preference.NoModelParameters'),
-                  }}
-                />
-              </Box>
-            </DialogContent>
-            <DialogActions>
-              <Button
-                disabled={configManagement.saving}
-                onClick={() => {
-                  setParametersOpen(false);
-                }}
-              >
-                {t('Cancel', { ns: 'translation' })}
-              </Button>
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  const context = parameterContext;
-                  void configManagement.handleParametersChange(parameters).then(() => {
-                    if (currentParameterContext.current === context) setParametersOpen(false);
-                  }).catch(() => undefined);
-                }}
-              >
-                {t('Save', { ns: 'translation' })}
-              </Button>
-            </DialogActions>
-          </Dialog>
-        </>
-      )}
     </>
   );
 };

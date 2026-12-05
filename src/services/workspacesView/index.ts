@@ -512,10 +512,7 @@ export class WorkspaceView implements IWorkspaceViewService {
     const workspaceService = container.get<IWorkspaceService>(serviceIdentifier.Workspace);
     const active = await workspaceService.getActiveWorkspace();
     if (active && isWikiWorkspace(active)) return active.isSubWiki ? active.mainWikiID ?? undefined : active.id;
-    if (this.lastNonPageWorkspaceID) return this.lastNonPageWorkspaceID;
-    const workspaces = await workspaceService.getWorkspacesAsList();
-    const wikis = workspaces.filter(workspace => isWikiWorkspace(workspace) && !workspace.isSubWiki && !workspace.hibernated);
-    if (wikis.length === 1) return wikis[0].id;
+    return this.lastNonPageWorkspaceID;
   }
 
   public async setActiveWorkspaceView(nextWorkspaceID: string): Promise<void> {
@@ -539,7 +536,9 @@ export class WorkspaceView implements IWorkspaceViewService {
     if (newWorkspace.pageType) {
       logger.debug(`${nextWorkspaceID} is a page workspace, only updating workspace state.`);
       // Keep the underlying wiki available to the agent while visiting page workspaces.
-      const previousWikiId = oldActiveWorkspace && isWikiWorkspace(oldActiveWorkspace) ? oldActiveWorkspace.id : undefined;
+      const previousWikiId = oldActiveWorkspace && isWikiWorkspace(oldActiveWorkspace)
+        ? (oldActiveWorkspace.isSubWiki ? oldActiveWorkspace.mainWikiID ?? undefined : oldActiveWorkspace.id)
+        : undefined;
       if (previousWikiId) this.lastNonPageWorkspaceID = previousWikiId;
       await container.get<IWorkspaceService>(serviceIdentifier.Workspace).setActiveWorkspace(nextWorkspaceID, oldActiveWorkspace?.id);
       if (previousWikiId) await this.hideWorkspaceView(previousWikiId);

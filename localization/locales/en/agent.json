@@ -218,8 +218,13 @@
       "Close": "Close timeline",
       "NewMessages": "{{count}} new messages — jump to latest"
     },
-    "MainConversation": "Main conversation",
-    "UseAsMainConversation": "Use as main conversation"
+    "ComposerActions": {
+      "Label": "Conversation actions",
+      "Search": "Search actions or wiki entries"
+    },
+    "MainConversation": "Default conversation for paired devices",
+    "UseAsMainConversation": "Set as default for paired devices",
+    "DeviceDefaultDescription": "Paired devices open this conversation from their conversation shortcut."
   },
   "Common": {
     "None": "Not selected"

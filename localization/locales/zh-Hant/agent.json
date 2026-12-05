@@ -218,8 +218,13 @@
       "Close": "關閉時間軸",
       "NewMessages": "{{count}} 則新訊息 — 跳到最新"
     },
-    "MainConversation": "主對話",
-    "UseAsMainConversation": "設為主對話"
+    "ComposerActions": {
+      "Label": "對話操作",
+      "Search": "搜尋操作或 Wiki 條目"
+    },
+    "MainConversation": "配對裝置的預設對話",
+    "UseAsMainConversation": "設為配對裝置的預設對話",
+    "DeviceDefaultDescription": "在配對裝置上使用對話捷徑時，開啟這段對話。"
   },
   "Common": {
     "None": "未選擇"

@@ -45,6 +45,7 @@ import type {
   GetRetainedCompactionControlsOptions,
   GoalClient,
   ListScheduledTasksOptions,
+  LoopScriptCapabilities,
   MemeLoopRunHandle,
   MemeLoopRunStatus,
   MemeLoopRuntime,
@@ -122,6 +123,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   restoreGoals(): Promise<void>;
   getGoal: GoalClient['get'];
   supportsConversationGoal(conversationId: string): Promise<boolean>;
+  getConversationWorkflowCapabilities(conversationId: string): Promise<LoopScriptCapabilities>;
   startGoal: GoalClient['start'];
   pauseGoal: GoalClient['pause'];
   resumeGoal: GoalClient['resume'];
@@ -398,6 +400,7 @@ export const AgentInstanceServiceIPCDescriptor = {
   properties: {
     getGoal: ProxyPropertyType.Function,
     supportsConversationGoal: ProxyPropertyType.Function,
+    getConversationWorkflowCapabilities: ProxyPropertyType.Function,
     startGoal: ProxyPropertyType.Function,
     pauseGoal: ProxyPropertyType.Function,
     resumeGoal: ProxyPropertyType.Function,

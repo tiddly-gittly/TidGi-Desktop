@@ -219,8 +219,13 @@
       "Close": "关闭时间轴",
       "NewMessages": "{{count}} 条新消息 — 跳到最新"
     },
-    "MainConversation": "主对话",
-    "UseAsMainConversation": "设为主对话"
+    "ComposerActions": {
+      "Label": "对话操作",
+      "Search": "搜索操作或 Wiki 条目"
+    },
+    "MainConversation": "配对设备的默认对话",
+    "UseAsMainConversation": "设为配对设备的默认对话",
+    "DeviceDefaultDescription": "在配对设备上使用对话快捷入口时，打开这段对话。"
   },
   "Common": {
     "None": "未选择"

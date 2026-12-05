@@ -105,7 +105,7 @@ Feature: Shared conversation editing, status and wiki rendering
     Given I add mock OpenAI responses:
       | response | stream |
       | <strong>HTML_RENDERED</strong><script>window.chatScriptExecuted=true</script> | false |
-    When I click on a "conversation workspace" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
+    When I type "wik" in "workspace search" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
     And I click on a "wiki option" element with selector "[role='option']:text-is('wiki')"
     And I type "Render HTML safely" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
@@ -115,17 +115,22 @@ Feature: Shared conversation editing, status and wiki rendering
 
   @agent @mockOpenAI @conversationEditing
   Scenario: Selected running wiki renders wikitext and preserves its selection
+    When I create a new wiki workspace with name "reference"
+    And I click on a "reference wiki" element with selector "div[data-testid^='workspace-']:has-text('reference')"
+    And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
+    Then the "previous wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "reference"
     Given I add mock OpenAI responses:
       | response | stream |
       | ''WIKI_RENDERED_BOLD'' | false |
-    When I click on a "conversation workspace" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
+    When I type "wik" in "workspace search" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
+    And I capture the current window as "conversation-workspace-search.png"
     And I click on a "wiki option" element with selector "[role='option']:text-is('wiki')"
     And I type "Render a wiki response" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see 2 messages in chat history
     And I should see a "rendered bold response" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:text-is('WIKI_RENDERED_BOLD')"
     When I reload the current window
-    Then I should see a "selected wiki" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']:text-is('wiki')"
+    Then the "selected wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
     And I should see a "restored bold response" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:text-is('WIKI_RENDERED_BOLD')"
 
   @agent @mockOpenAI @conversationEditing @messageAppearance
@@ -134,7 +139,7 @@ Feature: Shared conversation editing, status and wiki rendering
     Given I add mock OpenAI responses:
       | response | stream |
       | ''TOOLBAR_REPLY'' | false |
-    When I click on a "conversation workspace" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
+    When I type "wik" in "workspace search" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
     And I click on a "wiki option" element with selector "[role='option']:text-is('wiki')"
     And I type "''TOOLBAR_QUESTION''" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
@@ -191,7 +196,7 @@ Feature: Shared conversation editing, status and wiki rendering
     Given I add mock OpenAI responses:
       | responseFile | stream |
       | chat-rich-wikitext.txt | false |
-    When I click on a "conversation workspace" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
+    When I type "wik" in "workspace search" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
     And I click on a "wiki option" element with selector "[role='option']:text-is('wiki')"
     And I type fixture "chat-rich-wikitext.txt" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key

@@ -218,8 +218,13 @@
       "Close": "Fermer la chronologie",
       "NewMessages": "{{count}} nouveaux messages — aller aux plus récents"
     },
-    "MainConversation": "Conversation principale",
-    "UseAsMainConversation": "Définir comme conversation principale"
+    "ComposerActions": {
+      "Label": "Actions de la conversation",
+      "Search": "Rechercher une action ou une entrée du wiki"
+    },
+    "MainConversation": "Conversation par défaut des appareils associés",
+    "UseAsMainConversation": "Définir comme conversation par défaut des appareils associés",
+    "DeviceDefaultDescription": "Le raccourci de conversation des appareils associés ouvre cette conversation."
   },
   "Common": {
     "None": "non sélectionné"

@@ -36,7 +36,8 @@ Feature: Bounded long-conversation renderer
     And the element with selector "[data-memeloop-turn-anchor='true'][data-memeloop-message-id$=':00000']" should lie inside viewport "[data-testid='conversation-viewport']"
     And there should be between 1 and 50 elements matching "[data-testid='message-bubble']" with distinct "data-memeloop-message-id" attributes
 
-    When I click on a "prompt preview" element with selector "[data-testid='prompt-preview-button']"
+    When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    And I click on a "prompt preview" element with selector "[data-testid='prompt-preview-button']"
     And I switch to "promptPreview" window
     Then I should see a "prompt inspector" element with selector "[data-testid='prompt-execution-inspector']"
     When I click on a "message list tab" element with selector "[role='dialog'] [role='tab'] >> nth=1"

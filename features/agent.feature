@@ -17,9 +17,17 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
   Scenario: Model parameters open for the current conversation
     Given the test model has catalog metadata:
       """
+      {"limit":{"output":8192}}
+      """
+    When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    Then I should not see a "model parameter action" element with selector "[data-testid='conversation-model-parameters']"
+    And I press "Escape" key
+    Given the test model has catalog metadata:
+      """
       {"reasoning":true,"reasoningEfforts":["low","high"],"temperature":true,"limit":{"output":8192}}
       """
-    When I click on a "current model parameters button" element with selector "[data-testid='conversation-model-parameters']"
+    When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    And I click on a "current model parameters button" element with selector "[data-testid='conversation-model-parameters']"
     Then I should see a "current conversation model parameters dialog" element with selector "[data-testid='conversation-model-parameters-dialog'] [role='dialog']"
     And I should see a "current model name" element with selector "[data-testid='conversation-model-parameters-dialog'] h2:has-text('test-model')"
     When I click on a "reasoning selector" element with selector "[data-testid='conversation-model-parameters-dialog'] [role='combobox']"
@@ -34,7 +42,8 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     And I capture the current window as "model-parameters.png"
     And I click on a "save parameters" element with selector "[data-testid='conversation-model-parameters-dialog'] button:text-is('保存')"
     Then I should not see a "parameters dialog" element with selector "[data-testid='conversation-model-parameters-dialog']"
-    When I click on a "reopen parameters" element with selector "[data-testid='conversation-model-parameters']"
+    When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    And I click on a "reopen parameters" element with selector "[data-testid='conversation-model-parameters']"
     Then I should see a "saved reasoning effort" element with selector "[data-testid='conversation-model-parameters-dialog'] [role='combobox']:text-is('高')"
     And the "temperature" element with selector "[data-testid='conversation-model-parameters-dialog'] input[type='number'][max='2']" should have value "0.4"
     When I press "Escape" key
@@ -112,6 +121,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then I should see "PROMPT_HISTORY_ASSISTANT" text in "[data-testid='message-bubble']" or its frames
     And I should not see a "pending run" element with selector "[data-testid='assistant-run-status']"
     When I type "UNSENT_PREVIEW_INPUT" in "chat input" element with selector "[data-testid='agent-message-input']"
+    And I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
     And I click on a "prompt preview" element with selector "[data-testid='prompt-preview-button']"
     And I switch to "promptPreview" window
     Then I should see "prompt entries" elements with selectors:

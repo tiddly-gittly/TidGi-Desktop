@@ -93,5 +93,5 @@ export function useConversationWorkspace(conversationId: string) {
       return rendered;
     };
   }, [renderWorkspaceId]);
-  return { workspaceId, workspaces, loading, select, renderWorkspaceId, renderHtml, wikiRevision };
+  return { selectedWorkspace, hasOverride: workspaceId !== null, workspaces, loading, select, renderWorkspaceId, renderHtml, wikiRevision };
 }

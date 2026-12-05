@@ -218,8 +218,13 @@
       "Close": "タイムラインを閉じる",
       "NewMessages": "新着メッセージ {{count}} 件 — 最新へ移動"
     },
-    "MainConversation": "メインの会話",
-    "UseAsMainConversation": "メインの会話に設定"
+    "ComposerActions": {
+      "Label": "会話の操作",
+      "Search": "操作や Wiki の項目を検索"
+    },
+    "MainConversation": "ペアリング済み端末の既定の会話",
+    "UseAsMainConversation": "ペアリング済み端末の既定の会話に設定",
+    "DeviceDefaultDescription": "ペアリング済み端末で会話のショートカットを使うと、この会話が開きます。"
   },
   "Common": {
     "None": "選択されていません"

@@ -85,6 +85,7 @@ import {
   type GoalClient,
   GoalCoordinator,
   type ListScheduledTasksOptions,
+  type LoopScriptCapabilities,
   type MemeLoopRunHandle,
   type MemeLoopRunStatus,
   type MemeLoopRuntime,
@@ -781,6 +782,11 @@ export class AgentInstanceService implements IAgentInstanceService {
     if (!conversation || (definitionId !== undefined && conversation.agentDefId !== definitionId)) return false;
     const { goal } = await this.getMemeLoopRuntime().getLoopCapabilities(conversationId, conversation.agentDefId);
     return goal === true;
+  }
+
+  public async getConversationWorkflowCapabilities(conversationId: string): Promise<LoopScriptCapabilities> {
+    const conversation = await this.getAgentMetadata(conversationId);
+    return conversation ? this.getMemeLoopRuntime().getLoopCapabilities(conversationId, conversation.agentDefId) : {};
   }
 
   public startGoal(input: Parameters<GoalClient['start']>[0]): ReturnType<GoalClient['start']> {
