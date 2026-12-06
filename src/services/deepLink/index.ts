@@ -150,15 +150,10 @@ export class DeepLinkService implements IDeepLinkService {
         return;
       }
 
-      let tiddlerName = rawTiddlerName; // remove '#:'
-      if (tiddlerName.includes(':')) {
-        tiddlerName = tiddlerName.split(':')[1];
-      }
-      // Support CJK
-      tiddlerName = decodeURIComponent(tiddlerName);
+      const tiddlerTitle = decodeURIComponent(rawTiddlerName.startsWith(':') ? rawTiddlerName.slice(1) : rawTiddlerName);
 
       // Sanitize tiddler name to prevent injection attacks
-      tiddlerName = this.sanitizeTiddlerName(tiddlerName);
+      const tiddlerName = this.sanitizeTiddlerName(tiddlerTitle);
 
       // Validate that tiddler name is not empty after sanitization
       if (!tiddlerName || tiddlerName.length === 0) {

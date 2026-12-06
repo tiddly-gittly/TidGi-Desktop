@@ -1298,9 +1298,9 @@ export class AgentInstanceService implements IAgentInstanceService {
     return editingStore.getConversationBranches(this.dataSource!, conversationId, messageIds);
   }
 
-  public async getConversationWorkspace(conversationId: string): Promise<string | null> {
+  public async getConversationWorkspace(conversationId: string): Promise<string | null | undefined> {
     this.ensureRepositories();
-    return (await this.dataSource!.getRepository(ConversationWorkspaceChoiceEntity).findOne({ where: { conversationId } }))?.workspaceId ?? null;
+    return (await this.dataSource!.getRepository(ConversationWorkspaceChoiceEntity).findOne({ where: { conversationId } }))?.workspaceId;
   }
 
   public async setConversationWorkspace(conversationId: string, workspaceId: string | null): Promise<void> {

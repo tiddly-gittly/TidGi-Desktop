@@ -91,7 +91,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   saveConversationEditDraft(input: import('memeloop').ConversationDraftWrite): Promise<number>;
   forkConversation(input: import('memeloop').ConversationForkRequest): Promise<string>;
   getConversationBranches(conversationId: string, messageIds: readonly string[]): Promise<import('memeloop').ConversationBranchState[]>;
-  getConversationWorkspace(conversationId: string): Promise<string | null>;
+  getConversationWorkspace(conversationId: string): Promise<string | null | undefined>;
   setConversationWorkspace(conversationId: string, workspaceId: string | null): Promise<void>;
   /** Canonical repository point read used by retry and on-demand detail paths. */
   getMessageById(

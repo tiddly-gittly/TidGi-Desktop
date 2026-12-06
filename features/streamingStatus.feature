@@ -92,9 +92,8 @@ Feature: Message Streaming Status
     Given I add mock OpenAI responses:
       | responseFile             | stream |
       | chat-streaming-table.tid | true   |
-    When I click on a "conversation workspace" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
-    And I click on a "wiki option" element with selector "[role='option']:text-is('wiki')"
-    And I type "Show the WikiText review table" in "chat input" element with selector "[data-testid='agent-message-input']"
+    Then I should see an "inherited wiki" element with selector "[data-testid='conversation-workspace-select'] input[value='wiki']"
+    When I type "Show the WikiText review table" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see a "streaming table header" element with selector "[data-testid='assistant-streaming-text'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table th:text-is('Task')"
     And I should see a "streaming macro expansion" element with selector "[data-testid='assistant-streaming-text'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table td strong:text-is('Ready')"
@@ -105,3 +104,13 @@ Feature: Message Streaming Status
     And I should see a "finished added row" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table td:text-is('Write summary')"
     And I should see a "restored send action" element with selector "button[data-testid='agent-send-button'] [data-testid='send-icon']"
     And I should see a "finished macro expansion" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table td strong:text-is('Ready')"
+    When I close the TidGi application
+    And I launch the TidGi application
+    And I wait for the page to load completely
+    And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
+    Then I should see an "inherited wiki after restart" element with selector "[data-testid='conversation-workspace-select'] input[value='wiki']"
+    And I should see a "rendered table after restart" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table td strong:text-is('Ready')"
+    And I should see a "web link destination" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> a[title='https://example.com/reference']:text-is('Reference')"
+    And I should see a "wiki link destination" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> a[title^='tidgi://'][title$='%24%3A%2Fcore']:text-is('Open wiki core details')"
+    When I click on a "wiki link" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> a:text-is('Open wiki core details')"
+    Then I should see a "target tiddler" element in browser view with selector "[data-tiddler-title='$:/core']"

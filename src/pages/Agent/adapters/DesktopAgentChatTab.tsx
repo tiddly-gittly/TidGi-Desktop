@@ -1,4 +1,5 @@
 import { WikiChannel } from '@/constants/channels';
+import { getTiddlerDeepLink } from '@/constants/urls';
 import { TabListDropdown } from '@/pages/Agent/components/TabBar/TabListDropdown';
 import { DesktopAgentSessionViewModel } from '@/pages/Agent/store/agentSessionViewModel';
 import { useTabStore } from '@/pages/Agent/store/tabStore';
@@ -35,6 +36,7 @@ import { createSecureBrowserUuid } from './createSecureBrowserUuid';
 import { createDesktopAgentConversationClient } from './DesktopAgentConversationClient';
 import { createDesktopFileAttachmentSource } from './DesktopAgentExecutionCoordinator';
 import { createDesktopAgentInstanceClient } from './DesktopAgentInstanceClient';
+import { openDesktopChatLink, resolveDesktopChatLink } from './desktopChatLinks';
 import { createDesktopConversationTimelineClient } from './DesktopConversationTimelineClient';
 import { createDesktopMessageDetailLoader } from './DesktopMessageDetailLoader';
 import { createDesktopMessageReasoningLoader } from './DesktopMessageReasoningLoader';
@@ -309,11 +311,14 @@ function DesktopAgentChatView({
     };
   }, [t]);
 
+  const chatWorkspaceId = conversationWorkspace.selectedWorkspace?.id;
+  const messageLinks = useMemo(() => ({
+    resolve: (href: string) => resolveDesktopChatLink(href, chatWorkspaceId),
+    open: openDesktopChatLink,
+  }), [chatWorkspaceId]);
   const handleWikiTiddlerClick = useCallback((tiddler: WikiTiddlerClickData) => {
-    void (isSplitView
-      ? window.service.wiki.wikiOperationInBrowser(WikiChannel.openTiddler, tiddler.workspaceId, [tiddler.tiddlerTitle])
-      : window.service.workspaceView.setActiveWorkspaceView(tiddler.workspaceId));
-  }, [isSplitView]);
+    openDesktopChatLink(getTiddlerDeepLink(tiddler.workspaceId, tiddler.tiddlerTitle));
+  }, []);
 
   const resolveDroppedWikiTiddlers = useCallback(async (drop: Parameters<typeof parseTiddlyWikiDrop>[0]) => {
     const sourceWikiId = await window.service.workspaceView.getActiveWikiWorkspaceId();
@@ -442,7 +447,6 @@ function DesktopAgentChatView({
               <Autocomplete
                 size='small'
                 autoHighlight
-                disableClearable={!conversationWorkspace.hasOverride}
                 options={conversationWorkspace.workspaces}
                 value={conversationWorkspace.selectedWorkspace ?? null}
                 getOptionLabel={workspace => workspace.name}
@@ -494,12 +498,7 @@ function DesktopAgentChatView({
             labels={{
               document: t('Chat.Rendering.Document'),
             }}
-            onInternalLink={title => {
-              void (async () => {
-                const workspaceId = conversationWorkspace.renderWorkspaceId;
-                if (workspaceId) await window.service.wiki.wikiOperationInBrowser(WikiChannel.openTiddler, workspaceId, [title]);
-              })();
-            }}
+            links={messageLinks}
           />
         )}
         genericErrorPresentation={{
