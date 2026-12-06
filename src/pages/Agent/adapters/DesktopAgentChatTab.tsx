@@ -416,6 +416,7 @@ function DesktopAgentChatView({
       )}
       <AgentChatShell
         adapter={adapter}
+        messageLinks={messageLinks}
         header={{
           title: snapshot.agent?.name || tab.title,
           navigation: isSplitView ? undefined : <TabListDropdown />,
@@ -498,7 +499,6 @@ function DesktopAgentChatView({
             labels={{
               document: t('Chat.Rendering.Document'),
             }}
-            links={messageLinks}
           />
         )}
         genericErrorPresentation={{

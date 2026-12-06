@@ -1,4 +1,4 @@
-Feature: Nested tool work disclosure
+Feature: Tool work disclosure
   Background:
     Given I add test ai settings
     And I have started the mock OpenAI server without rules
@@ -26,12 +26,12 @@ Feature: Nested tool work disclosure
     And I should see "PROCESS_GOAL" text in "[data-testid='message-bubble']" or its frames
     And I capture the current window as "tools-<theme>-live.png"
     And I should not see a "running assistant" element with selector "[data-testid='assistant-run-status']"
-    And I should see a "collapsed completed work" element with selector "[data-testid='work-disclosure']:not([open]) > summary:has-text('2')"
+    And I should see a "collapsed completed work" element with selector "[data-testid='work-disclosure']:not([open]) > summary:has-text('3')"
     And I capture the current window as "tools-<theme>-completed.png"
     When I click on a "completed work summary" element with selector "[data-testid='work-disclosure'] > summary"
-    Then I should see a "collapsed tool group" element with selector "[data-testid='work-disclosure'] [data-testid='tool-group-disclosure']:not([open])"
-    When I click on a "tool group summary" element with selector "[data-testid='tool-group-disclosure'] > summary"
     Then I should see a "failed search card" element with selector "[data-testid='tool-disclosure']:has-text('[title[GettingStarted]]')"
+    And I should see "PROCESS_GOAL" text in "[data-testid='work-disclosure']" or its frames
+    And I should not see a "repeated tool group" element with selector "[data-testid='work-disclosure'] [data-testid='tool-group-disclosure']"
     And I should not see a "third tool card" element with selector "[data-testid='tool-disclosure'] >> nth=2"
     When I click on a "failed search" element with selector "[data-testid='tool-disclosure']:has-text('[title[GettingStarted]]') > summary"
     Then I should see a "failure in its search card" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-call-result']:has-text('Missing workspace')"
@@ -42,10 +42,9 @@ Feature: Nested tool work disclosure
     And I should see a "result in the first search card" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-call-result']"
     When I hover on a "formatted first search input" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-call-input']"
     And I capture the current window as "tools-<theme>-expanded.png"
-    And I click on "collapse command, group and work" elements with selectors:
+    And I click on "collapse command and work" elements with selectors:
       | element description | selector |
       | command | [data-testid='tool-disclosure'][open] > summary |
-      | group | [data-testid='tool-group-disclosure'] > summary |
       | work | [data-testid='work-disclosure'] > summary |
     Then I should see "FINAL_TOOL_SUMMARY" text in "[data-testid='assistant-message']" or its frames
     When I scroll a "conversation" element with selector "[data-testid='conversation-viewport']" to the top
@@ -55,8 +54,7 @@ Feature: Nested tool work disclosure
     When I focus on a "completed work summary" element with selector "[data-testid='work-disclosure'] > summary"
     And I press "Enter" key
     Then I should see a "keyboard expanded work" element with selector "[data-testid='work-disclosure'][open]"
-    When I click on a "tool group summary" element with selector "[data-testid='tool-group-disclosure'] > summary"
-    Then I should see a "second restored tool command" element with selector "[data-testid='tool-group-disclosure'] [data-testid='tool-disclosure'] >> nth=1"
+    Then I should see a "second restored tool command" element with selector "[data-testid='work-disclosure'] [data-testid='tool-disclosure'] >> nth=1"
     When I click on a "collapse completed work" element with selector "[data-testid='work-disclosure'] > summary"
     Then there should be between 1 and 1 elements matching "[data-testid='conversation-timeline'] [aria-posinset]" with distinct "aria-posinset" attributes
     When I click on a "turn marker" element with selector "[data-testid='conversation-timeline'] [aria-posinset='1']"
