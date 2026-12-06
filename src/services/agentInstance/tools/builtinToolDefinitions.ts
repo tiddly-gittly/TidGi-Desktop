@@ -14,7 +14,6 @@ import { spawnAgentDefinition } from './spawnAgent';
 import { summaryDefinition } from './summary';
 import { tiddlyWikiPluginDefinition } from './tiddlywikiPlugin';
 import { tocDefinition } from './toc';
-import { todoDefinition } from './todo';
 import { webFetchDefinition } from './webFetch';
 import { wikiOperationDefinition } from './wikiOperation';
 import { wikiSearchDefinition } from './wikiSearch';
@@ -42,5 +41,4 @@ export const desktopBuiltinToolDefinitions: readonly ToolDefinition[] = Object.f
   webFetchDefinition,
   spawnAgentDefinition,
   editTiddlerDefinition,
-  todoDefinition,
 ]);

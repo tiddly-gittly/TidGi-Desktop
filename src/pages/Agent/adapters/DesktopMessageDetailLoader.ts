@@ -24,6 +24,7 @@ export function createDesktopMessageDetailLoader(): MessageDetailLoader {
   });
 
   return async (message, request) => {
+    if (request.toolInput || request.toolResult) return loadDesktopMessageDetail(message, request);
     if (message.detailRef?.type === 'agent-run') return runLogLoader(message, request);
     if (getDisplayTruncation(message)?.capability !== 'detail') return null;
     return loadDesktopMessageDetail(message, request);

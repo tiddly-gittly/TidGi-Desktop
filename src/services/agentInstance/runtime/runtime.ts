@@ -30,7 +30,7 @@ import {
   ToolApprovalBroker,
 } from 'memeloop';
 
-import { adaptDesktopAgentDefinitionTools, disabledDesktopAgentToolIds, mergeDesktopAgentToolsIntoFrameworkConfig } from '@services/agentDefinition/frameworkConfig';
+import { disabledDesktopAgentToolIds, mergeDesktopAgentToolsIntoFrameworkConfig, removeRetiredTools } from '@services/agentDefinition/frameworkConfig';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
@@ -88,7 +88,7 @@ export async function resolveDesktopAgentDefinition(options: {
   }
   const disabledToolIds = disabledDesktopAgentToolIds(effectiveFrameworkConfig);
 
-  return adaptDesktopAgentDefinitionTools({
+  return removeRetiredTools({
     ...definition,
     agentFrameworkConfig: effectiveFrameworkConfig,
     ...(definition.agentTools === undefined ? {} : {

@@ -1,5 +1,6 @@
 import { MESSAGE_DETAIL_CURSOR_PREFIX } from '@/constants/agent';
 import {
+  formatToolArguments,
   getDisplayTruncation,
   MEMELOOP_MESSAGE_DETAIL_MAX_BYTES,
   type MemeLoopMessageDetailPage,
@@ -9,6 +10,7 @@ import {
   validateMessageDetailPage,
 } from '@memeloop/react-ui/chat';
 import { assertCanonicalChatMessageProjection, type ChatMessage, type ConversationMessageIdentity, type ConversationMessageListProjection } from 'memeloop';
+import { getChatMessageParts } from 'memeloop/conversation';
 export async function loadDesktopMessageDetail(
   projection: ConversationMessageListProjection,
   request: MemeLoopMessageDetailRequest,
@@ -101,6 +103,14 @@ function canonicalDetailPage(
   projection: ConversationMessageListProjection,
   request: MemeLoopMessageDetailRequest,
 ): MemeLoopMessageDetailPage {
+  if (request.toolInput) {
+    const { name, callId, index } = request.toolInput;
+    const calls = getChatMessageParts(canonical).filter(part => part.type === 'tool-call' || part.type === 'tool-result');
+    const call = callId ? calls.find(item => item.toolCallId === callId) : calls[index];
+    const input = call?.toolName === name ? call.type === 'tool-call' ? call.arguments : call.parameters : undefined;
+    return boundedCanonicalDetailPage(formatToolArguments(input), request);
+  }
+  if (request.toolResult) return boundedCanonicalDetailPage(canonical.content, request);
   const omittedFields = getDisplayTruncation(projection)?.omittedFields ?? [];
   const omitted: Record<string, unknown> = {};
   for (const field of omittedFields) {

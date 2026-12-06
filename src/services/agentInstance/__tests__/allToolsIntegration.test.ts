@@ -91,7 +91,7 @@ describe('all tools integration', () => {
       },
       agentTools: [...new Map(
         [...(defaultProfile.agentTools ?? []), ...(wikiProfile.agentTools ?? [])]
-          .filter(tool => ['workspacesList', 'wikiSearch', 'wikiOperation', 'ask-question', 'todoWrite', 'webFetch'].includes(tool.toolId))
+          .filter(tool => ['workspacesList', 'wikiSearch', 'wikiOperation', 'ask-question', 'webFetch'].includes(tool.toolId))
           .map(tool => [tool.toolId, tool] as const),
       ).values()],
     };
@@ -302,88 +302,6 @@ describe('all tools integration', () => {
 
     const assistant = (await getPersistedMessages()).filter(m => m.role === 'assistant');
     expect(assistant[assistant.length - 1].content).toBe('已创建笔记。');
-  }, 30000);
-
-  // ── persistent goal / todo ─────────────────────────────────
-
-  it.each(['wiki', 'Calendar'])('manage-todo: advertises the Desktop schema and persists a plan in %s', async (workspaceName) => {
-    const mainWorkspace = testWorkspace();
-    const calendarWorkspace = { ...mainWorkspace, id: 'calendar-child', name: 'Calendar', isSubWiki: true, mainWikiID: mainWorkspace.id, tagNames: ['Calendar'] };
-    mockWorkspaceService.getWorkspacesAsList = vi.fn().mockResolvedValue([mainWorkspace, calendarWorkspace]);
-    const definitions = container.get<IAgentDefinitionService>(serviceIdentifier.AgentDefinition);
-    const desktopDefinition = (await definitions.getAgentTemplates()).find(definition => definition.id === 'memeloop:general-assistant');
-    const portableProfile = getBuiltinLoopProfiles().find(profile => profile.id === 'memeloop:general-assistant');
-    const configuredDefinition = await definitions.getAgentDef(testAgentInstance.agentDefId);
-    if (!desktopDefinition || !portableProfile || !configuredDefinition) throw new Error('Missing general assistant definition');
-    expect(desktopDefinition.tools).not.toContain('todoWrite');
-    expect(desktopDefinition).toHaveProperty('plugins', expect.not.arrayContaining([{ id: 'builtin:todo-write' }]));
-
-    // Previously saved definitions can still carry the original Core declarations.
-    const persistedDefinition = {
-      ...desktopDefinition,
-      tools: [...(portableProfile.tools ?? [])],
-      plugins: portableProfile.plugins,
-      modelConfig: configuredDefinition.modelConfig,
-    };
-    const savedDefinition = structuredClone(persistedDefinition);
-    vi.mocked(definitions.getAgentDef).mockResolvedValue(persistedDefinition);
-    testAgentInstance = await agentInstanceService.createAgent(persistedDefinition.id, { id: nanoid() });
-    await agentInstanceService.updateAgent(testAgentInstance.id, { name: 'Todo integration fixture' });
-
-    const todoText = '- [ ] 列出工作区\n- [ ] 创建笔记\n- [ ] 核对正文';
-    const generatePortableLlm = vi.fn<IExternalAPIService['generatePortableLlm']>()
-      .mockImplementationOnce(request => {
-        expect(request.tools?.map(tool => tool.name)).not.toContain('todoWrite');
-        expect(request.tools?.filter(tool => tool.name === 'manage-todo')).toHaveLength(1);
-        expect(request.tools?.map(tool => tool.name)).toContain('mcpClient');
-        expect(request.tools).toContainEqual(expect.objectContaining({
-          name: 'manage-todo',
-          inputSchema: expect.objectContaining({
-            properties: expect.objectContaining({
-              workspaceName: expect.objectContaining({ type: 'string' }),
-              operation: expect.objectContaining({ enum: ['write', 'read'] }),
-              text: expect.objectContaining({ type: 'string' }),
-            }),
-          }),
-        }));
-        return mockToolCall('manage-todo', { workspaceName, operation: 'write', text: todoText }, 'call-desktop-todo');
-      })
-      .mockReturnValueOnce(mockToolCall('manage-todo', { workspaceName, operation: 'read' }, 'call-read-todo'))
-      .mockReturnValueOnce(mockChunk('计划已保存。'));
-    mockExternalAPIService.generatePortableLlm = generatePortableLlm;
-
-    mockWikiService.wikiOperationInServer = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(todoText);
-
-    await executeMessage('为这个三步目标建立计划');
-
-    expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledWith(
-      WikiChannel.addTiddler,
-      mainWorkspace.id,
-      [
-        `$:/ai/todo/${testAgentInstance.id}`,
-        todoText,
-        JSON.stringify({ type: 'text/vnd.tiddlywiki', tags: '$:/tags/AI/Todo' }),
-        JSON.stringify({ withDate: true }),
-      ],
-      expect.any(AbortSignal),
-    );
-    expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledWith(
-      WikiChannel.getTiddlerText,
-      mainWorkspace.id,
-      [`$:/ai/todo/${testAgentInstance.id}`],
-      expect.any(AbortSignal),
-    );
-    expect(generatePortableLlm).toHaveBeenCalledTimes(3);
-    expect(generatePortableLlm.mock.calls[1]?.[0].messages).toContainEqual({
-      role: 'tool',
-      content: [expect.objectContaining({
-        type: 'tool-result',
-        toolCallId: 'call-desktop-todo',
-        toolName: 'manage-todo',
-      })],
-    });
-    expect((await getPersistedMessages()).at(-1)?.content).toBe('计划已保存。');
-    expect(persistedDefinition).toEqual(savedDefinition);
   }, 30000);
 
   // ── wiki-operation set ─────────────────────────────────────

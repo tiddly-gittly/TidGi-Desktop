@@ -147,10 +147,7 @@ describe('resolveDesktopAgentDefinition', () => {
     expect(resolved?.agentTools).toEqual([]);
     expect(resolved?.tools).toEqual(['mcpClient']);
     expect(resolved).toMatchObject({ plugins: [{ id: 'builtin:mcp-client' }] });
-    expect(resolved?.agentFrameworkConfig?.plugins?.find(plugin => plugin.toolId === 'todoWrite')).toMatchObject({
-      enabled: false,
-      todoWriteParam: { todoInjectionTargetId: 'custom-plan' },
-    });
+    expect(resolved?.agentFrameworkConfig?.plugins?.find(plugin => plugin.toolId === 'todoWrite')).toBeUndefined();
     expect(definition).toEqual(savedDefinition);
   });
 
