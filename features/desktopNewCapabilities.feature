@@ -7,15 +7,15 @@ Feature: Desktop persistent conversations and portable tool capabilities
     And I wait for the page to load completely
     Given isolated Desktop capability conversations exist
     And I click on a "agent workspace" element with selector "[data-testid='workspace-agent']"
+    When I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
+    And I click on a "source conversation" element with selector "[data-tab-id='e2e-capability-source']"
     Then I should see a "message input" element with selector "[data-testid='agent-message-input']"
 
   Scenario: A packaged tool script calls a real wiki tool and avatar generation stays a draft
-    When I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
-    And I click on a "source conversation" element with selector "[data-tab-id='e2e-capability-source']"
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments |
       | | false | runToolScript | {"source":"export default async ({tools}) => { const result = await tools.call('wiki-search', {workspaceName:'wiki', filter:'[title[Index]]'}); const title = result.split('Tiddler: ')[1].split('**')[0]; return 'SCRIPT_EXECUTED_IN_PACKAGED_APP: ' + title; }"} |
-      | SCRIPT_FINAL_ANSWER | true | | |
+      | SCRIPT_FINAL_ANSWER | false | | |
     When I type "CAPABILITY_SCRIPT_REQUEST" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see "SCRIPT_FINAL_ANSWER" text in "[data-testid='message-bubble']" or its frames
@@ -42,8 +42,6 @@ Feature: Desktop persistent conversations and portable tool capabilities
     And I capture the current window as "desktop-script-after-restart.png"
 
   Scenario: Mentioning two conversations routes the message and wakes both recipients
-    When I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
-    And I click on a "source conversation" element with selector "[data-tab-id='e2e-capability-source']"
     Given I add mock OpenAI responses:
       | response | stream |
       | RECIPIENT_WAKE_ANSWER | true |
@@ -76,10 +74,10 @@ Feature: Desktop persistent conversations and portable tool capabilities
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments |
       | | false | spawn-agent | {"task":"Child answer anchor task","agentDefinitionId":"e2e-desktop-capabilities"} |
-      | CHILD_ANCHOR_ANSWER | true | | |
-      | CHILD_ANCHOR_ANSWER | true | | |
-      | CHILD_ANCHOR_ANSWER | true | | |
-      | CHILD_ANCHOR_ANSWER | true | | |
+      | CHILD_ANCHOR_ANSWER | false | | |
+      | CHILD_ANCHOR_ANSWER | false | | |
+      | CHILD_ANCHOR_ANSWER | false | | |
+      | CHILD_ANCHOR_ANSWER | false | | |
     When I type "CAPABILITY_CHILD_REQUEST" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see "CHILD_ANCHOR_ANSWER" text in "[data-testid='message-bubble']" or its frames

@@ -75,7 +75,8 @@ Feature: Shared conversation editing, status and wiki rendering
     Then I should see a "pending assistant bubble" element with selector "[data-testid='assistant-run-status']"
     And I should see an "actionable provider error" element with selector "[data-testid='error-message']"
     And I should not see a "pending assistant bubble" element with selector "[data-testid='assistant-run-status']"
-    And I should see a "send icon" element with selector "[data-testid='send-icon']"
+    And the "accepted draft" element with selector "[data-testid='agent-message-input']" should have value ""
+    And I should see a "continue action" element with selector "button[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
 
   @agent @mockOpenAI @conversationEditing
   Scenario: Pending status appears before a delayed successful response
