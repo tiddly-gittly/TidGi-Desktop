@@ -40,6 +40,7 @@ type DesktopAgentInstanceExecutionPort = Pick<
   | 'beginAgentAttachmentUpload'
   | 'cancelAgentRun'
   | 'commitAgentAttachmentUpload'
+  | 'continueAgentConversation'
   | 'deleteConversationTurn'
   | 'executeAgentRunForRenderer'
   | 'getAgentRunStatus'
@@ -265,6 +266,44 @@ export function createDesktopAgentExecutionCoordinator(
     });
   };
 
+  const continueLocal = async (request: RemoteAgentDeleteRequest, callOptions: RemoteAgentExecutionCallOptions): Promise<RemoteAgentExecutionResult> => {
+    callOptions.signal.throwIfAborted();
+    const handle = await services.agentInstance.continueAgentConversation(request.provenance.conversationId, request.provenance.requestId);
+    assertRunHandleCorrelation(handle, request.provenance);
+    await waitForAcceptedRun({
+      activeRuns,
+      conversationId: request.provenance.conversationId,
+      handle,
+      load: () => services.agentInstance.getAgentRunStatus(handle.runId),
+      pollIntervalMs,
+      signal: callOptions.signal,
+      target: request.target,
+      cancelOnAbort: () => services.agentInstance.cancelAgentRun(handle.runId).then(() => undefined),
+    });
+    return { runId: handle.runId };
+  };
+
+  const continueRemote = async (request: RemoteAgentDeleteRequest, callOptions: RemoteAgentExecutionCallOptions): Promise<RemoteAgentExecutionResult> => {
+    if (request.target.kind !== 'remote') throw new RemoteAgentExecutionError('INVALID_TARGET', false);
+    const target = request.target;
+    return withRemoteOperation(services, createId, callOptions.signal, async operationId => {
+      const client = remoteClient(target.peerId, operationId);
+      const handle = await client.continueConversation({ conversationId: request.provenance.conversationId, requestId: request.provenance.requestId });
+      assertRunHandleCorrelation(handle, request.provenance);
+      await waitForAcceptedRun({
+        activeRuns,
+        conversationId: request.provenance.conversationId,
+        handle,
+        load: async () => (await client.getRunStatus({ runId: handle.runId })).status ?? undefined,
+        pollIntervalMs,
+        signal: callOptions.signal,
+        target,
+        cancelOnAbort: () => cancelRemoteRunBestEffort(target.peerId, handle.runId, services, createId),
+      });
+      return { runId: handle.runId };
+    });
+  };
+
   const deleteLocal = async (request: RemoteAgentDeleteRequest, callOptions: RemoteAgentExecutionCallOptions) => {
     callOptions.signal.throwIfAborted();
     await services.agentInstance.deleteConversationTurn({
@@ -317,6 +356,8 @@ export function createDesktopAgentExecutionCoordinator(
     localPeerId,
     executeLocal: runLocal,
     executeRemote: runRemote,
+    continueLocal,
+    continueRemote,
     retryLocal,
     retryRemote,
     deleteLocal,

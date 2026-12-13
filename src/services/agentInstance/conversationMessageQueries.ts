@@ -1,3 +1,4 @@
+import { lightweightToolListProjectionSql } from 'memeloop';
 /** Bounded message and turn reads from the durable conversation projections. */
 import { AgentInstanceMessageEntity } from '@services/database/schema/agent';
 import type {
@@ -27,6 +28,7 @@ import { canonicalJson, conversationEventProjectionMessage, eventStoreError, par
 
 export interface RawMessageSqlRow {
   projectionExpected?: number | null;
+  projectionTransformed?: number | null;
   projectionJson?: Buffer | string | null;
   messageId: string | null;
   conversationId: string | null;
@@ -51,7 +53,8 @@ export interface RawMessageSqlRow {
 export function messageSqlColumns(alias: string, detailAlias?: string): string {
   const projected = detailAlias !== undefined;
   return `${projected ? '1' : '0'} AS projectionExpected,
-    ${projected ? `${detailAlias}.listProjectionJson` : 'NULL'} AS projectionJson,
+    ${projected ? lightweightToolListProjectionSql(`${detailAlias}.listProjectionJson`) : 'NULL'} AS projectionJson,
+    ${projected ? '1' : '0'} AS projectionTransformed,
     ${alias}.messageId, ${alias}.conversationId, ${alias}.originNodeId,
     ${alias}.originSequence, ${alias}.turnId, ${alias}.timestamp,
     ${alias}.lamportClock, ${alias}.role,
@@ -657,7 +660,8 @@ export function messageProjectionFromSqlRow(row: RawMessageSqlRow): Conversation
     : new TextDecoder('utf-8', { fatal: true }).decode(row.projectionJson);
   const projection: unknown = JSON.parse(projectionJson);
   assertConversationMessageProjection(projection, row.conversationId ?? undefined);
-  if (canonicalJson(projection) !== projectionJson) {
+  // SQLite JSON transformation preserves values but may change canonical key order.
+  if (row.projectionTransformed !== 1 && canonicalJson(projection) !== projectionJson) {
     throw eventStoreError('CONFLICT', `message projection ${row.messageId} is not canonical`);
   }
   return projection;

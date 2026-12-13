@@ -79,7 +79,11 @@ describe('Desktop loop definition persistence and execution', () => {
       }, { definitionId: id });
 
     await definitions.initialize();
-    await expect(readCapabilities()).resolves.toEqual({ goal: true });
+    await expect(readCapabilities()).resolves.toEqual({
+      goal: true,
+      inbox: true,
+      composerActions: [{ id: 'goal', handler: 'goal', kind: 'text', label: 'Goal' }],
+    });
     expect(await repository.findOneByOrFail({ id })).toMatchObject({
       name: 'My default assistant',
       systemPrompt: 'Use my instructions',

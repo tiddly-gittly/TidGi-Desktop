@@ -652,7 +652,6 @@
     "TimeTo": "To",
     "ClearSearch": "Clear search",
     "UnreadCountBadge": "Show unread count badge on app icon",
-    "OpenExternalAPISettings": "Open AI API Settings",
     "OpenAtLogin": "Open at login",
     "OpenLogFolder": "Open the Log folder",
     "OpenLogFolderDetail": "When reporting a problem, please open the latest .log file in the folder and send its content to the developer, or paste it to pastebin.com and then paste the URL into the Github Issue",

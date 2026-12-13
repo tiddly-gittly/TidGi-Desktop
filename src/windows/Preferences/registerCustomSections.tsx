@@ -20,6 +20,7 @@ import { WorkspaceGroupsItem } from './customItems/WorkspaceGroupsItem';
 
 // ─── Lazy-loaded section-level custom components (very complex sections) ──
 const LazyExternalAPISection = lazy(() => import('./sections/ExternalAPI').then((m) => ({ default: m.ExternalAPI })));
+const LazyDefaultModelsSection = lazy(() => import('./sections/DefaultModels').then((m) => ({ default: m.DefaultModels })));
 const LazyAIAgentSection = lazy(() => import('./sections/AIAgent').then((m) => ({ default: m.AIAgent })));
 
 function wrapWithSuspense(LazyComponent: LazyExoticComponent<ComponentType<ICustomSectionProps>>): ComponentType<ICustomSectionProps> {
@@ -46,6 +47,7 @@ export function registerCustomSections(): void {
     }
   };
   registerSection('externalAPI', LazyExternalAPISection);
+  registerSection('defaultModels', LazyDefaultModelsSection);
   registerSection('aiAgent', LazyAIAgentSection);
 
   // Item-level custom components (small self-contained widgets)

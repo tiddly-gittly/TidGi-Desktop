@@ -111,31 +111,49 @@ Feature: Agent Tools - Ask-question variants and turn action bar
     And I should not see a "files changed chip" element with selector "[data-testid='turn-files-changed']"
 
   @agentTool @mockOpenAI
-  Scenario: Agent switcher — switch between General Assistant and Code Assistant
+  Scenario: Prompt editor switches the assistant for the existing conversation
     Given I add mock OpenAI responses:
       | response                           | stream |
       | Task Agent 模式的回复。            | false  |
       | Plan Agent 模式的回复。            | false  |
-    # Create agent (default = Task Agent)
     And I should see a "message input box" element with selector "[data-testid='agent-message-input']"
-    # Verify switcher shows current agent name
-    Then I should see an "agent switcher" element with selector "[data-testid='agent-switcher-button']"
-    # Send message with Task Agent
-    When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
-    And I type "Task Agent测试" in "chat input" element with selector "[data-testid='agent-message-input']"
+    When I type "Task Agent测试" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see "Task Agent 模式" text in "[data-testid='message-bubble']" or its frames
-    # Switch to the canonical MemeLoop Code Assistant profile via the switcher dropdown
-    When I click on a "agent switcher button" element with selector "[data-testid='agent-switcher-button']"
-    Then I should see an "agent switcher dropdown" element with selector "[data-testid='agent-switcher-dropdown']"
-    And I should see a "code assistant option" element with selector "[data-testid='agent-switcher-option-memeloop:code-assistant']"
-    When I click on a "code assistant option" element with selector "[data-testid='agent-switcher-option-memeloop:code-assistant']"
-    # After switching, chat history resets (new agent instance), input should be available
-    Then I should see a "message input box" element with selector "[data-testid='agent-message-input']"
-    # Send message with Plan Agent
-    When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
+    And I should not see a "pending run" element with selector "[data-testid='assistant-run-status']"
+    And there should be 2 open agent conversations
+    And I should see "Task Agent测试" text in "[data-testid='message-participant']" or its frames
+    When I remember the text and "data-memeloop-message-id" attribute of elements with selector "[data-testid='message-bubble']" as "original conversation messages"
+    And I capture the current window as "assistant-switch-original-conversation.png"
     And I type "Plan Agent测试" in "chat input" element with selector "[data-testid='agent-message-input']"
+    And I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    And I click on a "prompt editor" element with selector "[data-testid='prompt-edit-action']"
+    And I switch to "promptPreview" window
+    Then I should see an "assistant search" element with selector "[data-testid='prompt-assistant-select'] input"
+    And I capture the current window as "assistant-workflow-before-switch.png"
+    When I click on an "assistant search" element with selector "[data-testid='prompt-assistant-select'] input"
+    And I press "Control+a" key
+    And I type "code" in "assistant search" element with selector "[data-testid='prompt-assistant-select'] input"
+    Then I should see a "code assistant option" element with selector "[data-testid='agent-switcher-option-memeloop:code-assistant']"
+    When I click on a "code assistant option" element with selector "[data-testid='agent-switcher-option-memeloop:code-assistant']"
+    Then the "selected assistant" element with selector "[data-testid='prompt-assistant-select'] input" should have value "代码助手"
+    And I should see an "enabled assistant selector" element with selector "[data-testid='prompt-assistant-select'] input:not(:disabled)"
+    When I click on a "selected workflow prompt" element with selector "[data-testid='prompt-array-item-toggle-0']"
+    And I capture the current window as "assistant-workflow-after-switch.png"
+    When I close "promptPreview" window
+    And I switch to "main" window
+    Then I should see "Task Agent 模式" text in "[data-testid='message-bubble']" or its frames
+    And the text and "data-memeloop-message-id" attribute of elements with selector "[data-testid='message-bubble']" should match "original conversation messages"
+    And there should be 2 open agent conversations
+    And I capture the current window as "assistant-switch-original-messages-retained.png"
+    And the "preserved draft" element with selector "[data-testid='agent-message-input']" should have value "Plan Agent测试"
+    When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see "Plan Agent 模式" text in "[data-testid='message-bubble']" or its frames
-    # Verify wiki-operation tool is NOT in system prompt (Plan mode disables it)
+    And I should see "Task Agent 模式" text in "[data-testid='message-bubble']" or its frames
+    And I should see 4 messages in chat history
+    And there should be 2 open agent conversations
+    And I should not see a "pending run" element with selector "[data-testid='assistant-run-status']"
+    And I capture the current window as "assistant-switch-next-turn.png"
     And the last AI request system prompt should not contain "wiki-operation"
+    And the last AI request should contain system prompt "You are a senior software engineer"

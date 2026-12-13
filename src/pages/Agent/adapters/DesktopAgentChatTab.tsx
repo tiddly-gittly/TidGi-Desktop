@@ -1,34 +1,48 @@
 import { WikiChannel } from '@/constants/channels';
+import { getTiddlerDeepLink } from '@/constants/urls';
 import { TabListDropdown } from '@/pages/Agent/components/TabBar/TabListDropdown';
 import { DesktopAgentSessionViewModel } from '@/pages/Agent/store/agentSessionViewModel';
 import { useTabStore } from '@/pages/Agent/store/tabStore';
 import type { IChatTab, TabItem } from '@/pages/Agent/types/tab';
+import { useAIConfigManagement } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
 import {
   type AgentChatErrorPresentation,
   AgentChatShell,
   AgentSessionProvider,
+  type ComposerAction,
   useAgentSession,
   useAgentSessionChatAdapter,
   type WikiAttachmentOption,
 } from '@memeloop/react-ui/agent';
-import { ConversationTimelineWindowController, type MemeLoopMessageLabels, RenderedMessageContent, type WebMemeLoopChatAdapter } from '@memeloop/react-ui/chat';
-import { Alert, Box, Button, MenuItem, TextField, Typography } from '@mui/material';
+import {
+  ConversationBindingDialog,
+  ConversationTimelineWindowController,
+  getConversationBindingLabels,
+  type MemeLoopMessageLabels,
+  RenderedMessageContent,
+  type WebMemeLoopChatAdapter,
+} from '@memeloop/react-ui/chat';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import LinkOutlinedIcon from '@mui/icons-material/LinkOutlined';
+import { Alert, Autocomplete, Box, Button, TextField, Typography } from '@mui/material';
 import { usePreferenceObservable } from '@services/preferences/hooks';
+import { WindowNames } from '@services/windows/WindowProperties';
 import type { TFunction } from 'i18next';
 import { type ConversationMessageListProjection, extractAgentRunError, type WikiTiddlerClickData } from 'memeloop';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
-import { AgentSwitcher } from './components/AgentSwitcher';
 import { CompactModelSelector } from './components/CompactModelSelector';
-import { DesktopGoalControl } from './components/DesktopGoalControl';
 import { GenerateConversationTitleButton } from './components/GenerateConversationTitleButton';
-import { PromptPreviewButtonWithMenu } from './components/PromptPreviewButtonWithMenu';
+import { useConversationModelParameters } from './components/useConversationModelParameters';
+import { useDesktopWorkflowActions } from './components/useDesktopWorkflowActions';
 import { createSecureBrowserUuid } from './createSecureBrowserUuid';
 import { createDesktopAgentConversationClient } from './DesktopAgentConversationClient';
 import { createDesktopFileAttachmentSource } from './DesktopAgentExecutionCoordinator';
 import { createDesktopAgentInstanceClient } from './DesktopAgentInstanceClient';
+import { openDesktopChatLink, resolveDesktopChatLink } from './desktopChatLinks';
+import { createDesktopConversationBindings } from './desktopConversationBindings';
 import { createDesktopConversationTimelineClient } from './DesktopConversationTimelineClient';
 import { createDesktopMessageDetailLoader } from './DesktopMessageDetailLoader';
 import { createDesktopMessageReasoningLoader } from './DesktopMessageReasoningLoader';
@@ -39,7 +53,10 @@ import { useExecutionTargets } from './hooks/useExecutionTargets';
 import { useMessageHandling } from './hooks/useMessageHandling';
 import { localizeAgentRunError } from './localizeAgentRunError';
 import { handleDesktopAgentErrorAction } from './openAgentRunErrorSettings';
+import { openDesktopToolConversation } from './openToolConversation';
 import { parseTiddlyWikiDrop } from './tiddlyWikiDrop';
+import { seekDesktopToolConversation, useToolConversationNavigation } from './toolConversationNavigation';
+import { useDesktopParticipants } from './useDesktopParticipants';
 import { isChatTab } from './utils/tabTypeGuards';
 
 interface DesktopAgentChatTabProps {
@@ -84,9 +101,13 @@ export function createDesktopMessageLabels(t: TFunction<'agent'>): MemeLoopMessa
     toolCall: name => t('Chat.Message.ToolCall', { toolName: name }),
     workSteps: count => t('Chat.Message.WorkSteps', { count }),
     toolSteps: count => t('Chat.Message.ToolSteps', { count }),
-    toolInput: t('Chat.Message.ToolInput'),
     toolOutput: t('Chat.Message.ToolOutput'),
-    toolInputTruncated: t('Chat.Message.ToolInputTruncated'),
+    viewParentCall: t('Chat.Message.ViewParentCall'),
+    toolScript: t('Chat.Message.ToolScript'),
+    directToolCalls: count => t('Chat.Message.DirectToolCalls', { count }),
+    loadedToolCalls: count => t('Chat.Message.LoadedToolCalls', { count }),
+    toolHistoryWindow: t('Chat.Message.ToolHistoryWindow'),
+    toolHistoryFailed: t('Chat.Message.ToolHistoryFailed'),
     truncated: count => t('Chat.Message.Truncated', { count }),
     askQuestion: {
       answerPlaceholder: t('Chat.AskQuestion.AnswerPlaceholder'),
@@ -170,8 +191,30 @@ function DesktopAgentChatView({
 }) {
   const { t, i18n } = useTranslation('agent');
   const preferences = usePreferenceObservable();
-  const [mainConversationError, setMainConversationError] = useState<string>();
-  const { snapshot } = useAgentSession();
+  const [bindingsOpen, setBindingsOpen] = useState(false);
+  const { snapshot, controller } = useAgentSession();
+  const [messageFocusRequest, setMessageFocusRequest] = useState<{ messageId: string; requestId: string }>();
+  const navigation = useToolConversationNavigation(state => state.pending[tab.agentId]);
+  const navigationRevision = useRef(snapshot.revision);
+  navigationRevision.current = snapshot.revision;
+  const navigationReady = !snapshot.loading && snapshot.agent?.id === tab.agentId && Boolean(snapshot.revision);
+  useEffect(() => {
+    const revision = navigationRevision.current;
+    if (!navigation || !navigationReady || !revision) return;
+    const abort = new AbortController();
+    void seekDesktopToolConversation(controller, navigation, revision, abort.signal).then(() => {
+      setMessageFocusRequest({ messageId: navigation.messageId, requestId: navigation.requestId });
+      useToolConversationNavigation.getState().consume(navigation);
+    }).catch((error: unknown) => {
+      if (abort.signal.aborted) return;
+      useToolConversationNavigation.getState().consume(navigation);
+      void window.service.native.log('error', 'Failed to locate tool conversation message', { error, conversationId: tab.agentId });
+    });
+    return () => {
+      abort.abort();
+    };
+  }, [controller, navigation, navigationReady, tab.agentId]);
+  const { participants, composerDraft } = useDesktopParticipants(tab.agentId, snapshot.agent, snapshot.messages);
   useEffect(() => {
     if (!snapshot.error) return;
     void window.service.native.log('error', 'MemeLoop agent session failed', {
@@ -182,7 +225,19 @@ function DesktopAgentChatView({
   const detailLoader = useMemo(createDesktopMessageDetailLoader, []);
   const reasoningLoader = useMemo(createDesktopMessageReasoningLoader, []);
   const visibleAttachmentLoader = useMemo(createDesktopVisibleAttachmentLoader, []);
+  const conversationMentions = useMemo(() => ({
+    createRequestId: createId,
+    search: async ({ query, limit, signal }: { query: string; limit: number; signal: AbortSignal }) => {
+      signal.throwIfAborted();
+      const results = await window.service.agentInstance.searchMentionableConversations(query, limit);
+      signal.throwIfAborted();
+      return results;
+    },
+    deliver: (input: { requestId: string; sourceConversationId: string; recipientConversationIds: readonly string[]; text: string }) =>
+      window.service.agentInstance.deliverConversationMention(input),
+  }), [createId]);
   const baseAdapter = useAgentSessionChatAdapter({
+    conversationMentions,
     conversationId: tab.agentId,
     timelineController,
     createId,
@@ -206,6 +261,7 @@ function DesktopAgentChatView({
   const targets = useExecutionTargets(snapshot.agent);
   const editing = useConversationEditing(tab, snapshot.messages, baseAdapter.timeline, snapshot.revision, targets.isRunning || baseAdapter.isRunning);
   const conversationWorkspace = useConversationWorkspace(tab.agentId);
+  const workspaceNames = useMemo(() => new Map(conversationWorkspace.workspaces.map(({ id, name }) => [id, name])), [conversationWorkspace.workspaces]);
   const acknowledgeInitialMessage = useTabStore(useShallow(state => state.acknowledgeInitialMessage));
   const submittedInitialMessageReference = useRef<string | undefined>(undefined);
   const [initialFailed, setInitialFailed] = useState(false);
@@ -249,6 +305,10 @@ function DesktopAgentChatView({
 
   const adapter = useMemo((): WebMemeLoopChatAdapter => ({
     ...baseAdapter,
+    messageFocusRequest,
+    participants,
+    composerDraft,
+    onOpenToolConversation: openDesktopToolConversation,
     loadVisibleAttachments: visibleAttachmentLoader,
     executionTargets: targets.executionTargets,
     activeExecutionTarget: targets.activeExecutionTarget,
@@ -267,24 +327,29 @@ function DesktopAgentChatView({
       await targets.sendMessage(input.text, attachment, input.wikiTiddlers);
       clearAttachments();
     },
+    canContinue: Boolean(baseAdapter.canContinue && targets.isReady && !targets.isRunning),
+    continueConversation: async () => {
+      const turnId = snapshot.continuationTurnId;
+      if (!turnId) throw new Error('conversation_continue_unavailable');
+      await targets.continueConversation(turnId);
+    },
     deleteTurn: targets.deleteTurn,
     retryTurn: targets.retryTurn,
     resolveAskQuestion: (questionId, answer) => resolveDesktopAskQuestion(tab.agentId, questionId, answer),
-  }), [baseAdapter, clearAttachments, editing, snapshot.agent?.status.progress, t, tab.agentId, targets, visibleAttachmentLoader]);
-
-  const updateTabData = useTabStore(useShallow(state => state.updateTabData));
-  const handleSwitchAgent = useCallback(async (agentDefinitionId: string) => {
-    if (agentDefinitionId === tab.agentDefId) return;
-    const newAgent = await instanceClient.createAgent(agentDefinitionId);
-    updateTabData(tab.id, {
-      agentId: newAgent.id,
-      agentDefId: agentDefinitionId,
-      title: agentDefinitionId,
-      initialMessage: undefined,
-      initialWikiTiddlers: undefined,
-      initialEditSource: undefined,
-    });
-  }, [instanceClient, tab.agentDefId, tab.id, updateTabData]);
+  }), [
+    baseAdapter,
+    clearAttachments,
+    composerDraft,
+    messageFocusRequest,
+    participants,
+    editing,
+    snapshot.agent?.status.progress,
+    snapshot.continuationTurnId,
+    t,
+    tab.agentId,
+    targets,
+    visibleAttachmentLoader,
+  ]);
 
   const resolveErrorPresentation = useCallback((value: Error | ConversationMessageListProjection): AgentChatErrorPresentation | null => {
     const runError = value instanceof Error
@@ -305,33 +370,65 @@ function DesktopAgentChatView({
     };
   }, [t]);
 
+  const chatWorkspaceId = conversationWorkspace.selectedWorkspace?.id;
+  const messageLinks = useMemo(() => ({
+    resolve: (href: string) => resolveDesktopChatLink(href, chatWorkspaceId),
+    open: openDesktopChatLink,
+  }), [chatWorkspaceId]);
   const handleWikiTiddlerClick = useCallback((tiddler: WikiTiddlerClickData) => {
-    void (isSplitView
-      ? window.service.wiki.wikiOperationInBrowser(WikiChannel.openTiddler, tiddler.workspaceId, [tiddler.tiddlerTitle])
-      : window.service.workspaceView.setActiveWorkspaceView(tiddler.workspaceId));
-  }, [isSplitView]);
+    openDesktopChatLink(getTiddlerDeepLink(tiddler.workspaceId, tiddler.tiddlerTitle));
+  }, []);
 
   const resolveDroppedWikiTiddlers = useCallback(async (drop: Parameters<typeof parseTiddlyWikiDrop>[0]) => {
-    const activeWorkspace = await window.service.workspace.getActiveWorkspace();
-    return activeWorkspace ? parseTiddlyWikiDrop(drop, activeWorkspace.name) : [];
-  }, []);
+    const sourceWikiId = await window.service.workspaceView.getActiveWikiWorkspaceId();
+    const sourceWiki = conversationWorkspace.workspaces.find(workspace => workspace.id === sourceWikiId);
+    const workspace = sourceWiki ?? conversationWorkspace.selectedWorkspace;
+    return workspace ? parseTiddlyWikiDrop(drop, workspace.name) : [];
+  }, [conversationWorkspace.selectedWorkspace, conversationWorkspace.workspaces]);
   const timeFormatter = useMemo(
     () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }),
     [i18n.language],
   );
   const activeAgentDefinitionId = snapshot.agent?.agentDefId ?? tab.agentDefId ?? tab.agentId;
+  const modelConfig = useAIConfigManagement({ agentId: tab.agentId, agentDefId: activeAgentDefinitionId });
+  const modelParameters = useConversationModelParameters(modelConfig, adapter.isRunning);
+  const workflow = useDesktopWorkflowActions(tab.agentId, activeAgentDefinitionId, resolveErrorPresentation);
+  const bindingLabels = getConversationBindingLabels(i18n.language);
+  const bindingPort = useMemo(() => createDesktopConversationBindings(chatWorkspaceId), [chatWorkspaceId]);
+  const openPrompt = (inputText: string, initialBaseMode: 'preview' | 'edit') => {
+    void window.service.window.open(WindowNames.promptPreview, {
+      tabId: tab.id,
+      agentId: tab.agentId,
+      agentDefinitionId: activeAgentDefinitionId,
+      inputText,
+      initialBaseMode,
+    }).catch((error: unknown) => {
+      void window.service.native.log('error', 'Failed to open prompt workspace window', { error });
+    });
+  };
+  const actions: ComposerAction[] = [
+    ...workflow.actions,
+    ...(modelParameters.action ? [modelParameters.action] : []),
+    {
+      id: 'prompt-edit-action',
+      label: t('Prompt.Edit'),
+      icon: <EditOutlinedIcon fontSize='small' />,
+      run: draft => {
+        openPrompt(draft, 'edit');
+      },
+    },
+    {
+      id: 'bind-conversation-entries',
+      label: bindingLabels.title,
+      description: bindingLabels.description,
+      icon: <LinkOutlinedIcon fontSize='small' />,
+      run: () => {
+        setBindingsOpen(true);
+      },
+    },
+  ];
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {mainConversationError && (
-        <Alert
-          severity='error'
-          onClose={() => {
-            setMainConversationError(undefined);
-          }}
-        >
-          {mainConversationError}
-        </Alert>
-      )}
       {initialFailed && tab.initialMessage && (
         <Alert severity='error' data-testid='pending-branch-error'>
           <Typography>{t('Chat.Editing.PendingFailed')}</Typography>
@@ -359,6 +456,7 @@ function DesktopAgentChatView({
       )}
       <AgentChatShell
         adapter={adapter}
+        messageLinks={messageLinks}
         header={{
           title: snapshot.agent?.name || tab.title,
           navigation: isSplitView ? undefined : <TabListDropdown />,
@@ -375,57 +473,29 @@ function DesktopAgentChatView({
           },
         }}
         toolbar={{
-          primary: (
-            <AgentSwitcher
-              currentAgentDefId={activeAgentDefinitionId}
-              onSwitch={agentDefinitionId => {
-                void handleSwitchAgent(agentDefinitionId);
-              }}
-              disabled={adapter.isRunning}
-            />
-          ),
           secondary: (
             <>
-              <CompactModelSelector agentId={tab.agentId} agentDefId={activeAgentDefinitionId} showParameters disabled={adapter.isRunning} />
-              <TextField
-                select
+              <CompactModelSelector configManagement={modelConfig} disabled={adapter.isRunning} />
+              <Autocomplete
                 size='small'
-                label={t('Chat.Workspace.Label')}
-                value={conversationWorkspace.workspaceId ?? ''}
+                autoHighlight
+                options={Array.from(workspaceNames.keys())}
+                value={conversationWorkspace.selectedWorkspace?.id ?? null}
+                getOptionLabel={id => workspaceNames.get(id) ?? ''}
+                getOptionKey={id => id}
+                noOptionsText={t('Agent.Attachment.NoOptions')}
+                openText={t('translation:Open')}
+                closeText={t('ContextMenu.Close')}
                 disabled={conversationWorkspace.loading || adapter.isRunning}
                 data-testid='conversation-workspace-select'
-                sx={{ minWidth: 130, maxWidth: 220 }}
-                onChange={event => {
-                  void conversationWorkspace.select(event.target.value || null).catch((error: unknown) => {
+                sx={{ width: 160 }}
+                onChange={(_event, workspaceId) => {
+                  void conversationWorkspace.select(workspaceId).catch((error: unknown) => {
                     void window.service.native.log('error', 'Failed to select conversation workspace', { error });
                   });
                 }}
-              >
-                <MenuItem value=''>{t('Chat.Workspace.Active')}</MenuItem>
-                {conversationWorkspace.workspaces.map(workspace => <MenuItem key={workspace.id} value={workspace.id}>{workspace.name}</MenuItem>)}
-              </TextField>
-              <PromptPreviewButtonWithMenu
-                agentId={tab.agentId}
-                agentDefinitionId={activeAgentDefinitionId}
+                renderInput={props => <TextField {...props} label={t('Chat.Workspace.Label')} />}
               />
-              <DesktopGoalControl
-                key={`${tab.agentId}:${activeAgentDefinitionId}`}
-                conversationId={tab.agentId}
-                definitionId={activeAgentDefinitionId}
-                resolveErrorPresentation={resolveErrorPresentation}
-              />
-              <Button
-                size='small'
-                data-testid='use-as-main-conversation'
-                disabled={preferences?.mainAgentConversationId === tab.agentId}
-                onClick={() => {
-                  void window.service.preference.set('mainAgentConversationId', tab.agentId).catch((error: unknown) => {
-                    setMainConversationError(error instanceof Error ? error.message : String(error));
-                  });
-                }}
-              >
-                {t(preferences?.mainAgentConversationId === tab.agentId ? 'Chat.MainConversation' : 'Chat.UseAsMainConversation')}
-              </Button>
             </>
           ),
           loading: adapter.isLoading,
@@ -434,18 +504,37 @@ function DesktopAgentChatView({
             : undefined,
         }}
         attachmentSelector={{
+          actions,
           loadOptions: loadWikiAttachmentOptions,
           labels: {
-            addAttachment: t('Agent.Attachment.AddAttachment'),
+            addAttachment: t('Chat.ComposerActions.Label'),
             addFile: t('Agent.Attachment.AddImage'),
-            searchPlaceholder: t('Agent.Attachment.SearchPlaceholder'),
+            searchPlaceholder: t('Chat.ComposerActions.Search'),
             noOptions: t('Agent.Attachment.NoOptions'),
           },
         }}
+        dialogs={
+          <>
+            {workflow.dialog}
+            {modelParameters.dialog}
+            {bindingsOpen && (
+              <ConversationBindingDialog
+                open
+                conversationId={tab.agentId}
+                locale={i18n.language}
+                port={bindingPort}
+                onClose={() => {
+                  setBindingsOpen(false);
+                }}
+              />
+            )}
+          </>
+        }
         resolveErrorPresentation={resolveErrorPresentation}
-        renderMessageContent={(message, _isUser, isStreaming) => (
+        renderMessageContent={(message, isUser, isStreaming) => (
           <RenderedMessageContent
             message={message}
+            isUser={isUser}
             isStreaming={isStreaming}
             preferredFormat={preferences?.agentMessageFormat ?? 'wikitext'}
             renderHtml={conversationWorkspace.renderHtml}
@@ -456,12 +545,6 @@ function DesktopAgentChatView({
             }}
             labels={{
               document: t('Chat.Rendering.Document'),
-            }}
-            onInternalLink={title => {
-              void (async () => {
-                const workspaceId = conversationWorkspace.renderWorkspaceId;
-                if (workspaceId) await window.service.wiki.wikiOperationInBrowser(WikiChannel.openTiddler, workspaceId, [title]);
-              })();
             }}
           />
         )}
@@ -495,11 +578,10 @@ function DesktopAgentChatView({
               role: role === 'user' ? t('Chat.Actions.User') : t('Chat.Actions.Agent'),
             }),
           compacted: count => t('Chat.Timeline.Compacted', { count }),
-          loadEarlier: t('Chat.Timeline.LoadEarlier'),
-          loadLater: t('Chat.Timeline.LoadLater'),
           seek: t('Chat.Timeline.Seek'),
           close: t('Chat.Timeline.Close'),
           newMessages: count => t('Chat.Timeline.NewMessages', { count }),
+          backToLatest: t('Chat.Timeline.BackToLatest'),
           alternatives: count => t('Chat.Editing.Alternatives', { count }),
         }}
         formatTimelineTimestamp={timestamp => timeFormatter.format(new Date(timestamp))}
@@ -515,6 +597,7 @@ function DesktopAgentChatView({
         composerLabels={{
           input: t('Chat.InputPlaceholder'),
           send: t('Chat.Send'),
+          continueConversation: t('Chat.Continue'),
           cancel: t('Chat.Cancel'),
           addFile: t('Agent.Attachment.AddImage'),
           removeFile: name => t('Chat.Attachment.RemoveFile', { name }),

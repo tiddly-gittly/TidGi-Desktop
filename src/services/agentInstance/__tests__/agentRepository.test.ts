@@ -1,10 +1,10 @@
-import { Repository } from 'typeorm';
+import { Like, Repository } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { AgentInstanceEntity } from '@services/database/schema/agent';
 import type { AgentDefinition } from 'memeloop';
-import { createAgent, getAgentMetadata } from '../agentRepository';
+import { createAgent, getAgentMetadata, getAgents } from '../agentRepository';
 
 describe('agentRepository.createAgent', () => {
   const mockDefinition: AgentDefinition = {
@@ -107,5 +107,17 @@ describe('agentRepository.createAgent', () => {
 
     expect(metadata).toBeDefined();
     expect(metadata).not.toHaveProperty('modelConfig');
+  });
+});
+
+describe('agentRepository title search', () => {
+  it('uses a SQL LIKE operator and the first page for readable conversation titles', async () => {
+    const findAndCount = vi.fn().mockResolvedValue([[], 0]);
+    await getAgents({ findAndCount } as unknown as Repository<AgentInstanceEntity>, 1, 50, { searchName: '项目讨论' });
+    expect(findAndCount).toHaveBeenCalledWith(expect.objectContaining({
+      where: { volatile: false, name: Like('%项目讨论%') },
+      skip: 0,
+      take: 50,
+    }));
   });
 });

@@ -1,5 +1,8 @@
 import { isTest } from '@/constants/environment';
+import { PageType } from '@/constants/pageTypes';
 import { TIDGI_PROTOCOL_SCHEME } from '@/constants/protocol';
+import type { IAgentBrowserService } from '@services/agentBrowser/interface';
+import type { IAgentInstanceService } from '@services/agentInstance/interface';
 import type { IAnalyticsService } from '@services/analytics/interface';
 import { container } from '@services/container';
 import { logger } from '@services/libs/log';
@@ -12,7 +15,9 @@ import type { IWorkspaceViewService } from '@services/workspacesView/interface';
 import { app } from 'electron';
 import { inject, injectable } from 'inversify';
 import path from 'node:path';
-import type { IDeepLinkService } from './interface';
+import { BehaviorSubject } from 'rxjs';
+import type { AgentConversationNavigation, IDeepLinkService } from './interface';
+import { openExistingConversation } from './openConversation';
 
 export function findTidGiProtocolUrl(commandLine: readonly string[]): string | undefined {
   return commandLine.find(argument => argument.startsWith(`${TIDGI_PROTOCOL_SCHEME}://`));
@@ -21,6 +26,13 @@ export function findTidGiProtocolUrl(commandLine: readonly string[]): string | u
 @injectable()
 export class DeepLinkService implements IDeepLinkService {
   private pendingDeepLink: string | undefined;
+  public readonly agentConversationNavigation$ = new BehaviorSubject<AgentConversationNavigation | undefined>(undefined);
+
+  public consumeAgentConversationNavigation(): Promise<AgentConversationNavigation | undefined> {
+    const target = this.agentConversationNavigation$.value;
+    if (target) this.agentConversationNavigation$.next(undefined);
+    return Promise.resolve(target);
+  }
 
   constructor(
     @inject(serviceIdentifier.Workspace) private readonly workspaceService: IWorkspaceService,
@@ -129,6 +141,18 @@ export class DeepLinkService implements IDeepLinkService {
         }
       }
 
+      if (workspace.pageType === PageType.agent && (searchParams.has('conversationId') || searchParams.has('agentId'))) {
+        const conversationIds = [...searchParams.getAll('conversationId'), ...searchParams.getAll('agentId')];
+        if (new Set(conversationIds).size !== 1) throw new Error('agent_conversation_ambiguous_id');
+        const tabId = await openExistingConversation(
+          conversationIds[0],
+          container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance),
+          container.get<IAgentBrowserService>(serviceIdentifier.AgentBrowser),
+        );
+        // Retain explicit intent across the main/renderer boundary and cold renderer startup.
+        this.agentConversationNavigation$.next({ conversationId: conversationIds[0], tabId });
+      }
+
       if (workspace.pageType) {
         logger.info(`Open page workspace deep link`, { workspaceId: workspace.id, function: 'deepLinkHandler' });
         void analyticsService.track('deep_link.opened', {
@@ -150,15 +174,10 @@ export class DeepLinkService implements IDeepLinkService {
         return;
       }
 
-      let tiddlerName = rawTiddlerName; // remove '#:'
-      if (tiddlerName.includes(':')) {
-        tiddlerName = tiddlerName.split(':')[1];
-      }
-      // Support CJK
-      tiddlerName = decodeURIComponent(tiddlerName);
+      const tiddlerTitle = decodeURIComponent(rawTiddlerName.startsWith(':') ? rawTiddlerName.slice(1) : rawTiddlerName);
 
       // Sanitize tiddler name to prevent injection attacks
-      tiddlerName = this.sanitizeTiddlerName(tiddlerName);
+      const tiddlerName = this.sanitizeTiddlerName(tiddlerTitle);
 
       // Validate that tiddler name is not empty after sanitization
       if (!tiddlerName || tiddlerName.length === 0) {

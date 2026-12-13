@@ -181,7 +181,6 @@ export function TemplateSearch({ placeholder, onTemplateSelect, testId }: Templa
             onTemplateSelectReference.current(agent);
           },
           sourceTitle: tReference.current('CreateAgent.SelectTemplate'),
-          searchTemplates: true,
         }),
       ],
     });

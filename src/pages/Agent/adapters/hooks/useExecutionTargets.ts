@@ -128,6 +128,14 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
     });
   }, [requireExecutionContext]);
 
+  const continueConversation = useCallback(async (turnId: string) => {
+    const context = requireExecutionContext();
+    await context.coordinator.continueConversation({
+      target: context.snapshot.target ?? LOCAL_EXECUTION_TARGET,
+      provenance: context.coordinator.prepareProvenance({ conversationId: context.agent.id, definitionId: context.agent.agentDefId, turnId }),
+    });
+  }, [requireExecutionContext]);
+
   const retryTurn = useCallback(async (sourceTurnId: string) => {
     const context = requireExecutionContext();
     await context.coordinator.retry({
@@ -151,6 +159,7 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
   return {
     activeExecutionTarget,
     cancelSelectedTarget,
+    continueConversation,
     deleteTurn,
     error: executionSnapshot?.error ?? initializationError,
     executionSnapshot,

@@ -10,20 +10,24 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then I launch the TidGi application
     And I wait for the page to load completely
     And I wait for "workspace initialization" log marker "[test-id-ALL_WORKSPACE_VIEW_INITIALIZED]"
-    # Navigate to agent workspace for all scenarios
-    And I click on "agent workspace button and new tab button" elements with selectors:
-      | element description | selector                        |
-      | agent workspace     | [data-testid='workspace-agent'] |
-      | new tab button      | [data-tab-id='new-tab-button']  |
+    And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
     Then I should see a "message input box" element with selector "[data-testid='agent-message-input']"
 
   @agent @mockOpenAI @modelParameters
   Scenario: Model parameters open for the current conversation
     Given the test model has catalog metadata:
       """
+      {"limit":{"output":8192}}
+      """
+    When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    Then I should not see a "model parameter action" element with selector "[data-testid='conversation-model-parameters']"
+    And I press "Escape" key
+    Given the test model has catalog metadata:
+      """
       {"reasoning":true,"reasoningEfforts":["low","high"],"temperature":true,"limit":{"output":8192}}
       """
-    When I click on a "current model parameters button" element with selector "[data-testid='conversation-model-parameters']"
+    When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    And I click on a "current model parameters button" element with selector "[data-testid='conversation-model-parameters']"
     Then I should see a "current conversation model parameters dialog" element with selector "[data-testid='conversation-model-parameters-dialog'] [role='dialog']"
     And I should see a "current model name" element with selector "[data-testid='conversation-model-parameters-dialog'] h2:has-text('test-model')"
     When I click on a "reasoning selector" element with selector "[data-testid='conversation-model-parameters-dialog'] [role='combobox']"
@@ -38,7 +42,8 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     And I capture the current window as "model-parameters.png"
     And I click on a "save parameters" element with selector "[data-testid='conversation-model-parameters-dialog'] button:text-is('保存')"
     Then I should not see a "parameters dialog" element with selector "[data-testid='conversation-model-parameters-dialog']"
-    When I click on a "reopen parameters" element with selector "[data-testid='conversation-model-parameters']"
+    When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    And I click on a "reopen parameters" element with selector "[data-testid='conversation-model-parameters']"
     Then I should see a "saved reasoning effort" element with selector "[data-testid='conversation-model-parameters-dialog'] [role='combobox']:text-is('高')"
     And the "temperature" element with selector "[data-testid='conversation-model-parameters-dialog'] input[type='number'][max='2']" should have value "0.4"
     When I press "Escape" key
@@ -116,8 +121,11 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then I should see "PROMPT_HISTORY_ASSISTANT" text in "[data-testid='message-bubble']" or its frames
     And I should not see a "pending run" element with selector "[data-testid='assistant-run-status']"
     When I type "UNSENT_PREVIEW_INPUT" in "chat input" element with selector "[data-testid='agent-message-input']"
-    And I click on a "prompt preview" element with selector "[data-testid='prompt-preview-button']"
+    And I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    And I click on a "prompt preview" element with selector "[data-testid='prompt-edit-action']"
     And I switch to "promptPreview" window
+    And I click on a "preview toggle" element with selector "[role='switch'][aria-label='显示预览']"
+    And I click on an "editor toggle" element with selector "[role='switch'][aria-label='显示编辑']"
     Then I should see "prompt entries" elements with selectors:
       | element description | selector |
       | user history | [data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('PROMPT_HISTORY_USER') |
@@ -170,7 +178,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "搜索 wiki 中的 index 条目并解释" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 4 messages in chat history
+    Then I should see a "wiki search" element with selector "[data-testid='tool-disclosure']:has-text('wiki-search')"
     And the last AI request tool message should contain "Index"
     # Verify the last message contains the AI explanation about Index
     And I should see "Index" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
@@ -191,29 +199,17 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "在 wiki 里创建一个新笔记，内容为 test" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 6 messages in chat history
-    # Verify error and success messages
-    And I should see a "workspace not exist error" element with selector "[data-testid='message-bubble']:has-text('test-expected-to-fail'):has-text('不存在')"
-    And I should see "已成功在工作区 wiki 中创建条目" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
+    Then I should see "已成功在工作区 wiki 中创建条目" text in "[data-testid='assistant-message']" or its frames
+    When I click on a "wiki operations" element with selector "summary:has-text('2 次工具调用')"
+    And I click on a "failed operation" element with selector "[data-testid='tool-disclosure'] > summary >> nth=0"
+    And I should see a "workspace error" element with selector "[data-testid='tool-disclosure'][open]:has-text('test-expected-to-fail'):has-text('不存在')"
 
   @agent
-  Scenario: Close all tabs then create default agent from fallback page
-    # Ensure starting from black/fallback page with no open tabs
-    # Open tab list dropdown and force-click all close buttons (they have opacity: 0)
+  Scenario: Closing the last tab opens a fresh conversation
     Given I click on a "tab list button" element with selector "[data-testid='tab-list-button']"
     And I should see a "tab list dropdown" element with selector "[data-testid='tab-list-dropdown']"
     When I click all "tab close button" elements matching selector "[data-testid^='tab-close-']"
-    # The welcome page remains available when every conversation is closed.
-    And I should see "new tab button and Create Default Agent" elements with selectors:
-      | element description     | selector                                    |
-      | new tab button          | [data-tab-id='new-tab-button']              |
-      | Create Default Agent    | [data-testid='create-default-agent-button'] |
-    When I click on a "create default agent button" element with selector "[data-testid='create-default-agent-button']"
-    And I should see a "message input box" element with selector "[data-testid='agent-message-input']"
-    # Open dropdown again and close all tabs
-    When I click on a "tab list button" element with selector "[data-testid='tab-list-button']"
-    And I should see a "tab list dropdown" element with selector "[data-testid='tab-list-dropdown']"
-    Then I click all "tab close button" elements matching selector "[data-testid^='tab-close-']"
+    Then I should see a "message input box" element with selector "[data-testid='agent-message-input']"
 
   @agent @mockOpenAI
   Scenario: Streamed assistant response can be cancelled mid-stream and send button returns

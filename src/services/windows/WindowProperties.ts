@@ -132,6 +132,7 @@ export interface WindowMeta {
   [WindowNames.notifications]: undefined;
   [WindowNames.preferences]: IPreferenceWindowMeta;
   [WindowNames.promptPreview]: {
+    tabId?: string;
     agentId: string;
     agentDefinitionId: string;
     inputText?: string;

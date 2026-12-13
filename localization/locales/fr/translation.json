@@ -616,7 +616,6 @@
     "TimeTo": "À",
     "ClearSearch": "Effacer la recherche",
     "UnreadCountBadge": "Afficher le badge du nombre de messages non lus sur l'icône de l'application",
-    "OpenExternalAPISettings": "Ouvrir les paramètres de l'API IA",
     "OpenAtLogin": "Ouvrir à la connexion",
     "OpenLogFolder": "Ouvrir le dossier de journal",
     "OpenLogFolderDetail": "Lors du signalement d'un problème, veuillez ouvrir le dernier fichier .log dans le dossier et envoyer son contenu au développeur, ou le coller sur pastebin.com puis coller l'URL dans le problème Github",

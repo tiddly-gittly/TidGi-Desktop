@@ -1,5 +1,11 @@
 import { WikiChannel } from '@/constants/channels';
 
+export type RelatedChatChange = { action: 'add' | 'first' | 'remove'; conversationId: string };
+export interface ChatBoundNote {
+  tiddlerTitle: string;
+  isDefault: boolean;
+}
+
 interface IAddTiddlerOptionOptions {
   withDate?: boolean;
 }
@@ -46,6 +52,41 @@ export const wikiOperationScripts = {
   `,
   [WikiChannel.runFilter]: (filter: string) => `
     return $tw.wiki.compileFilter(${JSON.stringify(filter)})()
+  `,
+  [WikiChannel.searchNoteTitles]: (query: string, limit: number) => `
+    const query = ${JSON.stringify(query.trim().toLowerCase())};
+    const matches = [];
+    for (const title of $tw.wiki.allTitles()) {
+      if (!$tw.wiki.isSystemTiddler(title) && title.toLowerCase().includes(query)) {
+        matches.push(title);
+        if (matches.length >= ${JSON.stringify(limit)}) break;
+      }
+    }
+    return matches;
+  `,
+  [WikiChannel.relatedChats]: (title: string, change: RelatedChatChange) => `
+    const title = ${JSON.stringify(title)};
+    const field = "memeloop-relatedChats";
+    const tiddler = $tw.wiki.getTiddler(title);
+    if (!tiddler) throw new Error("note_not_found");
+    const current = tiddler.getFieldList(field);
+    const { action, conversationId } = ${JSON.stringify(change)};
+    const others = current.filter(id => id !== conversationId);
+    const next = action === "first" ? [conversationId, ...others]
+      : action === "remove" ? others : current.includes(conversationId) ? current : [...current, conversationId];
+    if (next.length !== current.length || next.some((id, index) => id !== current[index])) {
+      $tw.wiki.setText(title, field, undefined, next.length ? $tw.utils.stringifyList(next) : undefined);
+    }
+    return next;
+  `,
+  [WikiChannel.chatBoundNotes]: (conversationId: string) => `
+    const id = ${JSON.stringify(conversationId)};
+    const notes = [];
+    for (const title of $tw.wiki.filterTiddlers('[has[memeloop-relatedChats]]')) {
+      const chats = $tw.wiki.getTiddler(title).getFieldList("memeloop-relatedChats");
+      if (chats.includes(id)) notes.push({ tiddlerTitle: title, isDefault: chats[0] === id });
+    }
+    return notes;
   `,
   /**
    * Modified from `$tw.wiki.getTiddlersAsJson` (it will turn tags into string, so we are not using it.)

@@ -1,4 +1,11 @@
 {
+  "ConversationHistory": {
+    "Title": "全部對話",
+    "Retry": "無法載入對話，重試",
+    "Empty": "尚無對話",
+    "Newer": "較新",
+    "Older": "較早"
+  },
   "LoopScript": {
     "Title": "執行腳本",
     "Description": "使用 JavaScript（.mjs）自訂智能體循環。儲存後，這份原始碼會以你的帳戶權限在本機執行。",
@@ -96,6 +103,7 @@
       "NextBranch": "下一條歷史",
       "Alternatives": "有 {{count}} 條可切換的替代歷史"
     },
+    "Continue": "繼續生成",
     "RunStatus": {
       "Working": "正在處理…",
       "Queued": "正在準備請求…",
@@ -196,10 +204,14 @@
       "ToolCall": "工具呼叫：{{toolName}}",
       "WorkSteps": "工作了 {{count}} 步",
       "ToolSteps": "{{count}} 次工具呼叫",
-      "ToolInput": "命令 / 參數",
+      "LoadedToolCalls": "已載入 {{count}} 次工具呼叫",
       "ToolOutput": "結果",
-      "ToolInputTruncated": "參數超出預覽長度，可展開詳細資料查看更多。",
-      "Truncated": "訊息已縮短顯示（原文 {{count}} 個字元）。請使用對話匯出或訊息詳細內容查看完整文字。"
+      "Truncated": "訊息已縮短顯示（原文 {{count}} 個字元）。請使用對話匯出或訊息詳細內容查看完整文字。",
+      "ViewParentCall": "查看父呼叫",
+      "ToolScript": "執行工具腳本",
+      "DirectToolCalls": "{{count}} 次直接呼叫",
+      "ToolHistoryWindow": "瀏覽此對話中較早或較新的呼叫。",
+      "ToolHistoryFailed": "無法載入呼叫記錄，請重試。"
     },
     "AskQuestion": {
       "AnswerPlaceholder": "輸入回答…",
@@ -212,14 +224,24 @@
       "Turn": "第 {{index}} / {{total}} 輪對話",
       "Message": "第 {{index}} / {{total}} 則訊息 · {{role}}",
       "Compacted": "已壓縮前面的 {{count}} 條訊息",
-      "LoadEarlier": "載入更早訊息",
-      "LoadLater": "載入更新訊息",
       "Seek": "跳至對話輪次",
       "Close": "關閉時間軸",
+      "BackToLatest": "回到最新訊息",
       "NewMessages": "{{count}} 則新訊息 — 跳到最新"
     },
-    "MainConversation": "主對話",
-    "UseAsMainConversation": "設為主對話"
+    "ComposerActions": {
+      "Label": "對話操作",
+      "Search": "搜尋操作或 Wiki 條目"
+    },
+    "Participant": {
+      "User": "你",
+      "Assistant": "助手",
+      "Open": "開啟 {{name}}",
+      "Actions": "{{name}} 的頭像操作",
+      "Upload": "上傳頭像",
+      "Generate": "產生頭像…",
+      "GeneratePrompt": "請使用 generateImage 為「{{name}}」這個對話建立一個有特色的頭像，再使用 updateAvatar 將產生的圖片設為此對話的頭像。"
+    }
   },
   "Common": {
     "None": "未選擇"
@@ -405,13 +427,9 @@
     "Title": "模型選擇"
   },
   "NewTab": {
-    "CreateDefaultAgent": "創建默認智慧體",
-    "CreateInstance": "創建實例",
     "CreateNewAgent": "創建新智慧體",
     "EditDefinition": "編輯定義",
-    "NewTab": "新建標籤頁",
-    "QuickAccess": "快速訪問",
-    "SearchPlaceholder": "搜索標籤頁或智慧體..."
+    "NewTab": "新建標籤頁"
   },
   "Preference": {
     "ModelAdvanced": "進階 API 與模型設定",
@@ -476,6 +494,7 @@
     "DefaultEmbeddingModelSelectionDescription": "選擇用於語義搜索和向量操作的默認嵌入模型",
     "DefaultImageGenerationModelSelection": "默認圖像生成模型選擇",
     "DefaultImageGenerationModelSelectionDescription": "選擇用於文字生成圖像操作的默認圖像生成模型",
+    "DefaultModels": "預設模型",
     "DefaultSpeechModelSelection": "默認語音生成模型選擇",
     "DefaultSpeechModelSelectionDescription": "選擇用於文字轉語音操作的默認語音生成模型",
     "DefaultTranscriptionsModelSelection": "默認語音識別模型選擇",
@@ -484,7 +503,7 @@
     "DeleteProvider": "刪除提供商",
     "DisabledProviderInfo": "此提供商已禁用，其模型不會在模型選擇列表中顯示",
     "EnableProvider": "啟用此提供商",
-    "ExternalAPI": "外部服務介面",
+    "ExternalAPI": "AI 詞元提供商",
     "ExternalAPIDebug": "啟用介面除錯日誌",
     "ExternalAPIDebugDescription": "開啟後，所有介面請求和響應將被記錄到資料庫中以便除錯",
     "ExternalApiDatabaseDescription": "包含外部介面Debug 資訊的資料庫，占用空間為 {{size}}",
@@ -551,7 +570,7 @@
     "ProviderNameRequired": "提供商名稱為必填項",
     "ProviderIdInvalid": "提供商 ID 必須以 Unicode 字母或數字開頭，後續可使用 Unicode 字母、數字、點、底線或連字號（最多 {{maxBytes}} 個 UTF-8 位元組）。",
     "RefreshOfficialModels": "重新整理模型列表",
-    "SearchEmbeddingNoEmbeddingModelError": "請先在外部API部分配置默認嵌入模型設置。",
+    "SearchEmbeddingNoEmbeddingModelError": "請先在「預設模型」中選擇嵌入模型。",
     "SelectDefaultProvider": "選擇默認提供商",
     "SelectFromPresets": "從預設模型中選擇",
     "SelectModel": "選擇模型",
@@ -568,9 +587,17 @@
     "TokensUnit": "個令牌",
     "WorkflowFile": "工作流檔案",
     "WorkflowFileHelp": "ComfyUI 工作流 JSON 文件的路徑",
-    "WorkflowFilePath": "工作流檔案路徑"
+    "WorkflowFilePath": "工作流檔案路徑",
+    "AgentInboxPreviewChars": "對話引用預覽長度",
+    "AgentInboxPreviewCharsDescription": "每則引用訊息顯示的最多字元數（1–1000）。重新啟動後生效。",
+    "DefaultConversation": "本裝置預設對話",
+    "DefaultConversationDescription": "依標題搜尋現有對話。進入智慧體工作區時開啟此對話；清空後每次開啟全新對話。",
+    "DefaultConversationError": "無法讀取或儲存對話設定，請重試。",
+    "DefaultConversationClear": "清空：開啟全新對話"
   },
   "Prompt": {
+    "PreviousPage": "上一頁",
+    "NextPage": "下一頁",
     "AuditSource": {
       "CompactionSummary": "壓縮摘要",
       "ConversationMessage": "對話訊息",
@@ -626,7 +653,9 @@
     "Tree": "樹形視圖",
     "ValidationErrors": "發現錯誤",
     "NoPrompts": "未設定提示詞",
-    "Prompt": "提示詞"
+    "Prompt": "提示詞",
+    "Assistant": "助手工作流程",
+    "AssistantSwitchHelp": "選擇執行流程和預設提示詞，保留目前對話與手動修改。"
   },
   "PromptConfig": {
     "AddItem": "添加項目",
@@ -993,14 +1022,8 @@
     }
   },
   "Search": {
-    "AvailableAgents": "可用的智慧體",
-    "FailedToCreateChatWithAgent": "無法創建與智慧體的對話",
     "FailedToFetchAgents": "獲取智慧體列表失敗",
-    "NoAgentsFound": "未找到智慧體",
-    "NoClosedTabsFound": "沒有最近關閉的標籤頁",
-    "NoTabsFound": "沒有找到標籤頁",
-    "OpenTabs": "打開的標籤頁",
-    "RecentlyClosedTabs": "最近關閉的標籤頁"
+    "NoAgentsFound": "未找到智慧體"
   },
   "SplitView": {
     "NoTabs": "分屏視圖中沒有標籤"

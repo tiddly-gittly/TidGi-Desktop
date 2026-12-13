@@ -30,6 +30,8 @@ export interface PromptPreviewDialogProps {
   initialBaseMode?: 'preview' | 'edit';
   /** Render as the content of the dedicated BrowserWindow. */
   windowed?: boolean;
+  onSwitchAssistant?: (definitionId: string) => Promise<void>;
+  assistantSwitchDisabled?: boolean;
 }
 
 export interface PromptPreviewPaneVisibility {
@@ -57,6 +59,8 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
   inputText = '',
   initialBaseMode = 'preview',
   windowed = false,
+  onSwitchAssistant,
+  assistantSwitchDisabled,
 }) => {
   const { t } = useTranslation('agent');
 
@@ -283,6 +287,9 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
                 setAgentFrameworkConfig={setAgentFrameworkConfig}
                 handlerSchema={handlerSchema}
                 persistAgentFrameworkConfig={persistAgentFrameworkConfig}
+                agentDefinitionId={agentDefinitionId}
+                onSwitchAssistant={onSwitchAssistant}
+                assistantSwitchDisabled={assistantSwitchDisabled}
               />
             </Box>
           </Box>
@@ -312,6 +319,9 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
               setAgentFrameworkConfig={setAgentFrameworkConfig}
               handlerSchema={handlerSchema}
               persistAgentFrameworkConfig={persistAgentFrameworkConfig}
+              agentDefinitionId={agentDefinitionId}
+              onSwitchAssistant={onSwitchAssistant}
+              assistantSwitchDisabled={assistantSwitchDisabled}
             />
           </Box>
         )}

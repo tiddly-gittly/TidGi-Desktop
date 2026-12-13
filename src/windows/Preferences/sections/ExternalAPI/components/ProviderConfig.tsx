@@ -1,5 +1,5 @@
 import AddIcon from '@mui/icons-material/Add';
-import { Alert, Button, FormControl, InputLabel, MenuItem, Select, Snackbar } from '@mui/material';
+import { Alert, Autocomplete, Button, createFilterOptions, Snackbar, TextField } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import { isProviderId, type ModelCatalogModel, type ModelCatalogProvider, PROVIDER_ID_MAX_UTF8_BYTES, type ProviderAccountConfig, type ProviderModelRoute } from 'memeloop';
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
@@ -22,6 +22,9 @@ interface ProviderConfigProps {
 }
 
 const EMPTY_CATALOG_PROVIDERS: ModelCatalogProvider[] = [];
+const filterAccounts = createFilterOptions<ProviderAccountConfig>({
+  stringify: account => `${account.catalogProvider?.name ?? ''} ${account.providerId}`,
+});
 const AddProviderButton = styled(Button)`
   margin-top: 16px;
   margin-bottom: 8px;
@@ -227,24 +230,21 @@ export function ProviderConfig({
   return (
     <ListItemVertical>
       {accounts.length > 0 && (
-        <FormControl fullWidth margin='normal'>
-          <InputLabel id='configured-provider-label'>{t('Preference.ConfigureProvider', { provider: '' })}</InputLabel>
-          <Select
-            data-testid='configured-provider-select'
-            labelId='configured-provider-label'
-            value={selectedProviderId}
-            label={t('Preference.ConfigureProvider', { provider: '' })}
-            onChange={event => {
-              setSelectedProviderId(event.target.value);
-            }}
-          >
-            {accounts.map(account => (
-              <MenuItem key={account.providerId} value={account.providerId}>
-                {account.catalogProvider?.name ?? account.providerId}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+        <Autocomplete
+          fullWidth
+          autoHighlight
+          options={accounts}
+          value={selectedAccount ?? null}
+          getOptionKey={account => account.providerId}
+          getOptionLabel={account => account.catalogProvider?.name ?? account.providerId}
+          filterOptions={filterAccounts}
+          onChange={(_event, account) => {
+            setSelectedProviderId(account?.providerId ?? '');
+          }}
+          renderInput={parameters => (
+            <TextField {...parameters} data-testid='configured-provider-select' label={t('Preference.ConfigureProvider', { provider: '' })} margin='normal' />
+          )}
+        />
       )}
       {selectedAccount && (
         <ProviderPanel

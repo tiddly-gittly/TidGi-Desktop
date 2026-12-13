@@ -276,10 +276,10 @@ export function Search(
             onClick={async () => {
               const isTestMode = await window.service.context.get('isTest');
               const scheme = isTestMode ? 'tidgi-test' : 'tidgi';
-              await window.service.deepLink.openDeepLink(`${scheme}://preferences/${PreferenceSections.externalAPI}`);
+              await window.service.deepLink.openDeepLink(`${scheme}://preferences/${PreferenceSections.defaultModels}`);
             }}
           >
-            {t('Preference.OpenExternalAPISettings')}
+            {t('agent:Preference.DefaultModels')}
           </Button>
         </div>
       )}

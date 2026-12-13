@@ -9,7 +9,6 @@ import { useTabStore } from '../store/tabStore';
 import { TabItem, TabType } from '../types/tab';
 import { CreateNewAgentContent } from './TabTypes/CreateNewAgentContent';
 import { EditAgentDefinitionContent } from './TabTypes/EditAgentDefinitionContent';
-import { NewTabContent } from './TabTypes/NewTabContent';
 import { SplitViewTabContent } from './TabTypes/SplitViewTabContent';
 import { WebTabContent } from './TabTypes/WebTabContent';
 import { WikiEmbedTabContent } from './TabTypes/WikiEmbedTabContent';
@@ -67,8 +66,6 @@ export const TabContentView: React.FC<TabContentViewProps> = ({ tab, isSplitView
         return <WebTabContent tab={tab} />;
       case TabType.CHAT:
         return <DesktopAgentChatTab tab={tab} isSplitView={isSplitView} />;
-      case TabType.NEW_TAB:
-        return <NewTabContent tab={tab} />;
       case TabType.SPLIT_VIEW:
         return <SplitViewTabContent tab={tab} />;
       case TabType.CREATE_NEW_AGENT:

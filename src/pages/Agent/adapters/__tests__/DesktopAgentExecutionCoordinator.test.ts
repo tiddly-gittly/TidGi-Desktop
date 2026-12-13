@@ -8,6 +8,28 @@ describe('DesktopAgentExecutionCoordinator', () => {
     vi.restoreAllMocks();
   });
 
+  it.each(['local', 'remote'] as const)('continues the selected %s target without preparing or sending user text', async kind => {
+    const services = createServices();
+    const coordinator = createDesktopAgentExecutionCoordinator('peer-local', { createId: sequentialIds(), pollIntervalMs: 1, services });
+    const result = await coordinator.continueConversation({
+      target: kind === 'local' ? { kind: 'local' } : { kind: 'remote', peerId: 'peer-remote' },
+      provenance: provenanceOf('turn-1', 'request-1'),
+    });
+    expect(result.runId).toBe(kind === 'local' ? 'run-1' : 'remote-run');
+    expect(services.agentInstance.executeAgentRunForRenderer).not.toHaveBeenCalled();
+    expect(services.agentInstance.prepareAgentDeviceRpcRunTurnForRenderer).not.toHaveBeenCalled();
+    expect(services.agentInstance.retryConversationTurn).not.toHaveBeenCalled();
+    if (kind === 'local') expect(services.agentInstance.continueAgentConversation).toHaveBeenCalledWith('conversation-1', 'request-1');
+    else {
+      expect(services.agentInstance.continueAgentConversation).not.toHaveBeenCalled();
+      expect(services.deviceNetwork.sendRpc).toHaveBeenCalledWith('peer-remote', 'memeloop.agent.continueConversation', {
+        conversationId: 'conversation-1',
+        requestId: 'request-1',
+      }, expect.anything());
+    }
+    await coordinator.dispose();
+  });
+
   it('does not report a bounded incomplete remote sync as synchronized', async () => {
     const services = createServices();
     services.deviceNetwork.syncWithDevice = vi.fn().mockResolvedValue(
@@ -476,6 +498,10 @@ function createServices(): DesktopAgentExecutionCoordinatorServices {
           uploadId: request.uploadId,
           attachment: reference,
         };
+      case 'memeloop.agent.continueConversation':
+        remoteTurnId = 'turn-1';
+        remoteRequestId = String(request.requestId);
+        return { ok: true, runId: 'remote-run', requestId: request.requestId, turnId: remoteTurnId, conversationId: request.conversationId, state: 'accepted' };
       case 'memeloop.agent.runTurn':
       case 'memeloop.chat.retryTurn':
         remoteTurnId = String(method === 'memeloop.chat.retryTurn' ? request.newTurnId : request.turnId);
@@ -522,6 +548,7 @@ function createServices(): DesktopAgentExecutionCoordinatorServices {
       beginAgentAttachmentUpload: vi.fn().mockResolvedValue({ uploadId: 'local-upload' }),
       cancelAgentRun: vi.fn().mockResolvedValue(true),
       commitAgentAttachmentUpload: vi.fn().mockResolvedValue({ kind: 'committed', reference }),
+      continueAgentConversation: vi.fn(async (_conversationId, requestId) => handle('run-1', 'turn-1', requestId)),
       deleteConversationTurn: vi.fn().mockResolvedValue({ ok: true }),
       executeAgentRunForRenderer: vi.fn(async request => ({ kind: 'success' as const, value: handle('run-1', request.turnId, request.requestId) })),
       getAgentRunStatus: vi.fn().mockResolvedValue(runStatus('completed')),

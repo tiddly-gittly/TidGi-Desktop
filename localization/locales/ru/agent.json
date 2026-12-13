@@ -1,4 +1,11 @@
 {
+  "ConversationHistory": {
+    "Title": "Все беседы",
+    "Retry": "Не удалось загрузить беседы. Повторить",
+    "Empty": "Бесед пока нет",
+    "Newer": "Новее",
+    "Older": "Старее"
+  },
   "LoopScript": {
     "Title": "Сценарий выполнения",
     "Description": "Настройте цикл агента на JavaScript (.mjs). После сохранения этот код выполняется на компьютере с правами вашей учётной записи.",
@@ -96,6 +103,7 @@
       "NextBranch": "Следующая история",
       "Alternatives": "Альтернативных историй: {{count}}"
     },
+    "Continue": "Продолжить генерацию",
     "RunStatus": {
       "Working": "Выполняется…",
       "Queued": "Подготовка запроса…",
@@ -196,10 +204,14 @@
       "ToolCall": "Вызов инструмента: {{toolName}}",
       "WorkSteps": "Выполнено шагов: {{count}}",
       "ToolSteps": "Вызовов инструментов: {{count}}",
-      "ToolInput": "Команда / аргументы",
+      "LoadedToolCalls": "Загружено вызовов инструментов: {{count}}",
       "ToolOutput": "Результат",
-      "ToolInputTruncated": "Аргументы превышают размер предпросмотра. Откройте подробности, чтобы увидеть больше.",
-      "Truncated": "Сообщение сокращено для отображения (символов: {{count}}). Полный текст доступен в экспорте разговора или подробностях сообщения."
+      "Truncated": "Сообщение сокращено для отображения (символов: {{count}}). Полный текст доступен в экспорте разговора или подробностях сообщения.",
+      "ViewParentCall": "Показать родительский вызов",
+      "ToolScript": "Выполнить скрипт инструмента",
+      "DirectToolCalls": "Прямых вызовов: {{count}}",
+      "ToolHistoryWindow": "Просмотр предыдущих и последующих вызовов в этом разговоре.",
+      "ToolHistoryFailed": "Не удалось загрузить историю вызовов. Попробуйте снова."
     },
     "AskQuestion": {
       "AnswerPlaceholder": "Ваш ответ…",
@@ -212,14 +224,24 @@
       "Turn": "Ход {{index}} из {{total}}",
       "Message": "Сообщение {{index}} из {{total}} · {{role}}",
       "Compacted": "Сжато предыдущих сообщений: {{count}}",
-      "LoadEarlier": "Загрузить предыдущие сообщения",
-      "LoadLater": "Загрузить следующие сообщения",
       "Seek": "Перейти к ходу диалога",
       "Close": "Закрыть шкалу диалога",
+      "BackToLatest": "К последним сообщениям",
       "NewMessages": "Новых сообщений: {{count}} — перейти к последним"
     },
-    "MainConversation": "Основной диалог",
-    "UseAsMainConversation": "Сделать основным диалогом"
+    "ComposerActions": {
+      "Label": "Действия чата",
+      "Search": "Поиск действий или записей вики"
+    },
+    "Participant": {
+      "User": "Вы",
+      "Assistant": "Ассистент",
+      "Open": "Открыть {{name}}",
+      "Actions": "Действия с аватаром {{name}}",
+      "Upload": "Загрузить аватар",
+      "Generate": "Создать аватар…",
+      "GeneratePrompt": "Используйте generateImage, чтобы создать уникальный аватар для разговора «{{name}}», затем используйте updateAvatar, чтобы установить созданное изображение в качестве аватара этого разговора."
+    }
   },
   "Common": {
     "None": "не выбрано"
@@ -405,13 +427,9 @@
     "Title": "выбор модели"
   },
   "NewTab": {
-    "CreateDefaultAgent": "Создать агента по умолчанию",
-    "CreateInstance": "создать экземпляр",
     "CreateNewAgent": "Создать нового интеллектуального агента",
     "EditDefinition": "редактировать определение",
-    "NewTab": "Новая вкладка",
-    "QuickAccess": "Быстрый доступ",
-    "SearchPlaceholder": "Поиск вкладок или интеллектуальных агентов..."
+    "NewTab": "Новая вкладка"
   },
   "Preference": {
     "ModelAdvanced": "Дополнительные настройки API и модели",
@@ -478,6 +496,7 @@
     "DefaultEmbeddingModelSelectionDescription": "Выбор модели встраивания по умолчанию для семантического поиска и векторных операций",
     "DefaultImageGenerationModelSelection": "выбор модели генерации изображений по умолчанию",
     "DefaultImageGenerationModelSelectionDescription": "выбрать модель генерации изображений по умолчанию для операции создания изображения из текста",
+    "DefaultModels": "Модели по умолчанию",
     "DefaultSpeechModelSelection": "выбор модели генерации голоса по умолчанию",
     "DefaultSpeechModelSelectionDescription": "Выбрать модель генерации голоса по умолчанию для операции преобразования текста в речь",
     "DefaultTranscriptionsModelSelection": "выбор модели распознавания речи по умолчанию",
@@ -487,7 +506,7 @@
     "DeleteProvider": "удалить поставщика",
     "DisabledProviderInfo": "Этот поставщик отключен, его модели не будут отображаться в списке выбора моделей",
     "EnableProvider": "Включить этого поставщика",
-    "ExternalAPI": "Внешний интерфейс",
+    "ExternalAPI": "Поставщики токенов ИИ",
     "ExternalAPIDebug": "Включить журнал отладки API",
     "ExternalAPIDebugDescription": "После включения все запросы и ответы API будут записываться в базу данных для отладки.",
     "ExternalApiDatabaseDescription": "База данных, содержащая отладочную информацию внешнего API, занимает пространство размером {{size}}.",
@@ -562,7 +581,7 @@
     "SearchEmbeddingGenerating": "Генерация...",
     "SearchEmbeddingLastUpdated": "Последнее обновление: {{time}}",
     "SearchEmbeddingNoAIConfigError": "Пожалуйста, сначала настройте параметры AI API в разделе внешних API.",
-    "SearchEmbeddingNoEmbeddingModelError": "Пожалуйста, сначала настройте параметры модели встраивания по умолчанию в разделе внешних API.",
+    "SearchEmbeddingNoEmbeddingModelError": "Сначала выберите модель встраивания в разделе «Модели по умолчанию».",
     "SearchEmbeddingStatusCompleted": "{{totalEmbeddings}} вложений из {{totalNotes}} заметок",
     "SearchEmbeddingStatusError": "Ошибка: {{error}}",
     "SearchEmbeddingStatusGenerating": "Генерация... ({{completed}}/{{total}})",
@@ -585,9 +604,17 @@
     "TokensUnit": "токенов",
     "WorkflowFile": "файл рабочего процесса",
     "WorkflowFileHelp": "Путь к JSON-файлу рабочего процесса ComfyUI",
-    "WorkflowFilePath": "Путь к файлу рабочего процесса"
+    "WorkflowFilePath": "Путь к файлу рабочего процесса",
+    "AgentInboxPreviewChars": "Длина предпросмотра ссылок на разговоры",
+    "AgentInboxPreviewCharsDescription": "Максимальное число отображаемых символов каждого упомянутого сообщения (1–1000). Изменения применяются после перезапуска.",
+    "DefaultConversation": "Разговор по умолчанию на этом устройстве",
+    "DefaultConversationDescription": "Найдите разговор по названию. Он будет открываться при входе в рабочую область агента. Очистите выбор, чтобы каждый раз начинать новый разговор.",
+    "DefaultConversationError": "Не удалось загрузить или сохранить настройку. Повторите попытку.",
+    "DefaultConversationClear": "Очистить: открывать новый разговор"
   },
   "Prompt": {
+    "PreviousPage": "Предыдущая страница",
+    "NextPage": "Следующая страница",
     "AuditSource": {
       "CompactionSummary": "Сводка сжатия",
       "ConversationMessage": "Сообщение диалога",
@@ -643,7 +670,9 @@
     "Tree": "Древовидное представление",
     "ValidationErrors": "обнаружить ошибку",
     "NoPrompts": "Промпты не настроены",
-    "Prompt": "Промпт"
+    "Prompt": "Промпт",
+    "Assistant": "Рабочий процесс ассистента",
+    "AssistantSwitchHelp": "Выбирает процесс выполнения и инструкции по умолчанию. Разговор и ваши изменения сохраняются."
   },
   "PromptConfig": {
     "AddItem": "добавить проект",
@@ -1010,14 +1039,8 @@
     }
   },
   "Search": {
-    "AvailableAgents": "доступные агенты",
-    "FailedToCreateChatWithAgent": "Не удалось создать диалог с агентом.",
     "FailedToFetchAgents": "Не удалось получить список агентов",
-    "NoAgentsFound": "Агент не найден",
-    "NoClosedTabsFound": "Нет недавно закрытых вкладок",
-    "NoTabsFound": "Вкладка не найдена.",
-    "OpenTabs": "открытые вкладки",
-    "RecentlyClosedTabs": "Недавно закрытые вкладки"
+    "NoAgentsFound": "Агент не найден"
   },
   "SplitView": {
     "NoTabs": "В разделенном экране нет вкладок."

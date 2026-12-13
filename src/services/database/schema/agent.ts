@@ -269,6 +269,7 @@ export class AgentInstanceEntity implements AgentInstanceMetadata {
 @Index('IDX_agent_message_conversation_compaction_order', ['conversationId', 'isContextCompaction', 'timestamp', 'lamportClock', 'originNodeId', 'messageId'])
 @Index('UQ_agent_message_origin_sequence', ['conversationId', 'originNodeId', 'originSequence'], { unique: true })
 @Index('IDX_agent_message_conversation_turn', ['conversationId', 'turnId'])
+@Index('IDX_agent_message_turn_cursor', ['conversationId', 'turnId', 'timestamp', 'lamportClock', 'originNodeId', 'messageId'])
 export class AgentInstanceMessageEntity implements ChatMessage {
   @PrimaryColumn()
   messageId!: string;

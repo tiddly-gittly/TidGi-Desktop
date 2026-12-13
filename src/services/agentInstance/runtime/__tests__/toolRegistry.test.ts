@@ -1,8 +1,30 @@
+import { WikiChannel } from '@/constants/channels';
 import { describe, expect, it, vi } from 'vitest';
 import { desktopBuiltinToolDefinitions } from '../../tools/builtinToolDefinitions';
 import { MemeLoopDesktopToolRegistry } from '../toolRegistry';
 
 describe('MemeLoopDesktopToolRegistry ownership', () => {
+  it('approves real published application schema IDs and rejects aliases and external automation', () => {
+    const registry = new MemeLoopDesktopToolRegistry();
+    const actualSchemas = new Set(desktopBuiltinToolDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})));
+    for (
+      const id of ['wiki-search', 'wiki-operation', 'wiki-backlinks', 'wiki-toc', 'wiki-recent', 'wiki-list-tiddlers', 'wiki-get-errors', 'edit-tiddler', 'wiki-update-embeddings']
+    ) {
+      expect(actualSchemas.has(id)).toBe(true);
+      expect(registry.canCallFromScript(id)).toBe(true);
+    }
+    for (const id of ['wikiSearch', 'wikiOperation', 'zx-script', 'spawn-agent', 'mcp-ui_evaluate', 'git']) {
+      expect(registry.canCallFromScript(id)).toBe(false);
+    }
+    expect(registry.canCallFromScript('wiki-operation', { operation: 'invokeActionString' })).toBe(false);
+    expect(registry.canCallFromScript('wiki-operation', { operation: WikiChannel.addTiddler })).toBe(true);
+    const dispose = registry.registerOwnedTool('wiki-search', () => 'replacement');
+    expect(registry.canCallFromScript('wiki-search')).toBe(false);
+    dispose();
+    expect(registry.canCallFromScript('wiki-search')).toBe(true);
+    registry.dispose();
+  });
+
   it('isolates tool definitions per runtime and disposes without affecting peers', () => {
     const first = new MemeLoopDesktopToolRegistry();
     const second = new MemeLoopDesktopToolRegistry();
@@ -12,7 +34,9 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     expect(first.getPromptPlugins()).not.toBe(second.getPromptPlugins());
     expect(first.getToolDefinitionRegistry().getAllToolDefinitions().size).toBe(desktopBuiltinToolDefinitions.length);
     expect(first.hasTool('wikiOperation')).toBe(true);
-    expect(first.hasTool('wiki-operation')).toBe(false);
+    expect(first.getToolCallNames('wikiOperation')).toEqual(['wiki-operation']);
+    expect(first.hasTool('wiki-operation')).toBe(true);
+    expect(first.listTools()).toContain('wiki-operation');
     expect(first.listTools()).toContain('ask-question');
 
     first.dispose();

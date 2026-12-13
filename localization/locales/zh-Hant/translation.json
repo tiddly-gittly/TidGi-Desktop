@@ -619,7 +619,6 @@
     "TimeTo": "結束",
     "ClearSearch": "清除搜尋",
     "UnreadCountBadge": "在應用程式圖示上顯示未讀數量徽章",
-    "OpenExternalAPISettings": "打開 AI API 設定",
     "OpenAtLogin": "開機自啟",
     "OpenLogFolder": "打開Log文件夾",
     "OpenLogFolderDetail": "上報問題時，請打開日期最新的一個 .log 文件，將其內容發送給開發者，或黏貼到 pastebin.com 後將 URL 黏貼到 Github Issue 裡",

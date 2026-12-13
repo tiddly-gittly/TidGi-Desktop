@@ -101,9 +101,6 @@ export const TabContextMenu = ({ children }: PropsWithChildren) => {
           title: targetTab.title,
         });
         break;
-      case TabType.NEW_TAB:
-        await addTab(TabType.NEW_TAB);
-        break;
     }
     handleClose();
   }, [targetTab, addTab, handleClose]);

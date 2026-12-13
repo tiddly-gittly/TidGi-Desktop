@@ -104,6 +104,13 @@ export class ConversationMessageDetailEntity {
 
   @Column({ type: 'blob' })
   listProjectionJson!: Buffer;
+
+  /** UTF-8 presentation fields and byte spans, built once with the canonical projection. */
+  @Column({ type: 'blob', nullable: true })
+  displayDetailText?: Buffer | null;
+
+  @Column({ type: 'text', nullable: true })
+  displayDetailIndex?: string | null;
 }
 
 /** Durable, idempotent lifecycle state for accepted local or remote Agent runs. */

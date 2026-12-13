@@ -46,3 +46,34 @@ describe('ComfyUI image generation', () => {
     });
   });
 });
+
+describe('OpenAI image endpoints', () => {
+  const openAI = { ...account, providerType: 'openai' as const, baseUrl: 'https://images.example.test/v1/' };
+  it('sends reference images to the multipart edit endpoint with the wire model', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ data: [{ b64_json: 'aW1hZ2U=' }] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    const signal = new AbortController().signal;
+    await generateImageFromProvider('make it blue', assignments, signal, openAI, 'test-key', {
+      referenceImages: [{ data: 'aW1hZ2U=', mimeType: 'image/png', filename: 'reference.png' }],
+    });
+    expect(fetch).toHaveBeenCalledWith('https://images.example.test/v1/images/edits', expect.objectContaining({ method: 'POST', signal }));
+    const request = (fetch.mock.calls[0] as unknown as [string, RequestInit])[1];
+    const body = request.body as FormData;
+    expect(body.get('model')).toBe('flux-dev');
+    expect(body.get('prompt')).toBe('make it blue');
+    expect(body.get('image[]')).toMatchObject({ name: 'reference.png', type: 'image/png', size: 5 });
+    expect(request.headers).not.toHaveProperty('Content-Type');
+  });
+  it('uses the generations endpoint without references and refuses text-model fallback', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ data: [{ b64_json: 'aW1hZ2U=' }] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetch);
+    const signal = new AbortController().signal;
+    await generateImageFromProvider('draw', assignments, signal, openAI, 'test-key');
+    expect(fetch).toHaveBeenCalledWith(
+      'https://images.example.test/v1/images/generations',
+      expect.objectContaining({ body: JSON.stringify({ model: 'flux-dev', prompt: 'draw', n: 1 }) }),
+    );
+    await expect(generateImageFromProvider('draw', { default: assignments.imageGeneration }, signal, openAI, 'test-key')).rejects.toThrow('No image generation model');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});

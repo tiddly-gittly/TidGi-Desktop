@@ -8,9 +8,15 @@ import assert from 'node:assert/strict';
 import path from 'path';
 import type { ISettingFile } from '../../src/services/database/interface';
 import { MockOpenAIServer } from '../supports/mockOpenAI';
-import { getSettingsPath } from '../supports/paths';
+import { getSettingsPath, getTestArtifactsPath } from '../supports/paths';
 import { CUCUMBER_GLOBAL_TIMEOUT, PLAYWRIGHT_SHORT_TIMEOUT } from '../supports/timeouts';
 import type { ApplicationWorld } from './application';
+
+import { seedDesktopCapabilityConversations } from '../supports/desktopCapabilityFixture';
+
+Given('isolated Desktop capability conversations exist', async function(this: ApplicationWorld) {
+  await seedDesktopCapabilityConversations(this);
+});
 
 type MockRule = Parameters<MockOpenAIServer['addRules']>[0][number];
 
@@ -333,6 +339,8 @@ Then('the last AI request system prompt should not contain {string}', async func
   if (!lastRequest) {
     throw new Error('No AI request has been made yet');
   }
+
+  await fs.writeJson(getTestArtifactsPath(this, 'mock-provider-requests.json'), this.mockOpenAIServer.getAllRequests(), { spaces: 2 });
 
   const systemMessages = lastRequest.messages.filter(message => message.role === 'system');
   if (systemMessages.length === 0) {

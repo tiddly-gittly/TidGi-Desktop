@@ -9,6 +9,7 @@ import { app } from 'electron';
 import { inject, injectable } from 'inversify';
 import { randomUUID } from 'node:crypto';
 import { BehaviorSubject } from 'rxjs';
+import { publishLanDevice } from './lanDiscovery';
 
 import {
   CloudDeviceAuthorizer,
@@ -21,6 +22,7 @@ import {
   signDeviceIdentityPayload,
 } from '@memeloop/libp2p';
 import {
+  assertDeviceRpcRequest,
   buildDeviceHeartbeatMessage,
   type CloudDeviceClient,
   CloudDeviceFetchClient,
@@ -46,6 +48,7 @@ import {
   StandardDeviceCloudConnectionAdapter,
   type SyncResult,
   type TrustedDeviceRecord,
+  WORKSPACE_IMPORT_RPC_REGISTRATIONS,
 } from 'memeloop/device-network';
 
 import type { IAuthenticationService } from '@services/auth/interface';
@@ -334,6 +337,8 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     }) ?? false;
   }
 
+  private stopLanDiscovery?: () => void;
+
   public async start(): Promise<void> {
     if (this.started) return;
     await this.loadPersistedCloudConfiguration();
@@ -347,6 +352,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
       identity: this.identity!,
       capabilities,
       trustStore: this.trustStore,
+      rpcMethods: WORKSPACE_IMPORT_RPC_REGISTRATIONS,
       authorizer: this.mutableAuthorizer,
       enableMdns: true,
       listen: { addresses: listenAddresses(listenPorts) },
@@ -372,6 +378,14 @@ export class DeviceNetworkService implements IDeviceNetworkService {
         );
       }
       throw error;
+    }
+    try {
+      const ports = boundListenPorts(this.core.getMultiaddrs());
+      this.stopLanDiscovery = publishLanDevice(this.identity!.peerId, ports.webSocketPort, error => {
+        logger.warn('DeviceNetworkService LAN discovery unavailable', { error });
+      }, this.identity!.deviceName);
+    } catch (error) {
+      logger.warn('DeviceNetworkService LAN discovery unavailable', { error });
     }
     this.standardCloudAdapter = this.createStandardCloudAdapter();
 
@@ -403,6 +417,8 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
   public async stop(): Promise<void> {
     if (!this.started) return;
+    this.stopLanDiscovery?.();
+    this.stopLanDiscovery = undefined;
     await this.cloudCoordinator?.stop();
     for (const unsubscribe of this.deviceNetworkUnsubscribers) {
       unsubscribe();
@@ -633,6 +649,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   ): Promise<T> {
     const core = this.core;
     if (!core || !this.started) throw new Error('device_network_not_started');
+    assertDeviceRpcRequest(method, parameters, WORKSPACE_IMPORT_RPC_REGISTRATIONS);
     const operationController = options.operationId ? this.getOperationController(options.operationId) : undefined;
     const signal = options.signal && operationController
       ? AbortSignal.any([options.signal, operationController.signal])

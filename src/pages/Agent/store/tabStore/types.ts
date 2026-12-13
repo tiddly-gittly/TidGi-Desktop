@@ -16,6 +16,7 @@ export interface TabsState {
   activeTabId: string | null;
   // Recently closed tabs (for restoration)
   closedTabs: TabItem[];
+  initialized: boolean;
   // Internal RXJS subscription object
   _tabsSubscription$?: Subscription;
   initialize: () => Promise<void>;

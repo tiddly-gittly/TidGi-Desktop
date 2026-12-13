@@ -7,7 +7,6 @@ import { auditTime } from 'rxjs';
 
 export function useConversationWorkspace(conversationId: string) {
   const [selection, setSelection] = useState<{ conversationId: string; workspaceId: string | null }>();
-  const [activeWikiId, setActiveWikiId] = useState<string>();
   const [workspaces, setWorkspaces] = useState<IWikiWorkspace[]>([]);
   const [wikiRevision, setWikiRevision] = useState(0);
   const generation = useRef(0);
@@ -18,13 +17,9 @@ export function useConversationWorkspace(conversationId: string) {
     let refreshRevision = 0;
     async function refreshWorkspaces() {
       const revision = ++refreshRevision;
-      const [available, activeWiki] = await Promise.all([
-        window.service.workspace.getWorkspacesAsList(),
-        window.service.workspaceView.getActiveWikiWorkspaceId(),
-      ]);
+      const available = await window.service.workspace.getWorkspacesAsList();
       if (generation.current !== current || revision !== refreshRevision) return;
       setWorkspaces(available.filter(isWikiWorkspace).filter(workspace => !workspace.isSubWiki));
-      setActiveWikiId(activeWiki);
     }
     const load = async () => {
       const [saved] = await Promise.all([
@@ -32,7 +27,12 @@ export function useConversationWorkspace(conversationId: string) {
         refreshWorkspaces(),
       ]);
       if (generation.current !== current) return;
-      setSelection({ conversationId, workspaceId: saved });
+      const workspaceId = saved === undefined ? await window.service.workspaceView.getActiveWikiWorkspaceId() ?? null : saved;
+      if (generation.current !== current) return;
+      if (saved === undefined && workspaceId !== null) {
+        await window.service.agentInstance.setConversationWorkspace(conversationId, workspaceId);
+      }
+      if (generation.current === current) setSelection({ conversationId, workspaceId });
     };
     void load().catch((error: unknown) => {
       if (generation.current === current) setSelection({ conversationId, workspaceId: null });
@@ -65,10 +65,18 @@ export function useConversationWorkspace(conversationId: string) {
   }, [conversationId]);
   const loading = selection?.conversationId !== conversationId;
   const workspaceId = loading ? null : selection.workspaceId;
-  const selectedWorkspace = loading ? undefined : workspaces.find(workspace => workspace.id === (workspaceId ?? activeWikiId));
-  const renderWorkspaceId = selectedWorkspace && isFolderWikiWorkspace(selectedWorkspace) && !selectedWorkspace.hibernated
-    ? selectedWorkspace.id
-    : undefined;
+  const selectedWorkspace = loading ? undefined : workspaces.find(workspace => workspace.id === workspaceId);
+  const folderWorkspace = selectedWorkspace && isFolderWikiWorkspace(selectedWorkspace) ? selectedWorkspace : undefined;
+  const folderWorkspaceId = folderWorkspace?.id;
+  const hibernated = folderWorkspace?.hibernated;
+  const renderWorkspaceId = hibernated ? undefined : folderWorkspaceId;
+  useEffect(() => {
+    if (folderWorkspaceId && hibernated) {
+      void window.service.workspaceView.wakeUpWorkspaceView(folderWorkspaceId).catch((error: unknown) => {
+        void window.service.native.log('warn', 'Could not start chat wiki', { error, workspaceId: folderWorkspaceId });
+      });
+    }
+  }, [folderWorkspaceId, hibernated]);
   useEffect(() => {
     if (!renderWorkspaceId) return;
     const subscription = window.observables.wiki.getWikiChangeObserver$(renderWorkspaceId).pipe(auditTime(CHAT_WIKI_REFRESH_INTERVAL_MS)).subscribe({
@@ -93,5 +101,5 @@ export function useConversationWorkspace(conversationId: string) {
       return rendered;
     };
   }, [renderWorkspaceId]);
-  return { workspaceId, workspaces, loading, select, renderWorkspaceId, renderHtml, wikiRevision };
+  return { selectedWorkspace, workspaces, loading, select, renderHtml, wikiRevision };
 }

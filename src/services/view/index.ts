@@ -63,6 +63,7 @@ export class View implements IViewService {
   private readonly customBoundsMap = new Map<string, { x: number; y: number; width: number; height: number }>();
 
   private readonly setViewEventTarget = new EventTarget();
+  private readonly pendingViews = new WeakMap<BrowserWindow, Map<string, Promise<void>>>();
 
   public async getViewCount(): Promise<number> {
     return this.views.size;
@@ -133,23 +134,34 @@ export class View implements IViewService {
   }
 
   public async addView(workspace: IWorkspace, windowName: WindowNames): Promise<void> {
-    if (this.getView(workspace.id, windowName) !== undefined) {
-      logger.warn(`addView: ${workspace.id}/${windowName} already exists, skipping`);
-      return;
-    }
     const browserWindow = this.windowService.get(windowName);
     if (browserWindow === undefined) {
-      // The tidgi mini window is created asynchronously by the menubar library and may
-      // not be ready during early app startup. Skip gracefully — it will be created
-      // lazily when openTidgiMiniWindow() shows the window (which already handles
-      // missing views by calling addView on-demand).
-      if (windowName === WindowNames.tidgiMiniWindow) {
-        logger.warn(`addView: ${windowName} is not ready yet, skipping view creation for workspace ${workspace.id}`);
+      // A tray session can keep the wiki running with its main window closed.
+      // Each window attaches the active wiki when it opens.
+      if (windowName === WindowNames.main || windowName === WindowNames.tidgiMiniWindow) {
         return;
       }
       throw new Error(`Browser window ${windowName} is not ready for workspace ${workspace.id}`);
     }
+    // A native 'show' event and workspace activation can request the same view
+    // while its session is loading. A replacement window owns its own requests.
+    const pending = this.pendingViews.get(browserWindow) ?? new Map<string, Promise<void>>();
+    const creating = pending.get(workspace.id);
+    if (creating) return creating;
+    if (this.getView(workspace.id, windowName)) return;
+    const creation = this.addViewToWindow(workspace, windowName, browserWindow);
+    pending.set(workspace.id, creation);
+    this.pendingViews.set(browserWindow, pending);
+    try {
+      await creation;
+    } finally {
+      pending.delete(workspace.id);
+    }
+  }
+
+  private async addViewToWindow(workspace: IWorkspace, windowName: WindowNames, browserWindow: BrowserWindow): Promise<void> {
     const sharedWebPreferences = await this.getSharedWebPreferences(workspace);
+    if (browserWindow.isDestroyed()) return;
     const view = await this.createViewAndAttach(workspace, browserWindow, sharedWebPreferences, windowName);
     this.setView(workspace.id, windowName, view);
     await this.initializeViewHandlersAndLoad(browserWindow, view, { workspace, sharedWebPreferences, windowName });

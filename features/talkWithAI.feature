@@ -147,7 +147,7 @@ Feature: Talk with AI from Wiki Selection
     And I should see a "message image attachment" element with selector "[data-testid='message-image-attachment']"
     
     # Verify send button returned to normal after first message
-    And I should see a "send button icon" element with selector "[data-testid='send-icon']"
+    And I should see a "continue action" element with selector "button[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
     And I should not see a "cancel button icon" element with selector "[data-testid='cancel-icon']"
     
     # Send second message to check history includes image
@@ -156,5 +156,5 @@ Feature: Talk with AI from Wiki Selection
     Then I should see 4 messages in chat history
     
     # Verify send button is still normal after second message
-    And I should see a "send button icon" element with selector "[data-testid='send-icon']"
+    And I should see a "continue action" element with selector "button[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
     And I should not see a "cancel button icon" element with selector "[data-testid='cancel-icon']"

@@ -59,7 +59,6 @@ vi.mock('@memeloop/react-ui/agent', () => ({
 
 vi.mock('../components/AgentSwitcher', () => ({ AgentSwitcher: () => null }));
 vi.mock('../components/CompactModelSelector', () => ({ CompactModelSelector: () => null }));
-vi.mock('../components/PromptPreviewButtonWithMenu', () => ({ PromptPreviewButtonWithMenu: () => null }));
 vi.mock('../DesktopPromptPreviewController', () => ({
   createDesktopPromptPreviewController: () => ({ close: vi.fn() }),
 }));

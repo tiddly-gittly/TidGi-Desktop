@@ -5,6 +5,7 @@ import type { Logger } from 'typeorm';
 import { DataSource } from 'typeorm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { withAgentTransaction } from '@services/database/agentTransaction';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
 import {
   ConversationAttachmentReferenceEntity,
@@ -18,7 +19,11 @@ import {
   ConversationTimelineStateEntity,
   ConversationTurnTombstoneEntity,
 } from '@services/database/schema/conversationEvent';
+import { deleteAgent, updateAgent } from '../agentRepository';
+import { appendLocalConversationEvent, insertConversationEventsIfAbsent } from '../conversationEventStore';
 import { getConversationListPage } from '../conversationListQueries';
+import { observeConversationListUpdates } from '../conversationListUpdates';
+import { bumpConversationListRevision } from '../conversationStorageUtilities';
 
 class ListQueryLogger implements Logger {
   public statements: string[] = [];
@@ -187,5 +192,57 @@ describe('revisioned conversation directory paging', () => {
     }
     await expect(getConversationListPage(dataSource, 'desktop-node', { ...options, maxBytes: 128 }))
       .rejects.toThrow('conversation_list_item_exceeds_byte_budget');
+  });
+  it('invalidates the mounted directory after remote sync, rename and archive, only after commit', async () => {
+    const pages: Array<ReturnType<typeof getConversationListPage>> = [];
+    const subscription = observeConversationListUpdates(dataSource).subscribe(() => {
+      pages.push(getConversationListPage(dataSource, 'desktop-node', { limit: 20, maxBytes: 256 * 1024, query: { conversationIds: ['live-directory'] } }));
+    });
+    try {
+      expect(pages).toHaveLength(1);
+      const remote = {
+        kind: 'metadataPatch' as const,
+        eventId: 'remote-directory-meta',
+        conversationId: 'live-directory',
+        originNodeId: 'phone-peer',
+        originSequence: 1,
+        lamportClock: 1,
+        timestamp: Date.now(),
+        patch: { definitionId: 'definition', title: 'Synced conversation', isUserInitiated: true },
+      };
+      await insertConversationEventsIfAbsent(dataSource, [remote]);
+      expect(pages).toHaveLength(2);
+      await expect(pages.at(-1)).resolves.toMatchObject({ total: 1, items: [{ title: 'Synced conversation' }] });
+      await insertConversationEventsIfAbsent(dataSource, [remote]);
+      expect(pages).toHaveLength(2);
+      await appendLocalConversationEvent(dataSource, {
+        kind: 'metadataPatch',
+        eventId: 'rename-live-directory',
+        conversationId: 'live-directory',
+        originNodeId: 'desktop-node',
+        timestamp: Date.now(),
+        patch: { title: 'Renamed' },
+      });
+      await expect(pages.at(-1)).resolves.toMatchObject({ items: [{ title: 'Renamed' }] });
+      const count = pages.length;
+      await expect(withAgentTransaction(dataSource, async manager => {
+        await manager.getRepository(AgentInstanceEntity).update('live-directory', { name: 'Uncommitted' });
+        await bumpConversationListRevision(manager);
+        expect(pages).toHaveLength(count);
+        throw new Error('rollback fixture');
+      })).rejects.toThrow('rollback fixture');
+      expect(pages).toHaveLength(count);
+      await withAgentTransaction(dataSource, async manager => {
+        await updateAgent(manager.getRepository(AgentInstanceEntity), manager.getRepository(AgentInstanceMessageEntity), 'live-directory', { name: 'UI rename' });
+        await bumpConversationListRevision(manager);
+        expect(pages).toHaveLength(count);
+      });
+      expect(pages).toHaveLength(count + 1);
+      await expect(pages.at(-1)).resolves.toMatchObject({ items: [{ title: 'UI rename' }] });
+      await deleteAgent(dataSource.getRepository(AgentInstanceEntity), dataSource.getRepository(AgentInstanceMessageEntity), 'live-directory');
+      await expect(pages.at(-1)).resolves.toMatchObject({ total: 0, items: [] });
+    } finally {
+      subscription.unsubscribe();
+    }
   });
 });

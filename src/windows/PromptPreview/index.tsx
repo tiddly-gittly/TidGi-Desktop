@@ -6,9 +6,8 @@ import type { PromptPreviewDialogState } from 'memeloop';
 import { useEffect, useMemo, useState } from 'react';
 
 export default function PromptPreviewWindow(): React.JSX.Element {
-  const [meta, setMeta] = useState(
-    () => window.meta() as IPossibleWindowMeta<WindowMeta[WindowNames.promptPreview]>,
-  );
+  const [meta, setMeta] = useState(() => window.meta() as IPossibleWindowMeta<WindowMeta[WindowNames.promptPreview]>);
+  const [assistantRunning, setAssistantRunning] = useState(true);
   const controller = useMemo(() => createDesktopPromptPreviewController(), []);
   const [state, setState] = useState<PromptPreviewDialogState>(() => controller.getState());
 
@@ -35,6 +34,21 @@ export default function PromptPreviewWindow(): React.JSX.Element {
     controller.open(meta.initialBaseMode);
   }, [controller, meta.agentDefinitionId, meta.agentId, meta.initialBaseMode, meta.inputText]);
 
+  useEffect(() => {
+    setAssistantRunning(true);
+    const subscription = window.observables.agentInstance.subscribeToAgentUpdates(meta.agentId).subscribe({
+      next: agent => {
+        setAssistantRunning(!agent || agent.status.state === 'working');
+      },
+      error: () => {
+        setAssistantRunning(true);
+      },
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [meta.agentId]);
+
   return (
     <PromptPreviewDialog
       key={`${meta.agentId}\u0000${meta.agentDefinitionId}\u0000${meta.inputText ?? ''}`}
@@ -48,6 +62,24 @@ export default function PromptPreviewWindow(): React.JSX.Element {
       }}
       inputText={meta.inputText}
       initialBaseMode={meta.initialBaseMode}
+      assistantSwitchDisabled={assistantRunning}
+      onSwitchAssistant={meta.tabId
+        ? async definitionId => {
+          const result = await window.service.agentBrowser.switchChatAssistant({
+            tabId: meta.tabId!,
+            expectedConversationId: meta.agentId,
+            expectedDefinitionId: meta.agentDefinitionId,
+            definitionId,
+          });
+          setMeta(previous => ({ ...previous, ...result, initialBaseMode: 'edit' }));
+          await window.service.window.open(WindowNames.promptPreview, {
+            tabId: meta.tabId,
+            ...result,
+            inputText: meta.inputText,
+            initialBaseMode: 'edit',
+          });
+        }
+        : undefined}
       windowed
     />
   );

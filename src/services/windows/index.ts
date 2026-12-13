@@ -42,6 +42,7 @@ export class Window implements IWindowService {
   private tidgiMiniWindowOperationLock: Promise<void> | undefined;
   /** Serialize open/close races so a window cannot be recreated twice while loading. */
   private readonly windowOpenLocks = new Map<WindowNames, Promise<void>>();
+  private hasOpenedMainWindow = false;
   /** Debounce timer for main window state save on hide */
   private mainWindowHideSaveTimer?: ReturnType<typeof setTimeout>;
 
@@ -401,23 +402,12 @@ export class Window implements IWindowService {
         }
       });
     }
-    if (isWindowWithBrowserView) {
-      const activeWorkspace = await container.get<IWorkspaceService>(serviceIdentifier.Workspace).getActiveWorkspace();
-      const viewService = container.get<IViewService>(serviceIdentifier.View);
-      const workspaceViewService = container.get<IWorkspaceViewService>(serviceIdentifier.WorkspaceView);
-      // If a window with BrowserViews is being recreated while the app keeps running
-      // (for example, main window closed while tidgi mini window keeps the app alive),
-      // existing WebContentsView instances still live in ViewService and must be attached
-      // to the new BrowserWindow immediately. Otherwise the window comes back blank until
-      // the user manually switches workspace.
-      if (activeWorkspace !== undefined && viewService.getView(activeWorkspace.id, windowName) !== undefined) {
-        logger.info('open: restoring existing view into recreated window', {
-          function: 'Window.open',
-          windowName,
-          workspaceID: activeWorkspace.id,
-        });
-        await workspaceViewService.refreshActiveWorkspaceView();
-      }
+    if (windowName === WindowNames.main) {
+      // Startup initializes the first window's workspaces. A later window also
+      // needs the wiki selected in the tray, even when it has never owned a view.
+      const reopening = this.hasOpenedMainWindow;
+      this.hasOpenedMainWindow = true;
+      if (reopening) await container.get<IWorkspaceViewService>(serviceIdentifier.WorkspaceView).refreshActiveWorkspaceView();
     }
     // Track analytics event when preferences window is opened
     if (windowName === WindowNames.preferences) {
