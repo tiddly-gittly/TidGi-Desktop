@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { container } from '@services/container';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
-import { createDesktopModelBindings } from '../runtime';
+import { createDesktopModelBindings, resolveDesktopSmallModelRoute } from '../runtime';
 
 describe('createDesktopModelBindings', () => {
   let externalAPIService: IExternalAPIService;
@@ -75,6 +75,48 @@ describe('createDesktopModelBindings', () => {
     expect(bindings.defaultModelConfig).toBeUndefined();
     expect(bindings.fallbackProvider.name).toBe('desktop-unconfigured');
     expect(bindings.fallbackProvider).toSatisfy((provider: ILLMProvider) => typeof provider.chat === 'function');
+  });
+
+  it('uses the title model and preserves user-specified context limits over the catalog', async () => {
+    vi.spyOn(externalAPIService, 'getProviderAccounts').mockResolvedValue([{
+      providerId: 'test-provider',
+      providerType: 'openai-compatible',
+      secretRef: 'ai-provider/test-provider',
+      models: [{ modelId: 'small', wireModelId: 'vendor/small', apiMode: 'chat-completions', limit: { context: 258_000 } }],
+      catalogProvider: {
+        id: 'test-provider',
+        name: 'Fixture',
+        env: [],
+        models: [{ id: 'vendor/small', name: 'Small', attachment: false, reasoning: false, toolCall: false, limit: { context: 262_144, output: 8192 } }],
+      },
+    }]);
+    vi.spyOn(externalAPIService, 'getAIConfig').mockResolvedValue({ free: { providerId: 'test-provider', modelId: 'small' } });
+    await expect(resolveDesktopSmallModelRoute(externalAPIService)).resolves.toMatchObject({
+      modelId: 'small',
+      wireModelId: 'vendor/small',
+      limit: { context: 258_000, output: 8192 },
+    });
+  });
+
+  it('uses the configured default only if there is no title model', async () => {
+    const providerId = 'test-provider';
+    vi.spyOn(externalAPIService, 'getProviderAccounts').mockResolvedValue([{
+      providerId,
+      providerType: 'openai-compatible',
+      secretRef: 'ai-provider/test-provider',
+      models: [
+        { modelId: 'normal', wireModelId: 'vendor/normal', apiMode: 'chat-completions' },
+        { modelId: 'small', wireModelId: 'vendor/small', apiMode: 'chat-completions' },
+      ],
+    }]);
+    const defaultModel = { providerId, modelId: 'normal' };
+    vi.spyOn(externalAPIService, 'getAIConfig')
+      .mockResolvedValueOnce({ default: defaultModel })
+      .mockResolvedValueOnce({ default: defaultModel, free: { providerId, modelId: 'small' } })
+      .mockResolvedValueOnce({});
+    await expect(resolveDesktopSmallModelRoute(externalAPIService)).resolves.toMatchObject({ wireModelId: 'vendor/normal' });
+    await expect(resolveDesktopSmallModelRoute(externalAPIService)).resolves.toMatchObject({ wireModelId: 'vendor/small' });
+    await expect(resolveDesktopSmallModelRoute(externalAPIService)).rejects.toThrow('workflow_title_model_unconfigured');
   });
 
   it('does not register a remote provider without a credential and drops its default binding', async () => {

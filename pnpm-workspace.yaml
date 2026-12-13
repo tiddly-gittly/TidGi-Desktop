@@ -54,6 +54,8 @@ allowBuilds:
 blockExoticSubdeps: false
 
 minimumReleaseAgeExclude:
+  - 'memeloop@0.3.20'
+  - '@memeloop/react-ui@0.2.21'
   - 'memeloop@0.3.18'
   - 'memeloop@0.3.19'
   - '@memeloop/react-ui@0.2.19'

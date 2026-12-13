@@ -20,6 +20,7 @@ import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentInstanceService } from '@services/agentInstance';
+import { defaultWorkflowId } from '@services/agentInstance/workflowSettings';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
 import { getDefaultAgentDefinitionId } from '../defaults';
 import { AgentDefinitionService } from '../index';
@@ -48,6 +49,34 @@ afterEach(async () => {
 });
 
 describe('Desktop loop definition persistence and execution', () => {
+  it('lists one shared builtin, isolates legacy profiles and picks up saved workflow replacements', async () => {
+    const scriptReference = { kind: 'builtin' as const, id: defaultWorkflowId };
+    await definitions.createAgentDef(definition('legacy'));
+    await definitions.createAgentDef(definition('one', { name: 'First assistant', scriptReference }));
+    await definitions.createAgentDef(definition('two', { scriptReference, agentTools: [{ toolId: 'wikiSearch' }, { toolId: 'wikiOperation' }] }));
+    const service = new AgentInstanceService();
+    Object.assign(service, { agentDefinitionService: definitions });
+    const workflows = await service.listAgentWorkflows();
+    expect(workflows).toHaveLength(1);
+    expect(workflows.find(item => item.workflowId === defaultWorkflowId)).toMatchObject({
+      agents: expect.arrayContaining(['First assistant', 'two']),
+      knowledgeAvailable: true,
+      settings: { threshold: { default: 0.85 } },
+    });
+    await definitions.saveAgentLoopScript({
+      id: 'one',
+      loopId: 'agent-tool-loop',
+      source: "export const capabilities = {sendModes:[{id:'mine',label:'My own mode'},{id:'next',label:'Next'}]}; export default function run(ctx) { ctx.finish('ready'); }",
+    });
+    const changed = await service.listAgentWorkflows();
+    expect(changed.find(item => item.workflowId === defaultWorkflowId)?.agents).toEqual(['two']);
+    expect(changed.find(item => item.workflowId === 'profile:one')).toMatchObject({
+      name: 'First assistant',
+      sendModes: [{ id: 'mine', label: 'My own mode' }, { id: 'next', label: 'Next' }],
+      agents: ['First assistant'],
+    });
+  });
+
   it('projects the loop choice from an existing customized Desktop definition', async () => {
     await database.getRepository(AgentDefinitionEntity).save({
       ...definition('previous-customized'),
@@ -79,9 +108,11 @@ describe('Desktop loop definition persistence and execution', () => {
       }, { definitionId: id });
 
     await definitions.initialize();
-    await expect(readCapabilities()).resolves.toEqual({
+    await expect(readCapabilities()).resolves.toMatchObject({
       goal: true,
       inbox: true,
+      sendModes: [{ id: 'supplement' }, { id: 'queue' }, { id: 'interrupt' }, { id: 'compactFirst', whenIdle: 'distinct' }],
+      settings: { threshold: { default: 0.85 }, noteHandoff: { default: false } },
       composerActions: [{ id: 'goal', handler: 'goal', kind: 'text', label: 'Goal' }],
     });
     expect(await repository.findOneByOrFail({ id })).toMatchObject({

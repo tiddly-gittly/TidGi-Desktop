@@ -211,6 +211,25 @@ describe('useExecutionTargets', () => {
     unmount();
   });
 
+  it('releases a busy composer on durable acceptance and forwards each selected mode independently', async () => {
+    const completion = Promise.withResolvers<{ runId: string }>();
+    coordinatorHarness.coordinator.execute.mockImplementationOnce(async request => {
+      if (!request) throw new Error('missing message');
+      await coordinatorHarness.accept(request.provenance);
+      return completion.promise;
+    });
+    const { result, unmount } = renderHook(() => useExecutionTargets(agent()));
+    await waitFor(() => {
+      expect(result.current.isReady).toBe(true);
+    });
+    await act(async () => result.current.sendMessage('first', undefined, undefined, { sendMode: 'compactFirst' }));
+    await act(async () => result.current.sendMessage('second', undefined, undefined, { sendMode: 'queue' }));
+    expect(coordinatorHarness.coordinator.execute).toHaveBeenNthCalledWith(1, expect.objectContaining({ message: 'first', sendMode: 'compactFirst' }));
+    expect(coordinatorHarness.coordinator.execute).toHaveBeenNthCalledWith(2, expect.objectContaining({ message: 'second', sendMode: 'queue' }));
+    completion.resolve({ runId: 'run-1' });
+    unmount();
+  });
+
   it('keeps the current device if a turn starts before a device click is handled', async () => {
     const { result } = renderHook(() => useExecutionTargets(agent()));
     await waitFor(() => {

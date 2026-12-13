@@ -45,7 +45,6 @@ import type {
   GetRetainedCompactionControlsOptions,
   GoalClient,
   ListScheduledTasksOptions,
-  LoopScriptCapabilities,
   MemeLoopRunHandle,
   MemeLoopRunStatus,
   MemeLoopRuntime,
@@ -77,6 +76,7 @@ import type {
   ReadDesktopAgentAttachmentChunkInput,
   WriteDesktopAttachmentChunkInput,
 } from './attachmentUploadProtocol';
+import type { DesktopConversationWorkflow, DesktopWorkflow } from './workflowSettings';
 
 /** Clone-safe renderer IPC outcome for a typed agent submission failure. */
 export type RendererAgentRunResult<T> =
@@ -127,7 +127,8 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   restoreGoals(): Promise<void>;
   getGoal: GoalClient['get'];
   supportsConversationGoal(conversationId: string): Promise<boolean>;
-  getConversationWorkflowCapabilities(conversationId: string): Promise<LoopScriptCapabilities>;
+  getConversationWorkflowCapabilities(conversationId: string): Promise<DesktopConversationWorkflow>;
+  listAgentWorkflows(): Promise<DesktopWorkflow[]>;
   /** Local-user inbox access; recipient identity is never resolved from a title. */
   searchMentionableConversations(query: string, limit?: number): Promise<Array<{ conversationId: string; title: string }>>;
   deliverConversationMention(input: { requestId: string; sourceConversationId: string; recipientConversationIds: readonly string[]; text: string }): Promise<void>;
@@ -422,6 +423,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     getGoal: ProxyPropertyType.Function,
     supportsConversationGoal: ProxyPropertyType.Function,
     getConversationWorkflowCapabilities: ProxyPropertyType.Function,
+    listAgentWorkflows: ProxyPropertyType.Function,
     searchMentionableConversations: ProxyPropertyType.Function,
     deliverConversationMention: ProxyPropertyType.Function,
     startGoal: ProxyPropertyType.Function,

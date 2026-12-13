@@ -8,6 +8,7 @@ import { getDesktopExecutionRuntime } from '../desktopExecutionRuntime';
 const LOCAL_EXECUTION_TARGET = Object.freeze({ kind: 'local' } as const satisfies RemoteAgentExecutionTarget);
 
 interface SendExecutionMessageOptions {
+  sendMode?: string;
   requestId?: string;
   turnId?: string;
   onAccepted?: () => void | Promise<void>;
@@ -90,15 +91,23 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
       ...(options?.requestId === undefined ? {} : { requestId: options.requestId }),
       ...(options?.turnId === undefined ? {} : { turnId: options.turnId }),
     });
-    if (options?.onAccepted) context.acceptedCallbacks.set(provenance.requestId, options.onAccepted);
+    // The coordinator keeps polling for errors and cancellation after the
+    // execution host has durably accepted the draft.
+    const accepted = Promise.withResolvers<undefined>();
+    context.acceptedCallbacks.set(provenance.requestId, async () => {
+      await options?.onAccepted?.();
+      accepted.resolve(undefined);
+    });
     try {
-      await context.coordinator.execute({
+      const completion = context.coordinator.execute({
         target: context.snapshot.target ?? LOCAL_EXECUTION_TARGET,
         provenance,
         message,
+        ...(options?.sendMode === undefined ? {} : { sendMode: options.sendMode }),
         ...(attachment === undefined ? {} : { attachment }),
         ...(wikiTiddlers === undefined ? {} : { wikiTiddlers }),
       });
+      await Promise.race([accepted.promise, completion]);
     } finally {
       context.acceptedCallbacks.delete(provenance.requestId);
     }

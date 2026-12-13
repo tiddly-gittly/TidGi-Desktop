@@ -24,6 +24,13 @@ export const aiAgentSection: ISectionDefinition = {
     agentMessageFormatItem,
     {
       type: 'custom',
+      componentId: 'aiAgent.workflows',
+      titleKey: 'Workflow.Title',
+      descriptionKey: 'Workflow.Description',
+      ns: 'agent',
+    },
+    {
+      type: 'custom',
       componentId: 'aiAgent.defaultConversation',
       titleKey: 'Preference.DefaultConversation',
       descriptionKey: 'Preference.DefaultConversationDescription',

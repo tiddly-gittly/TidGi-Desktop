@@ -23,6 +23,7 @@ import type { IGitService } from '@services/git/interface';
 import { logger } from '@services/libs/log';
 import type { IPreferenceService } from '@services/preferences/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
+import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
 import { isWikiWorkspace } from '@services/workspaces/interface';
 import {
@@ -89,7 +90,6 @@ import {
   type GoalClient,
   GoalCoordinator,
   type ListScheduledTasksOptions,
-  type LoopScriptCapabilities,
   type MemeLoopRunHandle,
   type MemeLoopRunStatus,
   type MemeLoopRuntime,
@@ -108,6 +108,7 @@ import {
   type PromptPreviewPreparedExecution,
   type PromptPreviewPrepareRequest,
   type RemoteAgentExecuteRequest,
+  resolveAgentLoopCapabilities,
   resolveAgentToolLoopTerminalState,
   type RetainedCompactionControlPage,
   type ScheduledTask,
@@ -141,8 +142,9 @@ import * as conversationMessageWindowQueries from './conversationMessageWindowQu
 import * as conversationTimelineQueries from './conversationTimelineQueries';
 import { generateConversationTitle, writeConversationTitle } from './conversationTitle';
 import type { IAgentInstanceService, RendererAgentRunResult } from './interface';
-import { MemeLoopDesktopRuntime } from './runtime/runtime';
+import { MemeLoopDesktopRuntime, resolveDesktopAgentDefinition } from './runtime/runtime';
 import { createAgentDeviceRpcPendingUserMessage } from './runtime/userMessage';
+import { createWorkflowKnowledge } from './runtime/workflowKnowledge';
 import { cleanupMCPClient } from './tools/modelContextProtocol';
 import { startHeartbeat, stopHeartbeat } from './tools/scheduledTaskManager';
 import {
@@ -159,6 +161,7 @@ import {
   updateTask as stmUpdateTask,
   updateTaskScoped as stmUpdateTaskScoped,
 } from './tools/scheduledTaskManager';
+import { defaultWorkflowSendMode, type DesktopConversationWorkflow, type DesktopWorkflow, desktopWorkflowId, hasKnowledgeTools } from './workflowSettings';
 
 /**
  * Select the metadata fields sent to the renderer.
@@ -213,6 +216,9 @@ export class AgentInstanceService implements IAgentInstanceService {
   @inject(serviceIdentifier.Workspace)
   private readonly workspaceService!: IWorkspaceService;
 
+  @inject(serviceIdentifier.Wiki)
+  private readonly wikiService!: IWikiService;
+
   private dataSource: DataSource | null = null;
   private conversationInbox: DesktopConversationInbox | undefined;
   private inboxNodeId: string | undefined;
@@ -243,7 +249,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         store: new DesktopGoalStore(this.dataSource!),
         executionNodeId,
         getRuntime: () => this.getDurableAgentRuntime(),
-        supportsGoal: ({ conversationId, definitionId }) => this.supportsConversationGoal(conversationId, definitionId),
+        supportsGoal: ({ conversationId, definitionId }) => this.getConversationWorkflowCapabilities(conversationId, definitionId),
         onError: error => logger.error('Goal continuation failed', { error }),
       });
       await this.initializeFrameworks();
@@ -798,6 +804,29 @@ export class AgentInstanceService implements IAgentInstanceService {
         agentInstanceService: this,
         agentDefinitionService: this.agentDefinitionService,
         getMessageFormat: () => this.preferenceService.getPreferences().agentMessageFormat,
+        getWorkflowSettings: profile => {
+          const { knowledgeWorkspaceId, ...values } = this.preferenceService.getPreferences().agentWorkflowSettings[desktopWorkflowId(profile)] ?? {};
+          if (values.noteHandoff === true && (!knowledgeWorkspaceId || !hasKnowledgeTools(profile))) return { ...values, noteHandoff: false };
+          return values;
+        },
+        workflowKnowledge: createWorkflowKnowledge({
+          workspaces: this.workspaceService,
+          wiki: this.wikiService,
+          authorize: async conversationId => {
+            const agent = await this.getAgentMetadata(conversationId);
+            if (!agent || agent.volatile || agent.preview) return;
+            const definition = await resolveDesktopAgentDefinition({
+              agentId: conversationId,
+              definitionId: agent.agentDefId,
+              agentInstanceService: this,
+              agentDefinitionService: this.agentDefinitionService,
+            });
+            if (!definition || !hasKnowledgeTools(definition)) return;
+            const capabilities = await this.getConversationWorkflowCapabilities(conversationId, agent.agentDefId);
+            if (capabilities.settings?.noteHandoff?.requires !== 'knowledge.readWrite' || capabilities.workflowId !== desktopWorkflowId(definition)) return;
+            return this.preferenceService.getPreferences().agentWorkflowSettings[capabilities.workflowId];
+          },
+        }),
         externalAPIService: this.externalAPIService,
         deviceNetworkService: this.deviceNetworkService,
         notifyTransientMessage: (message) => this.publishConversationMessage(message, true),
@@ -831,15 +860,46 @@ export class AgentInstanceService implements IAgentInstanceService {
   }
 
   public async supportsConversationGoal(conversationId: string, definitionId?: string): Promise<boolean> {
-    const conversation = await this.getAgentMetadata(conversationId);
-    if (!conversation || (definitionId !== undefined && conversation.agentDefId !== definitionId)) return false;
-    const { goal } = await this.getMemeLoopRuntime().getLoopCapabilities(conversationId, conversation.agentDefId);
-    return goal === true;
+    return (await this.getConversationWorkflowCapabilities(conversationId, definitionId)).goal === true;
   }
 
-  public async getConversationWorkflowCapabilities(conversationId: string): Promise<LoopScriptCapabilities> {
+  public async getConversationWorkflowCapabilities(conversationId: string, definitionId?: string): Promise<DesktopConversationWorkflow> {
     const conversation = await this.getAgentMetadata(conversationId);
-    return conversation ? this.getMemeLoopRuntime().getLoopCapabilities(conversationId, conversation.agentDefId) : {};
+    if (!conversation || (definitionId !== undefined && conversation.agentDefId !== definitionId)) return {};
+    const definition = await this.agentDefinitionService.getAgentDef(conversation.agentDefId);
+    if (!definition) return {};
+    const workflowId = desktopWorkflowId(definition);
+    const capabilities = await this.getMemeLoopRuntime().getLoopCapabilities(conversationId, conversation.agentDefId);
+    const defaultSendMode = defaultWorkflowSendMode(capabilities, this.preferenceService.getPreferences().agentWorkflowSettings[workflowId]);
+    return { ...capabilities, workflowId, ...(defaultSendMode && { defaultSendMode }) };
+  }
+
+  public async listAgentWorkflows(): Promise<DesktopWorkflow[]> {
+    const workflows = new Map<string, DesktopWorkflow>();
+    for (const definition of await this.agentDefinitionService.getAgentDefs()) {
+      const workflowId = desktopWorkflowId(definition);
+      const existing = workflows.get(workflowId);
+      if (existing) {
+        existing.agents.push(definition.name);
+        existing.knowledgeAvailable ||= hasKnowledgeTools(definition);
+        continue;
+      }
+      try {
+        const capabilities = await resolveAgentLoopCapabilities({
+          storage: this,
+          loopScriptPolicy: this.agentDefinitionService.getLoopScriptPolicy(),
+          resolveAgentDefinition: async () => definition,
+        }, { definitionId: definition.id });
+        const reference = definition.scriptReference;
+        const scriptName = reference?.kind === 'source' ? reference.name?.trim() : undefined;
+        // The editor's generated file name is an internal identifier, not a display name.
+        const name = scriptName && scriptName !== `${definition.id}.mjs` ? scriptName : definition.name;
+        workflows.set(workflowId, { ...capabilities, workflowId, name, agents: [definition.name], knowledgeAvailable: hasKnowledgeTools(definition) });
+      } catch (error) {
+        logger.warn('Could not inspect agent workflow', { definitionId: definition.id, error });
+      }
+    }
+    return [...workflows.values()].filter(workflow => (workflow.sendModes?.length ?? 0) > 1 || Object.keys(workflow.settings ?? {}).length > 0);
   }
 
   public startGoal(input: Parameters<GoalClient['start']>[0]): ReturnType<GoalClient['start']> {
@@ -1564,6 +1624,7 @@ export class AgentInstanceService implements IAgentInstanceService {
       options?.signal?.throwIfAborted();
       handle = await durableRuntime.sendMessage({
         ...prepared,
+        ...(remoteRequest.sendMode === undefined ? {} : { sendMode: remoteRequest.sendMode }),
         requestPeerId,
         ...(prepared.userMessage === undefined ? {} : {
           userMessage: {
@@ -1896,6 +1957,7 @@ export class AgentInstanceService implements IAgentInstanceService {
       requestId: provenance.requestId,
       turnId: provenance.turnId,
       message: userMessage.content ?? request.message,
+      ...(request.sendMode === undefined ? {} : { sendMode: request.sendMode }),
       userMessage,
     };
   }

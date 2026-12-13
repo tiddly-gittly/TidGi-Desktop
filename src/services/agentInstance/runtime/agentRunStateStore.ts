@@ -459,6 +459,7 @@ function normalizeRecord(input: AgentRunRecord): AgentRunRecord {
     requestPeerId: assertIdentifier(input.requestPeerId, 'requestPeerId'),
     requestId: assertIdentifier(input.requestId, 'requestId'),
     payloadDigest: assertDigest(input.payloadDigest),
+    ...(input.pendingSend ? { pendingSend: input.pendingSend } : {}),
     state: assertRunState(input.state),
     acceptedAt: assertTimestamp(input.acceptedAt, 'acceptedAt'),
     updatedAt: assertTimestamp(input.updatedAt, 'updatedAt'),
@@ -476,7 +477,8 @@ function normalizeRecord(input: AgentRunRecord): AgentRunRecord {
 }
 
 function toEntity(record: AgentRunRecord): AgentRunStateEntity {
-  return Object.assign(new AgentRunStateEntity(), record);
+  const { pendingSend, ...status } = record;
+  return Object.assign(new AgentRunStateEntity(), status, { pendingSendJson: pendingSend ? JSON.stringify(pendingSend) : null });
 }
 
 function fromEntity(entity: AgentRunStateEntity): AgentRunRecord {
@@ -491,6 +493,7 @@ function fromEntity(entity: AgentRunStateEntity): AgentRunRecord {
     requestPeerId: entity.requestPeerId,
     requestId: entity.requestId,
     payloadDigest: entity.payloadDigest,
+    ...(entity.pendingSendJson ? { pendingSend: JSON.parse(entity.pendingSendJson) as AgentRunRecord['pendingSend'] } : {}),
     state: entity.state,
     acceptedAt: entity.acceptedAt,
     updatedAt: entity.updatedAt,
