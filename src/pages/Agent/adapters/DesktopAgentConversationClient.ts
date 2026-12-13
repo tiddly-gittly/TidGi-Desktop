@@ -113,6 +113,7 @@ export const createDesktopAgentConversationClient = (): AgentConversationClient 
           turnId,
         },
         message: content,
+        ...(options?.sendMode === undefined ? {} : { sendMode: options.sendMode }),
         ...(attachment === undefined ? {} : { attachment }),
         ...(wikiTiddlers === undefined ? {} : { wikiTiddlers }),
       }),

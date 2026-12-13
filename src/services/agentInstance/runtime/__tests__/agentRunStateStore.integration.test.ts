@@ -137,6 +137,26 @@ describe('DesktopAgentRunStateStore', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps the private outbox across store recreation and clears it on withdrawal', async () => {
+    const identity = {
+      runId: 'waiting-run',
+      conversationId: 'conversation',
+      definitionId: 'definition-1',
+      turnId: 'waiting-turn',
+      requestPeerId: 'peer-desktop',
+      requestId: 'send-request',
+      payloadDigest: 'a'.repeat(64),
+      acceptedAt: 10,
+      updatedAt: 10,
+    };
+    const pendingSend = { message: 'next', order: 4, sendMode: 'shorten', compactFirst: true };
+    await store.createOrGet({ ...identity, state: 'accepted', pendingSend });
+    const reopened = new DesktopAgentRunStateStore(dataSource);
+    expect((await reopened.get(identity.runId))?.pendingSend).toEqual(pendingSend);
+    expect(await reopened.transition(identity.runId, ['accepted'], { ...identity, state: 'cancelled', finishedAt: 11, updatedAt: 11 })).toBe(true);
+    expect(await store.get(identity.runId)).not.toHaveProperty('pendingSend');
+  });
+
   it('drives a real Core run from acceptance to a durable terminal state', async () => {
     const executed = vi.fn();
     const runtime = createMemeLoopRuntime(

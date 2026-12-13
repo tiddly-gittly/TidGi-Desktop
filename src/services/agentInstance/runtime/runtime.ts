@@ -29,6 +29,7 @@ import {
   ProviderRegistry,
   registerBuiltinPromptPlugins,
   resolveAgentLoopCapabilities,
+  resolveAgentModelRoute,
   ToolApprovalBroker,
 } from 'memeloop';
 import { initialConversationTitle } from '../conversationTitle';
@@ -36,6 +37,7 @@ import { initialConversationTitle } from '../conversationTitle';
 import { disabledDesktopAgentToolIds, mergeDesktopAgentToolsIntoFrameworkConfig, removeRetiredTools } from '@services/agentDefinition/frameworkConfig';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
+import { resolveProviderCatalogModel } from '@services/externalAPI/callProviderAPI';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { hasUsableProviderCredentialReference } from '@services/externalAPI/providerCredentials';
 import { logger } from '@services/libs/log';
@@ -139,6 +141,8 @@ export class MemeLoopDesktopRuntime {
       agentInstanceService: IAgentInstanceService;
       agentDefinitionService: IAgentDefinitionService;
       getMessageFormat: () => IPreferences['agentMessageFormat'];
+      getWorkflowSettings?: AgentFrameworkContext['getWorkflowSettings'];
+      workflowKnowledge?: AgentFrameworkContext['workflowKnowledge'];
       externalAPIService: IExternalAPIService;
       deviceNetworkService: IDeviceNetworkService;
       notifyTransientMessage: (message: ChatMessage) => void | Promise<void>;
@@ -294,6 +298,9 @@ export class MemeLoopDesktopRuntime {
         async () => (await this.options.deviceNetworkService.getLocalIdentity()).peerId,
       ),
       loopScriptPolicy: this.options.loopScriptPolicy,
+      getWorkflowSettings: this.options.getWorkflowSettings,
+      workflowKnowledge: this.options.workflowKnowledge,
+      resolveSmallModelRoute: () => resolveDesktopSmallModelRoute(this.options.externalAPIService),
       goals: this.options.goals,
       conversationInbox: this.options.conversationInbox,
       runChildAgent: this.createRunChildAgent(agentId),
@@ -342,6 +349,14 @@ export interface DesktopModelBindings {
   registry: ProviderRegistry;
   fallbackProvider: MemeLoopDesktopLLMProvider;
   defaultModelConfig?: AgentModelConfig;
+  smallModelConfig?: AgentModelConfig;
+}
+
+export async function resolveDesktopSmallModelRoute(externalAPIService: IExternalAPIService) {
+  const { registry, smallModelConfig, defaultModelConfig } = await createDesktopModelBindings(externalAPIService);
+  const config = smallModelConfig ?? defaultModelConfig;
+  if (!config) throw new Error('workflow_title_model_unconfigured');
+  return resolveAgentModelRoute(registry, config);
 }
 
 /** Build one immutable model-route snapshot for an execution context. */
@@ -367,7 +382,10 @@ export async function createDesktopModelBindings(
       { ownerId: 'tidgi-desktop', kind: 'host' },
       adapter,
       {
-        models: account.models,
+        models: account.models.map(route => {
+          const limits = resolveProviderCatalogModel(account, route)?.limit;
+          return limits ? { ...route, limit: { ...limits, ...route.limit } } : route;
+        }),
       },
     );
     adapters.set(account.providerId, adapter);
@@ -387,6 +405,7 @@ export async function createDesktopModelBindings(
       externalAPIService,
     }),
     ...(defaultModelConfig === undefined ? {} : { defaultModelConfig }),
+    ...(globalConfig.free && { smallModelConfig: globalConfig.free }),
   };
 }
 

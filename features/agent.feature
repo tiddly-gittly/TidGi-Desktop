@@ -13,6 +13,32 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
     Then I should see a "message input box" element with selector "[data-testid='agent-message-input']"
 
+  @agent @mockOpenAI @workflowSendMode
+  Scenario: The idle workflow offers one ordinary send and a one-shot compact-first send
+    Given I add mock OpenAI responses:
+      | response                   | stream |
+      | EMPTY_HISTORY_COMPACT_SENT | false  |
+      | Saved progress summary     | true   |
+      | CONTINUED_FROM_SUMMARY     | true   |
+    When I type "First draft without history" in "chat input" element with selector "[data-testid='agent-message-input']"
+    And I click on a "send options" element with selector "[data-testid='agent-send-mode-button']"
+    Then I should see a "normal default" element with selector "[data-testid='agent-send-mode-supplement'][aria-checked='true']"
+    And I should not see a "redundant queue mode" element with selector "[data-testid='agent-send-mode-queue']"
+    And I should not see an "idle interrupt" element with selector "[data-testid='agent-send-mode-interrupt']"
+    When I click on a "compact before sending" element with selector "[data-testid='agent-send-mode-compactFirst']"
+    Then I should see "EMPTY_HISTORY_COMPACT_SENT" text in "[data-testid='message-bubble']" or its frames
+    And I should see a "completed first turn" element with selector "[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
+    When I type "The next draft" in "chat input" element with selector "[data-testid='agent-message-input']"
+    And I click on a "send options" element with selector "[data-testid='agent-send-mode-button']"
+    Then I should see a "restored default" element with selector "[data-testid='agent-send-mode-supplement'][aria-checked='true']"
+    And I hover on a "compact before sending" element with selector "[data-testid='agent-send-mode-compactFirst']"
+    And I capture the current window as "workflow-send-menu.png"
+    When I click on a "compact before sending" element with selector "[data-testid='agent-send-mode-compactFirst']"
+    Then I should see "CONTINUED_FROM_SUMMARY" text in "[data-testid='message-bubble']" or its frames
+    And I should see a "completed second turn" element with selector "[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
+    And the last AI request user message should contain "The next draft"
+    And the last AI request should not contain "EMPTY_HISTORY_COMPACT_SENT"
+
   @agent @mockOpenAI @modelParameters
   Scenario: Model parameters open for the current conversation
     Given the test model has catalog metadata:

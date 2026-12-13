@@ -2,10 +2,13 @@ import { type AgentChatErrorPresentation, type ComposerAction, getGoalPanelLabel
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import TextFieldsIcon from '@mui/icons-material/TextFields';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from '@mui/material';
-import type { ConversationMessageListProjection, GoalClient, LoopScriptCapabilities, WorkflowComposerAction } from 'memeloop';
+import type { DesktopConversationWorkflow } from '@services/agentInstance/workflowSettings';
+import type { ConversationMessageListProjection, GoalClient, WorkflowComposerAction } from 'memeloop';
+import { createAgentDeviceRpcClient } from 'memeloop/device-network';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { catchError, filter, from, of, startWith, switchMap } from 'rxjs';
+import { createSecureBrowserUuid } from '../createSecureBrowserUuid';
 import { handleDesktopAgentErrorAction } from '../openAgentRunErrorSettings';
 
 const goalClient: GoalClient = {
@@ -18,9 +21,20 @@ const goalClient: GoalClient = {
 
 type ResolveErrorPresentation = (error: Error | ConversationMessageListProjection) => AgentChatErrorPresentation | null;
 
-export function useDesktopWorkflowActions(conversationId: string, definitionId: string, resolveErrorPresentation: ResolveErrorPresentation) {
+async function loadWorkflow(conversationId: string, peerId?: string): Promise<DesktopConversationWorkflow> {
+  if (!peerId) return window.service.agentInstance.getConversationWorkflowCapabilities(conversationId);
+  const remote = await createAgentDeviceRpcClient({
+    peerId,
+    createRequestId: createSecureBrowserUuid,
+    sendRpc: (target, method, parameters, options) => window.service.deviceNetwork.sendRpc(target, method, parameters, options),
+  }).getConversationWorkflowCapabilities({ conversationId });
+  return remote ?? {};
+}
+
+export function useDesktopWorkflowActions(conversationId: string, definitionId: string, resolveErrorPresentation: ResolveErrorPresentation, peerId?: string) {
   const { i18n } = useTranslation('agent');
-  const [declarations, setDeclarations] = useState<readonly WorkflowComposerAction[]>([]);
+  const [workflow, setWorkflow] = useState<DesktopConversationWorkflow>({});
+  const declarations = workflow.composerActions ?? [];
   const [selection, setSelection] = useState<string>();
   const selected = declarations.find(action => action.id === selection);
   const labels = getGoalPanelLabels(i18n.language);
@@ -29,25 +43,26 @@ export function useDesktopWorkflowActions(conversationId: string, definitionId: 
   };
 
   useEffect(() => {
+    setWorkflow({});
     const subscription = window.observables.agentDefinition.workflowChanged$.pipe(
       filter(id => id === definitionId),
       startWith(definitionId),
       switchMap(() =>
-        from(window.service.agentInstance.getConversationWorkflowCapabilities(conversationId)).pipe(
+        from(loadWorkflow(conversationId, peerId)).pipe(
           catchError((error: unknown) => {
             void window.service.native.log('warn', 'Failed to load workflow actions', { conversationId, error });
-            return of<LoopScriptCapabilities>({});
+            return of<DesktopConversationWorkflow>({});
           }),
         )
       ),
     ).subscribe(capabilities => {
-      setDeclarations(capabilities.composerActions ?? []);
+      setWorkflow(capabilities);
       setSelection(undefined);
     });
     return () => {
       subscription.unsubscribe();
     };
-  }, [conversationId, definitionId]);
+  }, [conversationId, definitionId, peerId]);
 
   const actions: ComposerAction[] = declarations.map(action => ({
     id: `workflow-action-${action.id}`,
@@ -59,6 +74,7 @@ export function useDesktopWorkflowActions(conversationId: string, definitionId: 
     },
   }));
   return {
+    workflow,
     actions,
     dialog: selected?.handler === 'goal'
       ? (

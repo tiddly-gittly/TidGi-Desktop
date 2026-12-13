@@ -8,6 +8,41 @@ describe('DesktopAgentExecutionCoordinator', () => {
     vi.restoreAllMocks();
   });
 
+  it('admits the next draft while polling and stops only the running turn', async () => {
+    const services = createServices();
+    let cancelled = false;
+    services.agentInstance.executeAgentRunForRenderer = vi.fn(async request => ({
+      kind: 'success' as const,
+      value: handle(request.requestId, request.turnId, request.requestId),
+    }));
+    services.agentInstance.getAgentRunStatus = vi.fn(async runId =>
+      runId === 'first'
+        ? runStatus(cancelled ? 'cancelled' : 'running', 'first', 't1', 'first')
+        : runStatus(cancelled ? 'completed' : 'queued', 'second', 't2', 'second')
+    );
+    services.agentInstance.cancelAgentRun = vi.fn(async () => {
+      cancelled = true;
+      return true;
+    });
+    const coordinator = createDesktopAgentExecutionCoordinator('peer-local', { createId: sequentialIds(), pollIntervalMs: 1, services });
+    const target = { kind: 'local' } as const;
+    const first = coordinator.execute({ target, provenance: provenanceOf('t1', 'first'), message: 'working', sendMode: 'supplement' }).catch(() => undefined);
+    const second = coordinator.execute({ target, provenance: provenanceOf('t2', 'second'), message: 'later', sendMode: 'queue' });
+    try {
+      await vi.waitFor(() => {
+        expect(services.agentInstance.getAgentRunStatus).toHaveBeenCalledWith('second');
+      });
+      expect(services.agentInstance.executeAgentRunForRenderer).toHaveBeenCalledWith(expect.objectContaining({ sendMode: 'queue' }));
+      await coordinator.cancel({ target, provenance: provenanceOf('t1', 'first') });
+      expect(services.agentInstance.cancelAgentRun).toHaveBeenCalledExactlyOnceWith('first');
+      await expect(second).resolves.toMatchObject({ runId: 'second' });
+      await first;
+    } finally {
+      cancelled = true;
+      await coordinator.dispose();
+    }
+  });
+
   it.each(['local', 'remote'] as const)('continues the selected %s target without preparing or sending user text', async kind => {
     const services = createServices();
     const coordinator = createDesktopAgentExecutionCoordinator('peer-local', { createId: sequentialIds(), pollIntervalMs: 1, services });
@@ -245,6 +280,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
       target: { kind: 'remote', peerId: 'peer-remote' },
       provenance: provenanceOf('turn-remote', 'request-remote'),
       message: 'remote hello',
+      sendMode: 'compactFirst',
       wikiTiddlers: [{ workspaceName: 'Wiki', tiddlerTitle: 'Entry' }],
     })).resolves.toEqual({ runId: 'remote-run', synchronization: 'synchronized' });
 
@@ -257,6 +293,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
       conversationId: 'conversation-1',
       definitionId: 'definition-1',
       message: 'rendered:remote hello',
+      sendMode: 'compactFirst',
       requestId: 'request-remote',
       turnId: 'turn-remote',
       userMessage: { content: 'rendered:remote hello' },
@@ -406,7 +443,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
           resolveExecutionStatus = resolve;
         })
       )
-      .mockResolvedValueOnce(runStatus('cancelled'));
+      .mockResolvedValueOnce(runStatus('cancelled', 'run-1', 'turn-cancel', 'request-cancel'));
     const coordinator = createDesktopAgentExecutionCoordinator('peer-local', {
       createId: sequentialIds(),
       pollIntervalMs: 1,
@@ -420,9 +457,10 @@ describe('DesktopAgentExecutionCoordinator', () => {
 
     await coordinator.cancel({ target: { kind: 'local' }, provenance });
     expect(services.agentInstance.cancelAgentRun).toHaveBeenCalledWith('run-1');
-    expect(coordinator.getSnapshot('conversation-1')).toEqual(expect.objectContaining({ status: 'cancelled' }));
-    resolveExecutionStatus(runStatus('cancelled'));
+    // Concurrent execution keeps pollers alive until each sees its own terminal state.
+    resolveExecutionStatus(runStatus('cancelled', 'run-1', 'turn-cancel', 'request-cancel'));
     await expect(execution).rejects.toEqual(expect.objectContaining({ code: 'CANCELLED' }));
+    expect(coordinator.getSnapshot('conversation-1')).toEqual(expect.objectContaining({ status: 'cancelled' }));
     await coordinator.dispose();
   });
 
@@ -558,6 +596,7 @@ function createServices(): DesktopAgentExecutionCoordinatorServices {
           conversationId: request.provenance.conversationId,
           definitionId: request.provenance.definitionId,
           message: `rendered:${request.message}`,
+          ...(request.sendMode && { sendMode: request.sendMode }),
           requestId: request.provenance.requestId,
           turnId: request.provenance.turnId,
           userMessage: {

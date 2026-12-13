@@ -8,6 +8,7 @@ import type { IPreferences } from '../interface';
  * Add entries here when a custom component reads/writes preference keys.
  */
 export const customPreferenceFieldSchemas = {
+  agentWorkflowSettings: z.record(z.string(), z.record(z.string(), z.union([z.string(), z.boolean(), z.number()]))),
   mainAgentConversationId: z.string(),
   aiGenerateBackupTitleTimeout: z.number(),
   downloadPath: z.string(),

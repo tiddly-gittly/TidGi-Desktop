@@ -34,6 +34,10 @@ describe('AIAgent database recovery', () => {
       value: vi.fn().mockResolvedValue([]),
       configurable: true,
     });
+    Object.defineProperty(window.service.agentInstance, 'getAgents', {
+      value: vi.fn().mockResolvedValue([]),
+      configurable: true,
+    });
     if (!('agentDefinition' in window.service)) {
       (window.service as Record<string, unknown>).agentDefinition = {};
     }
