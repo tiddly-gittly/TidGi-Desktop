@@ -1,3 +1,4 @@
+import { getDefaultAgentDefinitionId } from '@services/agentDefinition/defaults';
 import i18next from 'i18next';
 import { nanoid } from 'nanoid';
 import { StateCreator } from 'zustand';
@@ -310,6 +311,10 @@ export const basicActionsMiddleware: StateCreator<
 
         // Update local state by fetching from backend
         const tabs = await window.service.agentBrowser.getAllTabs();
+        if (tabs.length === 0) {
+          await _get().addTab(TabType.CHAT, { agentDefId: getDefaultAgentDefinitionId() });
+          return;
+        }
         const activeTabId = await window.service.agentBrowser.getActiveTabId();
         const closedTabs = await window.service.agentBrowser.getClosedTabs();
 

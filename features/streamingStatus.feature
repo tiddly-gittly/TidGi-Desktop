@@ -34,9 +34,7 @@ Feature: Message Streaming Status
     And I press "Enter" key
     Then I should see 2 messages in chat history
     
-    # Verify send button is in normal state (not streaming)
-    # The send icon should be visible and cancel icon should not be visible
-    And I should see a "send button icon" element with selector "[data-testid='send-icon']"
+    And I should see a "continue action" element with selector "button[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
     And I should not see a "cancel button icon" element with selector "[data-testid='cancel-icon']"
     
     # Send second message to confirm button works
@@ -44,8 +42,7 @@ Feature: Message Streaming Status
     And I press "Enter" key
     Then I should see 4 messages in chat history
     
-    # Verify send button is still in normal state
-    And I should see a "send button icon" element with selector "[data-testid='send-icon']"
+    And I should see a "continue action" element with selector "button[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
     And I should not see a "cancel button icon" element with selector "[data-testid='cancel-icon']"
     
     # Send third message to triple confirm
@@ -54,7 +51,7 @@ Feature: Message Streaming Status
     Then I should see 6 messages in chat history
     
     # Final verification
-    And I should see a "send button icon" element with selector "[data-testid='send-icon']"
+    And I should see a "continue action" element with selector "button[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
     And I should not see a "cancel button icon" element with selector "[data-testid='cancel-icon']"
     When I click on a "third turn" element with selector "[data-testid='conversation-timeline'] [aria-posinset='3']"
     Then I should see a "selected third turn" element with selector "[data-testid='conversation-timeline'] [aria-posinset='3'][aria-current='location']"
@@ -84,7 +81,7 @@ Feature: Message Streaming Status
     And I should see a "stop action" element with selector "button[data-testid='agent-send-button'] [data-testid='cancel-icon']"
     And I should see a "new rendered row" element with selector "[data-testid='assistant-streaming-text'] table td:text-is('Write summary')"
     And I should see a "finished Markdown table" element with selector "[data-testid='assistant-message'] table td strong:text-is('Ready')"
-    And I should see a "restored send action" element with selector "button[data-testid='agent-send-button'] [data-testid='send-icon']"
+    And I should see a "continue action" element with selector "button[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
     And there should be between 1 and 1 elements matching "button[data-testid='agent-send-button']" with distinct "data-testid" attributes
 
   @agent @mockOpenAI @wikitextStreaming
@@ -100,14 +97,16 @@ Feature: Message Streaming Status
     When I click on a "new chat tab" element with selector "[data-testid='new-tab-button']"
     Then I should not see an "existing response" element with selector "[data-testid='assistant-message']"
     When I click on a "chat list" element with selector "[data-testid='tab-list-button']"
-    And I click on a "previous chat" element with selector ":nth-match([data-testid='tab-list-dropdown'] [data-tab-type='chat'], 2)"
+    And I click on a "previous chat" element with selector "[data-testid='tab-list-dropdown'] [data-tab-type='chat']:has-text('Show the WikiText')"
     And I should see a "finished added row" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table td:text-is('Write summary')"
-    And I should see a "restored send action" element with selector "button[data-testid='agent-send-button'] [data-testid='send-icon']"
+    And I should see a "continue action" element with selector "button[data-testid='agent-send-button'][aria-label='继续生成']:enabled"
     And I should see a "finished macro expansion" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table td strong:text-is('Ready')"
     When I close the TidGi application
     And I launch the TidGi application
     And I wait for the page to load completely
     And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
+    And I click on a "chat list" element with selector "[data-testid='tab-list-button']"
+    And I click on a "saved chat" element with selector "[data-testid='tab-list-dropdown'] [data-tab-type='chat']:has-text('Show the WikiText')"
     Then I should see an "inherited wiki after restart" element with selector "[data-testid='conversation-workspace-select'] input[value='wiki']"
     And I should see a "rendered table after restart" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table td strong:text-is('Ready')"
     And I should see a "web link destination" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> a[title='https://example.com/reference']:text-is('Reference')"

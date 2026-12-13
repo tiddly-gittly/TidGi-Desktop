@@ -261,6 +261,7 @@ function DesktopAgentChatView({
   const targets = useExecutionTargets(snapshot.agent);
   const editing = useConversationEditing(tab, snapshot.messages, baseAdapter.timeline, snapshot.revision, targets.isRunning || baseAdapter.isRunning);
   const conversationWorkspace = useConversationWorkspace(tab.agentId);
+  const workspaceNames = useMemo(() => new Map(conversationWorkspace.workspaces.map(({ id, name }) => [id, name])), [conversationWorkspace.workspaces]);
   const acknowledgeInitialMessage = useTabStore(useShallow(state => state.acknowledgeInitialMessage));
   const submittedInitialMessageReference = useRef<string | undefined>(undefined);
   const [initialFailed, setInitialFailed] = useState(false);
@@ -478,19 +479,18 @@ function DesktopAgentChatView({
               <Autocomplete
                 size='small'
                 autoHighlight
-                options={conversationWorkspace.workspaces}
-                value={conversationWorkspace.selectedWorkspace ?? null}
-                getOptionLabel={workspace => workspace.name}
-                getOptionKey={workspace => workspace.id}
-                isOptionEqualToValue={(option, value) => option.id === value.id}
+                options={Array.from(workspaceNames.keys())}
+                value={conversationWorkspace.selectedWorkspace?.id ?? null}
+                getOptionLabel={id => workspaceNames.get(id) ?? ''}
+                getOptionKey={id => id}
                 noOptionsText={t('Agent.Attachment.NoOptions')}
                 openText={t('translation:Open')}
                 closeText={t('ContextMenu.Close')}
                 disabled={conversationWorkspace.loading || adapter.isRunning}
                 data-testid='conversation-workspace-select'
                 sx={{ width: 160 }}
-                onChange={(_event, workspace) => {
-                  void conversationWorkspace.select(workspace?.id ?? null).catch((error: unknown) => {
+                onChange={(_event, workspaceId) => {
+                  void conversationWorkspace.select(workspaceId).catch((error: unknown) => {
                     void window.service.native.log('error', 'Failed to select conversation workspace', { error });
                   });
                 }}

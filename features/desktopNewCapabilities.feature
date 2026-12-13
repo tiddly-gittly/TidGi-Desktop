@@ -10,6 +10,8 @@ Feature: Desktop persistent conversations and portable tool capabilities
     Then I should see a "message input" element with selector "[data-testid='agent-message-input']"
 
   Scenario: A packaged tool script calls a real wiki tool and avatar generation stays a draft
+    When I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
+    And I click on a "source conversation" element with selector "[data-tab-id='e2e-capability-source']"
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments |
       | | false | runToolScript | {"source":"export default async ({tools}) => { const result = await tools.call('wiki-search', {workspaceName:'wiki', filter:'[title[Index]]'}); const title = result.split('Tiddler: ')[1].split('**')[0]; return 'SCRIPT_EXECUTED_IN_PACKAGED_APP: ' + title; }"} |
@@ -36,10 +38,12 @@ Feature: Desktop persistent conversations and portable tool capabilities
     When I click on a "persisted script tool" element with selector "[data-testid='tool-disclosure'] > summary"
     Then I should see "wiki-search" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] > summary" or its frames
     When I click on a "persisted wiki tool" element with selector "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] > summary"
-    Then I should see "Index" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] [data-testid='tool-call-result']" or its frames
+    Then I should see "Tiddler: Index" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] [data-testid='tool-history-controls'] > div:last-child" or its frames
     And I capture the current window as "desktop-script-after-restart.png"
 
   Scenario: Mentioning two conversations routes the message and wakes both recipients
+    When I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
+    And I click on a "source conversation" element with selector "[data-tab-id='e2e-capability-source']"
     Given I add mock OpenAI responses:
       | response | stream |
       | RECIPIENT_WAKE_ANSWER | true |

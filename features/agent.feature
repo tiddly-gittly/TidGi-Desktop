@@ -178,7 +178,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "搜索 wiki 中的 index 条目并解释" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 4 messages in chat history
+    Then I should see a "wiki search" element with selector "[data-testid='tool-disclosure']:has-text('wiki-search')"
     And the last AI request tool message should contain "Index"
     # Verify the last message contains the AI explanation about Index
     And I should see "Index" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
@@ -199,10 +199,10 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "在 wiki 里创建一个新笔记，内容为 test" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 6 messages in chat history
-    # Verify error and success messages
-    And I should see a "workspace not exist error" element with selector "[data-testid='message-bubble']:has-text('test-expected-to-fail'):has-text('不存在')"
-    And I should see "已成功在工作区 wiki 中创建条目" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
+    Then I should see "已成功在工作区 wiki 中创建条目" text in "[data-testid='assistant-message']" or its frames
+    When I click on a "wiki operations" element with selector "summary:has-text('2 次工具调用')"
+    And I click on a "failed operation" element with selector "[data-testid='tool-disclosure'] > summary >> nth=0"
+    And I should see a "workspace error" element with selector "[data-testid='tool-disclosure'][open]:has-text('test-expected-to-fail'):has-text('不存在')"
 
   @agent
   Scenario: Closing the last tab opens a fresh conversation

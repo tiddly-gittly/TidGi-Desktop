@@ -34,22 +34,22 @@ Feature: Vector Search - Embedding Generation and Semantic Search
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "在 wiki 工作区创建一个名为 AI Agent Guide 的笔记，内容是：智能体是一种可以执行任务的AI系统，它可以使用工具、搜索信息并与用户交互。" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 4 messages in chat history
+    Then I should see a "first answer" element with selector "[data-testid='assistant-message']"
   # Step 3: Create second note
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "再创建一个名为 Vector Database Tutorial 的笔记，内容是：向量数据库用于存储和检索高维向量数据，支持语义搜索和相似度匹配。" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 8 messages in chat history
+    Then I should see a "second answer" element with selector "[data-testid='assistant-message'] >> nth=1"
     # Step 4: Update vector embeddings using agent tool
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "为 wiki 工作区更新向量索引" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 12 messages in chat history
+    Then I should see a "third answer" element with selector "[data-testid='assistant-message'] >> nth=2"
     # Step 5: Perform vector search
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "使用向量搜索在 wiki 中查找关于如何使用AI智能体的内容" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 16 messages in chat history
+    Then I should see a "search answer" element with selector "[data-testid='assistant-message'] >> nth=3"
     # Verify the last message contains vector search results
     And I should see "Tiddler: AI Agent Guide" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
 
@@ -78,7 +78,7 @@ Feature: Vector Search - Embedding Generation and Semantic Search
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "在 wiki 工作区创建一个名为 Machine Learning Basics 的笔记，内容是：机器学习是人工智能的一个分支，通过算法让计算机从数据中学习规律。" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 4 messages in chat history
+    Then I should see a "note creation answer" element with selector "[data-testid='assistant-message']"
     # Step 2: Open workspace settings and navigate to Search/Embedding section to generate embeddings
     When I open edit workspace window for workspace with name "wiki"
     And I switch to "editWorkspace" window
@@ -92,7 +92,7 @@ Feature: Vector Search - Embedding Generation and Semantic Search
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "使用向量搜索在 wiki 中查找关于机器学习的内容" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 8 messages in chat history
+    Then I should see a "search answer" element with selector "[data-testid='assistant-message'] >> nth=1"
     # Verify the last message contains vector search results
     And I should see "Tiddler: Machine Learning Basics" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
 
@@ -130,22 +130,22 @@ Feature: Vector Search - Embedding Generation and Semantic Search
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "在 wiki 工作区创建一个名为 AI Technology 的笔记，内容是：人工智能技术正在改变世界。" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 4 messages in chat history
+    Then I should see a "first answer" element with selector "[data-testid='assistant-message']"
     # Step 3: Create second note about ML
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "再创建一个名为 Machine Learning 的笔记，内容是：机器学习算法和应用。" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 8 messages in chat history
+    Then I should see a "second answer" element with selector "[data-testid='assistant-message'] >> nth=1"
     # Step 4: Update vector embeddings
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "为 wiki 工作区更新向量索引" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 12 messages in chat history
+    Then I should see a "third answer" element with selector "[data-testid='assistant-message'] >> nth=2"
     # Step 5: Search for unrelated content with high threshold (should find nothing)
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "使用向量搜索在 wiki 中查找关于天气预报的内容，阈值设为0.7" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 16 messages in chat history
+    Then I should see a "first search answer" element with selector "[data-testid='assistant-message'] >> nth=3"
     # The tool result repeats this text inside collapsed work; verify the visible final assistant response.
     # Scope to assistant content so the user prompt cannot satisfy the threshold assertion.
     Then I should see "未找到符合条件" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
@@ -154,7 +154,7 @@ Feature: Vector Search - Embedding Generation and Semantic Search
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "再次搜索天气预报，但这次把阈值降低到0.1" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 20 messages in chat history
+    Then I should see a "second search answer" element with selector "[data-testid='assistant-message'] >> nth=4"
     # Verify the response contains low-similarity result
     Then I should see "Tiddler: AI Technology" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
     And I should see "15" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames

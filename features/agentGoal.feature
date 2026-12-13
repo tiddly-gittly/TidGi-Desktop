@@ -5,7 +5,6 @@ Feature: Persistent agent goals
     When I launch the TidGi application
     And I wait for the page to load completely
     And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
-    And I click on a "new chat tab" element with selector "[data-tab-id='new-tab-button']"
     Then I should see a "message input" element with selector "[data-testid='agent-message-input']"
 
   @agent @mockOpenAI @agentGoal

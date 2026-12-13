@@ -21,6 +21,8 @@ import type {
   ToolApprovalResolution,
 } from 'memeloop';
 import {
+  CONVERSATION_READ_TOOL_ID,
+  CONVERSATION_SEND_TOOL_ID,
   createAgentLoopRunner,
   createMemeLoopRuntime,
   materializeAgentInstanceModel,
@@ -89,13 +91,19 @@ export async function resolveDesktopAgentDefinition(options: {
     ];
   }
   const disabledToolIds = disabledDesktopAgentToolIds(effectiveFrameworkConfig);
+  // Wizard previews have local history only; the inbox belongs to saved conversations.
+  const agentTools = definition.agentTools?.filter(tool => !disabledToolIds.has(tool.toolId));
+  const previewInboxTools = [CONVERSATION_SEND_TOOL_ID, CONVERSATION_READ_TOOL_ID];
 
   const resolved = removeRetiredTools({
     ...definition,
     agentFrameworkConfig: effectiveFrameworkConfig,
-    ...(definition.agentTools === undefined ? {} : {
-      agentTools: definition.agentTools.filter(tool => !disabledToolIds.has(tool.toolId)),
-    }),
+    agentTools: instance?.volatile
+      ? [
+        ...(agentTools ?? []).filter(tool => !previewInboxTools.includes(tool.toolId)),
+        ...previewInboxTools.map(toolId => ({ toolId, enabled: false })),
+      ]
+      : agentTools,
     ...(modelConfig === undefined ? {} : { modelConfig }),
   });
   return resolved;

@@ -11,16 +11,16 @@ Feature: Deep Link
     And I should see a "page body" element with selector "body"
 
   @deep-link @config-error-button
-  Scenario: Clicking "Open AI API Settings" in Edit Workspace opens preferences to External API section
+  Scenario: Missing embeddings configuration opens the default models section
     When I open edit workspace window for workspace with name "wiki"
     And I switch to "editWorkspace" window
     And I wait for the page to load completely
     When I click on a "search and embedding section" element with selector "[data-section-id='search']"
     And I click on a "generate embeddings button" element with selector "[data-testid^='generate-embeddings-button-']"
-    And I click on an "open AI settings button" element with selector "button:has-text('打开 AI API 设置')"
+    And I click on a "default models button" element with selector "button:text-is('默认模型')"
     And I switch to "preferences" window
-    Then I should see an "external API content section" element with selector "[data-settings-entry-id='externalAPI']"
-    And the "external API content section" element with selector "[data-settings-entry-id='externalAPI']" should be aligned near the top of its scroll viewport
+    Then I should see a "default models section" element with selector "[data-settings-entry-id='defaultModels']"
+    And the "default models section" element with selector "[data-settings-entry-id='defaultModels']" should be aligned near the top of its scroll viewport
     When I trigger deep link "tidgi-test://preferences/notifications" as second instance would
     Then I should see a "notifications content section" element with selector "[data-settings-entry-id='notifications']"
     And the "notifications content section" element with selector "[data-settings-entry-id='notifications']" should be aligned near the top of its scroll viewport

@@ -279,7 +279,7 @@ export function Search(
               await window.service.deepLink.openDeepLink(`${scheme}://preferences/${PreferenceSections.defaultModels}`);
             }}
           >
-            {t('Preference.OpenExternalAPISettings')}
+            {t('agent:Preference.DefaultModels')}
           </Button>
         </div>
       )}
