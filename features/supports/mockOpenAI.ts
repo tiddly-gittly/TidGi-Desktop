@@ -485,14 +485,14 @@ export class MockOpenAIServer {
       // Stream each chunk with a delay to simulate streaming.
       // When the rule has stream=false, the client still sends stream=true (Vercel AI SDK always streams),
       // so we must reply in SSE format but skip the long delay to simulate an instant non-streaming response.
-      const chunkDelay = responseRule.stream === false ? 0 : 5000;
+      // Keep each row observable within the calibrated element timeout while leaving
+      // 4.5s to cancel a four-chunk stream before the final chunk arrives.
+      const chunkDelay = responseRule.stream === false ? 0 : 1500;
       void (async () => {
         for (let index = 0; index < chunks.length; index++) {
           // If client closed connection, stop streaming
           if (response.writableEnded) return;
           writeChunkLine(chunks[index]);
-          // Delay between chunks must be long enough for cancel-stream tests to click cancel before streaming finishes.
-          // 5 seconds keeps 4-chunk streams alive ~15s, well within PLAYWRIGHT_TIMEOUT (25s).
           if (chunkDelay > 0) {
             await new Promise(resolve => setTimeout(resolve, chunkDelay));
           }
