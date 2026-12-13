@@ -19,10 +19,10 @@ Feature: Bounded long-conversation renderer
     And I should see a "complete turn count" element with selector "[data-testid='conversation-timeline'] [aria-setsize='2048']"
     When I remember the text and "data-memeloop-message-id" attribute of elements with selector "[data-testid='message-bubble'] >> nth=0" as "initial resident boundary"
     And I hover on a "latest user timeline marker" element with selector "[data-timeline-entry-index='4097']"
-    Then I should see a "latest question preview" element with selector "[role='tooltip']:has-text('E2E long question 02047')"
+    Then I should see a "latest answer preview" element with selector "[role='tooltip']:has-text('E2E long answer 02047')"
     And I should not see a "second marker for the same turn" element with selector "[data-timeline-entry-index='4098']"
 
-    When I click on an "earlier messages" element with selector "[data-testid='conversation-viewport'] > button >> nth=0"
+    When I scroll a "conversation viewport" element with selector "[data-testid='conversation-viewport']" to the top
     Then the text and "data-memeloop-message-id" attribute of elements with selector "[data-testid='message-bubble'] >> nth=0" should not match "initial resident boundary"
     And there should be between 1 and 50 elements matching "[data-testid='message-bubble']" with distinct "data-memeloop-message-id" attributes
 
