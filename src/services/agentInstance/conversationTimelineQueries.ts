@@ -2,9 +2,9 @@
 import { TIMELINE_RANK_CHECKPOINT_INTERVAL } from '@/constants/agentStorage';
 import { AgentInstanceMessageEntity } from '@services/database/schema/agent';
 import type { ConversationTimelineEntry, ConversationTimelineMessageEntry, ConversationTimelinePage, GetConversationTimelinePageOptions } from 'memeloop';
-import { OrchestrationError } from 'memeloop';
+import { boundConversationTimelineMessageEntry, conversationTurnConclusionSql, OrchestrationError } from 'memeloop';
 import { Repository } from 'typeorm';
-import { canonicalJson, eventStoreError, timelinePreview } from './conversationStorageUtilities';
+import { canonicalJson, eventStoreError, timelinePreview, visibleMessagePredicate } from './conversationStorageUtilities';
 
 function validateTimelinePageOptions(options: GetConversationTimelinePageOptions): void {
   if (!Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 64) {
@@ -58,6 +58,7 @@ interface TimelinePageSqlRow {
   actorId: string | null;
   actorLabel: string | null;
   preview: string | null;
+  turnConclusionPreview: string | null;
   summaryPreview: string | null;
   compactedMessageCount: number | null;
   compactedTurnCount: number | null;
@@ -193,6 +194,15 @@ export async function getConversationTimelinePage(
          AND ranked.entryIndex < target.endEntryIndex
        ORDER BY ranked.entryIndex LIMIT ?
      )
+     , conclusions AS MATERIALIZED (${
+      conversationTurnConclusionSql({
+        table: 'agent_instance_messages',
+        parts: 'message.parts',
+        toolCalls: 'message.toolCalls',
+        visible: `message.hidden = 0 AND message.isContextCompaction = 0 AND ${visibleMessagePredicate('message')}`,
+        turnsSql: "SELECT DISTINCT turnId FROM selected WHERE kind = 'message'",
+      })
+    })
      SELECT state.revision, state.totalMessages, state.totalTurns, state.totalEntries,
        validity.valid,
        CASE WHEN selected.messageId IS NULL THEN ${options.afterCursor === undefined ? 0 : 'state.totalEntries > 0'}
@@ -203,12 +213,12 @@ export async function getConversationTimelinePage(
        selected.timestamp, selected.lamportClock, selected.originNodeId,
        selected.turnIndex AS projectedTurnIndex,
        selected.role, selected.actorId, selected.actorLabel, selected.preview,
-       selected.summaryPreview,
+       selected.summaryPreview, conclusions.turnConclusionPreview,
        selected.compactedMessageCount, selected.compactedTurnCount,
        selected.entryIndex, selected.turnIndex
-     FROM state CROSS JOIN validity LEFT JOIN selected ON 1 = 1
+     FROM state CROSS JOIN validity LEFT JOIN selected ON 1 = 1 LEFT JOIN conclusions ON conclusions.turnId = selected.turnId
      ORDER BY selected.entryIndex`,
-    parameters,
+    [...parameters, conversationId],
   );
   const firstRow = rows[0];
   const revision = String(firstRow?.revision ?? 0);
@@ -251,14 +261,9 @@ export async function getConversationTimelinePage(
         actorId: timelinePreview(row.actorId, 160) || row.originNodeId,
         actorLabel: timelinePreview(row.actorLabel, 160) || row.actorId,
         preview: timelinePreview(row.preview ?? '', previewLength),
+        turnConclusionPreview: timelinePreview(row.turnConclusionPreview ?? '', previewLength),
       };
-      while (Buffer.byteLength(canonicalJson(entry), 'utf8') > 1024 && entry.preview.length > 1) {
-        entry.preview = timelinePreview(entry.preview, Math.max(1, Math.floor(entry.preview.length / 2)));
-      }
-      if (Buffer.byteLength(canonicalJson(entry), 'utf8') > 1024) {
-        throw eventStoreError('CONFLICT', `timeline message ${entry.messageId} exceeds projection budget`);
-      }
-      return [entry];
+      return [boundConversationTimelineMessageEntry(entry)];
     }
     return [
       {

@@ -1,4 +1,4 @@
-import { Box, Button, FormControl, InputLabel, MenuItem, Select, TextField, Typography } from '@mui/material';
+import { Autocomplete, Box, Button, createFilterOptions, FormControl, InputLabel, MenuItem, Select, TextField, Typography } from '@mui/material';
 import type { ModelCatalogProvider } from 'memeloop';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,10 @@ interface NewProviderFormProps {
   onChange: (updates: Partial<{ providerId: string; providerType: string; baseUrl: string }>) => void;
   onSubmit: () => void;
 }
+
+const filterPresets = createFilterOptions<ModelCatalogProvider>({
+  stringify: provider => `${provider.name} ${provider.id}`,
+});
 
 export function NewProviderForm({
   formState,
@@ -27,23 +31,27 @@ export function NewProviderForm({
   return (
     <Box sx={{ mt: 2, mb: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
       <Typography variant='h6' sx={{ mb: 2 }}>{t('Preference.AddNewProvider')}</Typography>
-      <FormControl fullWidth margin='normal'>
-        <InputLabel id='catalog-provider-label'>{t('Preference.SelectDefaultProvider')}</InputLabel>
-        <Select
-          data-testid='new-provider-preset-select'
-          labelId='catalog-provider-label'
-          value={selectedCatalogProviderId}
-          onChange={event => {
-            onCatalogProviderSelect(event.target.value);
-          }}
-          label={t('Preference.SelectDefaultProvider')}
-        >
-          <MenuItem value=''>
-            <em>{t('Preference.CustomProvider')}</em>
-          </MenuItem>
-          {availableCatalogProviders.map(provider => <MenuItem key={provider.id} value={provider.id}>{provider.name}</MenuItem>)}
-        </Select>
-      </FormControl>
+      <Autocomplete
+        fullWidth
+        autoHighlight
+        options={availableCatalogProviders}
+        value={availableCatalogProviders.find(provider => provider.id === selectedCatalogProviderId) ?? null}
+        getOptionKey={provider => provider.id}
+        getOptionLabel={provider => provider.name}
+        filterOptions={filterPresets}
+        onChange={(_event, provider) => {
+          onCatalogProviderSelect(provider?.id ?? '');
+        }}
+        renderInput={parameters => (
+          <TextField
+            {...parameters}
+            data-testid='new-provider-preset-select'
+            label={t('Preference.SelectDefaultProvider')}
+            placeholder={t('Preference.CustomProvider')}
+            margin='normal'
+          />
+        )}
+      />
       <TextField
         label={t('Preference.ProviderName')}
         value={formState.providerId}

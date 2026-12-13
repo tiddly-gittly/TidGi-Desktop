@@ -88,6 +88,9 @@ export enum WikiChannel {
    */
   renderWikiText = 'render-wiki-text',
   runFilter = 'wiki-run-filter',
+  searchNoteTitles = 'wiki-search-note-titles',
+  relatedChats = 'wiki-related-chats',
+  chatBoundNotes = 'wiki-chat-bound-notes',
   setState = 'wiki-set-state',
   setTiddlerText = 'wiki-set-tiddler-text',
   /** show message inside tiddlywiki to show git sync progress */

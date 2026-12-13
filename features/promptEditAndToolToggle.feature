@@ -21,8 +21,7 @@ Feature: Agent Prompt Editing and Tool Toggle
       | 我是自定义提示词配置的助手，你好！     | false  |
     # Open edit agent definition page via right-click context menu on default agent
     When I click on a "tab list" element with selector "[data-testid='tab-list-button']"
-    And I click on an "agent quick access" element with selector "[data-testid='tab-list-agent-management']"
-    When I right-click on a "create default agent card" element with selector "[data-testid='create-default-agent-button']"
+    And I right-click on an "active chat tab" element with selector "[data-testid^='tab-list-item-'][data-tab-type='chat']:first-of-type"
     When I click on a "edit definition menu item" element with selector "[data-testid='edit-definition-menu-item']"
     # Verify edit interface loaded
     And I should see a "prompt config form" element with selector "[data-testid='edit-agent-prompt-form']"
@@ -52,8 +51,7 @@ Feature: Agent Prompt Editing and Tool Toggle
       | 第二次回复（工具禁用后）                  | false  |
     # Open edit agent definition page
     When I click on a "tab list" element with selector "[data-testid='tab-list-button']"
-    And I click on an "agent quick access" element with selector "[data-testid='tab-list-agent-management']"
-    When I right-click on a "create default agent card" element with selector "[data-testid='create-default-agent-button']"
+    And I right-click on an "active chat tab" element with selector "[data-testid^='tab-list-item-'][data-tab-type='chat']:first-of-type"
     When I click on a "edit definition menu item" element with selector "[data-testid='edit-definition-menu-item']"
     And I should see a "prompt config form" element with selector "[data-testid='edit-agent-prompt-form']"
     # First send a message with all tools enabled to establish baseline

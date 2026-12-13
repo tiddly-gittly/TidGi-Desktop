@@ -21,6 +21,8 @@ import { macFolderAccess } from '@services/libs/macFolderAccess';
 import type { IMenuService } from '@services/menu/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWikiService } from '@services/wiki/interface';
+import type { IWindowService } from '@services/windows/interface';
+import { WindowNames } from '@services/windows/WindowProperties';
 import type { IWorkspaceViewService } from '@services/workspacesView/interface';
 import { extractSyncableConfig, mergeWithSyncedConfig, readTidgiConfig, writeTidgiConfig } from '../database/configSetting';
 import type {
@@ -1121,45 +1123,17 @@ export class Workspace implements IWorkspaceService {
   }
 
   public async openWorkspaceTiddler(workspace: IWorkspace, title?: string): Promise<void> {
-    const { id: idToActive, pageType } = workspace;
-
-    // Handle page workspace - no special action needed as routing handles the page display
-    if (pageType) {
-      return;
-    }
-
-    // Only handle wiki workspaces
     if (!isWikiWorkspace(workspace)) return;
-
-    const { isSubWiki, mainWikiID, tagNames } = workspace;
-
+    const workspaceId = workspace.isSubWiki ? workspace.mainWikiID : workspace.id;
+    if (!workspaceId) return;
+    const targetTitle = title ?? (workspace.isSubWiki ? workspace.tagNames[0] : undefined);
     logger.log('debug', 'openWorkspaceTiddler', { workspace });
-    // If is main wiki, open the wiki, and open provided title, or simply switch to it if no title provided
-    if (!isSubWiki && idToActive) {
-      const workspaceViewService = container.get<IWorkspaceViewService>(serviceIdentifier.WorkspaceView);
-      const wikiService = container.get<IWikiService>(serviceIdentifier.Wiki);
-      // Always call setActiveWorkspaceView, even when clicking the already-active workspace.
-      // When the window is restored from background the WebContentsView may be blank;
-      // calling setActiveWorkspaceView forces showView() → remove+add+focus which triggers
-      // a proper compositor repaint.  When switching to a different workspace the logic is
-      // unchanged.  setActiveWorkspaceView is safe to call with the same ID (skips hibernation).
-      await workspaceViewService.setActiveWorkspaceView(idToActive);
-      if (title) {
-        await wikiService.wikiOperationInBrowser(WikiChannel.openTiddler, idToActive, [title]);
-      }
-      return;
-    }
-    // If is sub wiki, open the main wiki first and open the tag or provided title
-    if (isSubWiki && mainWikiID) {
-      const workspaceViewService = container.get<IWorkspaceViewService>(serviceIdentifier.WorkspaceView);
-      const wikiService = container.get<IWikiService>(serviceIdentifier.Wiki);
-      // Same reasoning as above — always call even if already active.
-      await workspaceViewService.setActiveWorkspaceView(mainWikiID);
-      // Use provided title, or first tag name, or nothing
-      const subWikiTag = title ?? tagNames[0];
-      if (subWikiTag) {
-        await wikiService.wikiOperationInBrowser(WikiChannel.openTiddler, mainWikiID, [subWikiTag]);
-      }
+    await container.get<IWorkspaceViewService>(serviceIdentifier.WorkspaceView).setActiveWorkspaceView(workspaceId);
+    if (targetTitle) {
+      // Tiddler navigation runs in the main wiki renderer, including requests from the tray.
+      const windows = container.get<IWindowService>(serviceIdentifier.Window);
+      if (!windows.get(WindowNames.main)) await windows.open(WindowNames.main);
+      await container.get<IWikiService>(serviceIdentifier.Wiki).wikiOperationInBrowser(WikiChannel.openTiddler, workspaceId, [targetTitle]);
     }
   }
 

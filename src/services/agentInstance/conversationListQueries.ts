@@ -10,6 +10,8 @@ import { canonicalJson, eventStoreError } from './conversationStorageUtilities';
 interface ConversationListRow {
   conversationId: string | null;
   title: string | null;
+  avatarJson: string | null;
+  shortNameJson: string | null;
   lastMessagePreview: string | null;
   lastMessageTimestamp: number | null;
   messageCount: number | null;
@@ -35,6 +37,8 @@ function conversationMetaFromRow(row: ConversationListConcreteRow, localNodeId: 
   return {
     conversationId: row.conversationId,
     title: row.title,
+    ...(row.shortNameJson ? { shortName: JSON.parse(row.shortNameJson) as string } : {}),
+    ...(row.avatarJson ? { avatar: JSON.parse(row.avatarJson) as ConversationMeta['avatar'] } : {}),
     lastMessagePreview: row.lastMessagePreview,
     lastMessageTimestamp: row.lastMessageTimestamp,
     messageCount: row.messageCount,
@@ -73,6 +77,10 @@ export async function getConversationMeta(
          SELECT MAX(event.lamportClock) FROM conversation_events AS event
          WHERE event.conversationId = instance.id AND event.originNodeId = ?
        ), 1) AS originClock,
+       (SELECT avatar.valueJson FROM conversation_metadata_fields AS avatar
+         WHERE avatar.conversationId = instance.id AND avatar.field = 'avatar') AS avatarJson,
+       (SELECT identity.valueJson FROM conversation_metadata_fields AS identity
+         WHERE identity.conversationId = instance.id AND identity.field = 'shortName') AS shortNameJson,
        instance.agentDefId AS definitionId,
        instance.agentFrameworkConfig AS instanceDeltaJson,
        COALESCE((
@@ -210,6 +218,10 @@ export async function getConversationListPage(
          SELECT MAX(event.lamportClock) FROM conversation_events AS event
          WHERE event.conversationId = filtered.id AND event.originNodeId = ?
        ), 1) AS originClock,
+       (SELECT avatar.valueJson FROM conversation_metadata_fields AS avatar
+         WHERE avatar.conversationId = filtered.id AND avatar.field = 'avatar') AS avatarJson,
+       (SELECT identity.valueJson FROM conversation_metadata_fields AS identity
+         WHERE identity.conversationId = filtered.id AND identity.field = 'shortName') AS shortNameJson,
        filtered.agentDefId AS definitionId,
        filtered.agentFrameworkConfig AS instanceDeltaJson,
        COALESCE((

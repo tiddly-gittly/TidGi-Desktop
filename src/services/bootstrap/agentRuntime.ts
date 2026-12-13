@@ -1,6 +1,8 @@
 import { WikiChannel } from '@/constants/channels';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
+import { createDesktopImageToolHost } from '@services/agentInstance/runtime/imageTools';
+import type { IAuthenticationService } from '@services/auth/interface';
 import { container } from '@services/container';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
@@ -12,6 +14,8 @@ import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/in
 import { createAgentRuntimeDeviceRpcHandler, type DeviceCapabilities } from 'memeloop';
 import { createDesktopConversationModelParameters } from './conversationModelParameters';
 import { createDesktopScheduledTaskRpcHandler } from './scheduledTaskRpcStore';
+import { getWorkspaceImportBaseUrl } from './workspaceImportAddress';
+import { createDesktopWorkspaceImportRpcHandler } from './workspaceImportRpc';
 
 const emptyCapabilities: DeviceCapabilities = {
   tools: [],
@@ -40,6 +44,7 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
   const identity = await deviceNetworkService.getLocalIdentity();
   const durableRuntime = await agentInstanceService.getDurableAgentRuntime();
 
+  const externalAPIService = container.get<IExternalAPIService>(serviceIdentifier.ExternalAPI);
   const agentRpcHandler = createAgentRuntimeDeviceRpcHandler({
     runtime: {
       createAgent: async input => {
@@ -47,11 +52,23 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
         return durableRuntime.createAgent({ ...input, conversationId: materialized.conversationId });
       },
       sendMessage: input => durableRuntime.sendMessage(input),
+      continueConversation: input => durableRuntime.continueConversation(input),
       getRunStatus: runId => durableRuntime.getRunStatus(runId),
       cancelRun: runId => agentInstanceService.cancelAgentRun(runId),
     },
     storage: agentInstanceService,
     conversationEditing: agentInstanceService,
+    conversationInbox: {
+      deliver: input => agentInstanceService.deliverConversationMention(input),
+      send: input => agentInstanceService.sendConversationInbox(input),
+      search: async ({ query, limit, signal }) => {
+        signal?.throwIfAborted();
+        const items = await agentInstanceService.searchMentionableConversations(query, limit);
+        signal?.throwIfAborted();
+        return items;
+      },
+    },
+    imageTools: createDesktopImageToolHost({ externalAPIService, agentInstanceService }),
     goals: agentInstanceService.getGoalClient(),
     conversationWorkflowCapabilities: {
       get: async conversationId => ({ goal: await agentInstanceService.supportsConversationGoal(conversationId) }),
@@ -59,7 +76,7 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
     conversationModelParameters: createDesktopConversationModelParameters({
       agentInstanceService,
       agentDefinitionService,
-      externalAPIService: container.get<IExternalAPIService>(serviceIdentifier.ExternalAPI),
+      externalAPIService,
     }),
     promptPreview: {
       prepare: input => agentInstanceService.preparePromptPreviewExecutionModelRequest(input),
@@ -80,7 +97,12 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
   deviceNetworkService.configureRuntime({
     buildCapabilities: async () => buildDeviceNetworkCapabilities(workspaceService),
     syncStorage: agentInstanceService,
-    rpcHandler: agentRpcHandler,
+    rpcHandler: createDesktopWorkspaceImportRpcHandler({
+      workspaceService,
+      authorize: request => deviceNetworkService.authorizeAgentRpc(request),
+      getBaseUrl: (workspace, request) => getWorkspaceImportBaseUrl(workspace, request.remoteMultiaddr, request.signal),
+      getUserName: workspace => container.get<IAuthenticationService>(serviceIdentifier.Authentication).getUserName(workspace),
+    }, agentRpcHandler),
   });
 
   await initializeTemplateBackends(agentDefinitionService, wikiService, workspaceService);

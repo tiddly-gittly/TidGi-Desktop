@@ -50,7 +50,7 @@ const ActionBar = styled(Box)`
   margin-top: auto;
 `;
 
-const STEPS = ['setupAgent', 'editPrompt', 'immediateUse'] as const;
+const STEPS = ['SetupAgent', 'EditPrompt', 'ImmediateUse'] as const;
 
 export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ tab }) => {
   const { t } = useTranslation('agent');
@@ -322,11 +322,11 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
 
   const canProceed = () => {
     switch (STEPS[currentStep]) {
-      case 'setupAgent':
+      case 'SetupAgent':
         return selectedTemplate !== null && agentName.trim().length > 0;
-      case 'editPrompt':
+      case 'EditPrompt':
         return temporaryAgentDefinition !== null;
-      case 'immediateUse':
+      case 'ImmediateUse':
         return temporaryAgentDefinition !== null;
       default:
         return false;
@@ -336,7 +336,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   const renderStepContent = () => {
     void window.service.native.log('debug', 'renderStepContent: ', { step: STEPS[currentStep] });
     switch (STEPS[currentStep]) {
-      case 'setupAgent':
+      case 'SetupAgent':
         return (
           <StepContainer>
             <Typography variant='h6' gutterBottom>
@@ -410,7 +410,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
           </StepContainer>
         );
 
-      case 'editPrompt':
+      case 'EditPrompt':
         return (
           <StepContainer>
             <Typography variant='h6' gutterBottom data-testid='edit-prompt-title'>
@@ -459,7 +459,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
           </StepContainer>
         );
 
-      case 'immediateUse':
+      case 'ImmediateUse':
         return (
           <StepContainer>
             <Typography variant='h6' gutterBottom>
@@ -527,7 +527,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
       <Stepper activeStep={currentStep} alternativeLabel sx={{ mb: 4 }}>
         {STEPS.map((step) => (
           <Step key={step}>
-            <StepLabel>{t(`CreateAgent.Steps.${step}`)}</StepLabel>
+            <StepLabel>{t(`CreateAgent.${step}`)}</StepLabel>
           </Step>
         ))}
       </Stepper>

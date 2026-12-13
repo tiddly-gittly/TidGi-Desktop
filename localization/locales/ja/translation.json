@@ -615,7 +615,6 @@
     "TimeTo": "終了",
     "ClearSearch": "検索をクリア",
     "UnreadCountBadge": "アプリアイコンに未読件数バッジを表示する",
-    "OpenExternalAPISettings": "AI API 設定を開く",
     "OpenAtLogin": "起動時に自動実行",
     "OpenLogFolder": "ログフォルダを開く",
     "OpenLogFolderDetail": "問題を報告する際は、最新の日付の .log ファイルを開き、その内容を開発者に送信するか、pastebin.com に貼り付けてから URL を Github Issue に貼り付けてください。",

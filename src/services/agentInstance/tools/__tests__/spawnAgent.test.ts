@@ -8,6 +8,7 @@ import { spawnAgentDefinition } from '../spawnAgent';
 
 const childService = {
   createAgent: vi.fn(),
+  getAgentMetadata: vi.fn(),
   updateAgent: vi.fn(),
   executeLocalAgentMessage: vi.fn(),
   getAgentStorageFullContentMessagePage: vi.fn(),
@@ -19,7 +20,7 @@ async function spawn(signal: AbortSignal, timeoutMs = 120000): Promise<ToolExecu
   let result: ToolExecutionResult | undefined;
   await spawnAgentDefinition.onResponseComplete?.({
     toolCall: { found: true, toolId: 'spawn-agent' },
-    agentFrameworkContext: { agent: { id: 'parent' }, agentDef: { id: 'definition' }, operationSignal: signal },
+    agentFrameworkContext: { agent: { id: 'parent' }, operationSignal: signal },
     config: { defaultTimeoutMs: timeoutMs },
     executeToolCall: async (
       _name: string,
@@ -36,10 +37,11 @@ describe('spawn-agent cancellation', () => {
   beforeEach(() => {
     vi.spyOn(container, 'get').mockReturnValue(childService);
     childService.createAgent.mockResolvedValue({ id: 'child' });
+    childService.getAgentMetadata.mockImplementation(async (id: string) => id === 'parent' ? { id, agentDefId: 'definition' } : { id, name: 'Generated summary title' });
     childService.updateAgent.mockResolvedValue(undefined);
     childService.executeLocalAgentMessage.mockResolvedValue({ state: 'completed', turnId: 'child-turn' });
     childService.getAgentStorageFullContentMessagePage.mockResolvedValue({
-      items: [{ role: 'assistant', turnId: 'child-turn', content: 'Summary' }],
+      items: [{ messageId: 'child-answer', role: 'assistant', turnId: 'child-turn', content: 'Summary' }],
     });
   });
 
@@ -51,10 +53,11 @@ describe('spawn-agent cancellation', () => {
   it('returns the completed child output and execution identity', async () => {
     expect(await spawn(new AbortController().signal)).toEqual({
       success: true,
-      data: 'Summary',
+      data: JSON.stringify({ summary: 'Summary', conversationRef: { conversationId: 'child', title: 'Generated summary title', messageId: 'child-answer' } }),
       metadata: { childAgentId: 'child', state: 'completed', turnId: 'child-turn' },
     });
-    expect(childService.createAgent).toHaveBeenCalledWith('definition', { volatile: true });
+    expect(childService.createAgent).toHaveBeenCalledWith('definition', { isUserInitiated: false, initialTitle: 'Summarize the supplied notes' });
+    expect(childService.updateAgent).not.toHaveBeenCalled();
     expect(childService.executeLocalAgentMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         provenance: expect.objectContaining({ conversationId: 'child', definitionId: 'definition' }),
@@ -62,6 +65,15 @@ describe('spawn-agent cancellation', () => {
       }),
       { signal: expect.any(AbortSignal) },
     );
+  });
+
+  it('keeps the result reference intact when the child answer exceeds the plugin string limit', async () => {
+    childService.getAgentStorageFullContentMessagePage.mockResolvedValue({
+      items: [{ messageId: 'long-answer', role: 'assistant', turnId: 'child-turn', content: '\n'.repeat(40_000) }],
+    });
+    const result = await spawn(new AbortController().signal);
+    expect(result?.data?.length).toBeLessThan(32_000);
+    expect(JSON.parse(result!.data!)).toMatchObject({ conversationRef: { conversationId: 'child', title: 'Generated summary title', messageId: 'long-answer' } });
   });
 
   it('forwards parent cancellation during execution with its original reason', async () => {
@@ -147,7 +159,7 @@ describe('spawn-agent cancellation', () => {
     expect(childService.createAgent).not.toHaveBeenCalled();
   });
 
-  it.each(['createAgent', 'updateAgent'] as const)('observes cancellation while awaiting %s before dispatch', async (preparation) => {
+  it.each(['createAgent'] as const)('observes cancellation while awaiting %s before dispatch', async (preparation) => {
     const parent = new AbortController();
     const ready = Promise.withResolvers<undefined>();
     const pending = Promise.withResolvers<{ id: string }>();

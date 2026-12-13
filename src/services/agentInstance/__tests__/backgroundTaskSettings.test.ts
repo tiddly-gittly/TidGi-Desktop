@@ -142,6 +142,7 @@ describe('AgentInstanceService background task settings APIs', () => {
 
     const service = createService();
 
+    vi.spyOn(service, 'getConversationMeta').mockResolvedValue(null);
     await (service as unknown as { restoreBackgroundTasks: () => Promise<void> }).restoreBackgroundTasks();
 
     expect(startHeartbeatSpy).toHaveBeenCalledWith(

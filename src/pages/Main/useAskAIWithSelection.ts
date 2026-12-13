@@ -1,5 +1,6 @@
 import { IAskAIWithSelectionData } from '@/constants/channels';
 import { PageType } from '@/constants/pageTypes';
+import { beginExplicitAgentNavigation } from '@/pages/Agent/adapters/agentWorkspaceActivation';
 import { useTabStore } from '@/pages/Agent/store/tabStore';
 import { useCallback, useEffect, useRef } from 'react';
 import { useLocation } from 'wouter';
@@ -30,6 +31,7 @@ export function useAskAIWithSelection(): void {
         return;
       }
       isProcessingReference.current = true;
+      const finishNavigation = beginExplicitAgentNavigation();
 
       try {
         void window.service.native.log('debug', 'askAIWithSelection triggered', { data: JSON.stringify(data) });
@@ -65,6 +67,7 @@ export function useAskAIWithSelection(): void {
       } catch (error) {
         void window.service.native.log('error', 'Failed to handle askAIWithSelection', { error: String(error) });
       } finally {
+        finishNavigation();
         isProcessingReference.current = false;
       }
     },

@@ -11,7 +11,14 @@ import {
 } from '@services/database/schema/conversationEvent';
 import { pick } from 'lodash';
 import type { ChatMessage, ConversationEvent } from 'memeloop';
-import { compareConversationLoopCheckpointEvents, conversationBranchIdentity, conversationEventAttachmentReferences, projectConversationMessageForList } from 'memeloop';
+import {
+  compareConversationLoopCheckpointEvents,
+  conversationBranchIdentity,
+  conversationEventAttachmentReferences,
+  createMessageDetailTextProjection,
+  projectConversationMessageForList,
+  shouldIndexMessageDetail,
+} from 'memeloop';
 import { EntityManager } from 'typeorm';
 import { bumpConversationListRevision, canonicalJson, compareLww, conversationEventProjectionMessage, eventStoreError } from './conversationStorageUtilities';
 import { projectTimelineCompaction, projectTimelineMessage, projectTimelineTombstone } from './conversationTimelineProjection';
@@ -114,6 +121,7 @@ export async function insertConversationAttachmentReferences(
 
 function toMessageDetailProjection(message: ChatMessage): ConversationMessageDetailEntity {
   const canonicalBytes = Buffer.from(canonicalJson(message), 'utf8');
+  const displayDetail = shouldIndexMessageDetail(message, canonicalBytes.byteLength) ? createMessageDetailTextProjection(message) : null;
   const listProjectionBytes = Buffer.from(
     canonicalJson(
       projectConversationMessageForList(message, PERSISTED_MESSAGE_LIST_PROJECTION_BYTES, { detailAvailable: true }),
@@ -128,6 +136,8 @@ function toMessageDetailProjection(message: ChatMessage): ConversationMessageDet
     canonicalJson: canonicalBytes,
     listProjectionByteLength: listProjectionBytes.byteLength,
     listProjectionJson: listProjectionBytes,
+    displayDetailText: displayDetail ? Buffer.from(displayDetail.bytes) : null,
+    displayDetailIndex: displayDetail ? JSON.stringify(displayDetail.index) : null,
   });
 }
 

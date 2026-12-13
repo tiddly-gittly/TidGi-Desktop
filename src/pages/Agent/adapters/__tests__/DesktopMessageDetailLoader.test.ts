@@ -2,10 +2,15 @@ import { MEMELOOP_MESSAGE_DETAIL_LIMIT, MEMELOOP_MESSAGE_DETAIL_MAX_BYTES } from
 import { type ChatMessage, type ConversationMessageIdentity, type ConversationMessageListProjection, projectConversationMessageForList } from 'memeloop';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { loadDesktopCanonicalMessage } from '../DesktopMessageContent';
 import { createDesktopMessageDetailLoader } from '../DesktopMessageDetailLoader';
+
+const remotePage = vi.hoisted(() => vi.fn());
+vi.mock('memeloop/device-network', () => ({ createAgentDeviceRpcClient: vi.fn(() => ({ getMessagePage: remotePage })) }));
 
 const mutableService = window.service as unknown as Record<string, unknown>;
 const originalAgentInstance = mutableService.agentInstance;
+const originalDeviceNetwork = mutableService.deviceNetwork;
 
 function identity(message: ChatMessage): ConversationMessageIdentity {
   return {
@@ -68,81 +73,88 @@ describe('DesktopMessageDetailLoader', () => {
 
   afterEach(() => {
     mutableService.agentInstance = originalAgentInstance;
+    mutableService.deviceNetwork = originalDeviceNetwork;
     vi.restoreAllMocks();
   });
 
-  it('streams arbitrary UTF-8 byte ranges, validates identity, and formats omitted fields', async () => {
-    const canonical = fullMessage();
-    const bytes = new TextEncoder().encode(JSON.stringify(canonical));
-    const emojiStart = findSubarray(bytes, new TextEncoder().encode('🙂'));
-    const split = emojiStart + 1;
-    const readAgentMessageDetailRange = vi.fn(async (_conversationId: string, _messageId: string, offset: number) => ({
-      found: true as const,
-      offset,
-      totalBytes: bytes.byteLength,
-      bytes: offset === 0 ? bytes.slice(0, split) : bytes.slice(split),
-    }));
-    mutableService.agentInstance = {
-      getAgentMessageIdentity: vi.fn(async () => identity(canonical)),
-      readAgentMessageDetailRange,
-    };
-
-    const page = await createDesktopMessageDetailLoader()(projection(canonical), request());
-
-    expect(page).toMatchObject({ itemCount: 1, truncated: false });
-    expect(page?.text).toContain(canonical.content);
-    expect(page?.text).toContain('private reasoning');
-    expect(readAgentMessageDetailRange).toHaveBeenCalledTimes(2);
+  it('loads the referenced child conversation rather than the parent turn and preserves pagination', async () => {
+    const getAgentMessagePage = vi.fn().mockResolvedValue({
+      items: [{ ...fullMessage('child result'), conversationId: 'child' }],
+      hasMoreAfter: true,
+      nextCursor: 'child-next',
+    });
+    mutableService.agentInstance = { getAgentMessagePage };
+    mutableService.deviceNetwork = { getLocalIdentity: vi.fn().mockResolvedValue({ peerId: 'peer-desktop' }) };
+    const message = { ...projection(fullMessage()), detailRef: { type: 'agent-run' as const, conversationId: 'child', nodeId: 'peer-desktop' } };
+    const page = await createDesktopMessageDetailLoader()(message, request(undefined, 'child-cursor'));
+    expect(getAgentMessagePage).toHaveBeenCalledWith('child', {
+      cursor: 'child-cursor',
+      direction: 'forward',
+      limit: MEMELOOP_MESSAGE_DETAIL_LIMIT,
+      maxBytes: MEMELOOP_MESSAGE_DETAIL_MAX_BYTES,
+    });
+    expect(page).toMatchObject({ text: 'assistant: child result', truncated: true, nextCursor: 'child-next' });
   });
 
-  it('returns one UI-bounded fragment even when canonical content is much larger', async () => {
-    const canonical = fullMessage('x'.repeat(MEMELOOP_MESSAGE_DETAIL_MAX_BYTES * 2));
-    const bytes = new TextEncoder().encode(JSON.stringify(canonical));
-    mutableService.agentInstance = {
-      getAgentMessageIdentity: vi.fn(async () => identity(canonical)),
-      readAgentMessageDetailRange: vi.fn(async (_conversationId: string, _messageId: string, offset: number, maxBytes: number) => ({
-        found: true as const,
-        offset,
-        totalBytes: bytes.byteLength,
-        bytes: bytes.slice(offset, offset + maxBytes),
-      })),
-    };
-
-    const page = await createDesktopMessageDetailLoader()(projection(canonical), request());
-
-    expect(page?.truncated).toBe(true);
-    expect(new TextEncoder().encode(JSON.stringify(page)).byteLength).toBeLessThanOrEqual(MEMELOOP_MESSAGE_DETAIL_MAX_BYTES);
+  it('routes remote child details through RPC and reports truncated message content', async () => {
+    const localPage = vi.fn();
+    mutableService.agentInstance = { getAgentMessagePage: localPage };
+    mutableService.deviceNetwork = { getLocalIdentity: vi.fn().mockResolvedValue({ peerId: 'peer-desktop' }) };
+    remotePage.mockResolvedValue({ items: [projection(fullMessage())], hasMoreAfter: false });
+    const message = { ...projection(fullMessage()), detailRef: { type: 'agent-run' as const, conversationId: 'remote-child', nodeId: 'peer-remote' } };
+    const detailRequest = request();
+    const page = await createDesktopMessageDetailLoader()(message, detailRequest);
+    expect(localPage).not.toHaveBeenCalled();
+    expect(remotePage).toHaveBeenCalledWith({
+      conversationId: 'remote-child',
+      cursor: undefined,
+      direction: 'forward',
+      limit: MEMELOOP_MESSAGE_DETAIL_LIMIT,
+      maxBytes: MEMELOOP_MESSAGE_DETAIL_MAX_BYTES,
+    }, { signal: detailRequest.signal });
+    expect(page).toMatchObject({ truncated: true });
   });
 
-  it('pages an arbitrarily long canonical detail through its opaque cursor until complete', async () => {
-    const canonical = fullMessage('🙂'.repeat(MEMELOOP_MESSAGE_DETAIL_MAX_BYTES));
-    const bytes = new TextEncoder().encode(JSON.stringify(canonical));
-    mutableService.agentInstance = {
-      getAgentMessageIdentity: vi.fn(async () => identity(canonical)),
-      readAgentMessageDetailRange: vi.fn(async (_conversationId: string, _messageId: string, offset: number, maxBytes: number) => ({
-        found: true as const,
-        offset,
-        totalBytes: bytes.byteLength,
-        bytes: bytes.slice(offset, offset + maxBytes),
-      })),
-    };
-
-    const loader = createDesktopMessageDetailLoader();
-    const pages: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await loader(projection(canonical), request(new AbortController().signal, cursor));
-      if (!page) throw new Error('canonical detail unexpectedly missing');
-      pages.push(page.text);
-      cursor = page.nextCursor;
-    } while (cursor !== undefined);
-
-    expect(pages.join('')).toContain(canonical.content);
-    expect(pages.length).toBeGreaterThan(1);
+  it('rejects a child page invalidated by a revision change', async () => {
+    mutableService.agentInstance = { getAgentMessagePage: vi.fn().mockResolvedValue({ reset: true }) };
+    mutableService.deviceNetwork = { getLocalIdentity: vi.fn().mockResolvedValue({ peerId: 'peer-desktop' }) };
+    const message = { ...projection(fullMessage()), detailRef: { type: 'agent-run' as const, conversationId: 'child', nodeId: 'peer-desktop' } };
+    await expect(createDesktopMessageDetailLoader()(message, request())).rejects.toThrow('agent_run_detail_revision_changed');
   });
 
-  it('does not reject a canonical message merely because its total bytes exceed a former local cap', async () => {
-    const canonical = fullMessage('x'.repeat(3 * 1024 * 1024 + 1));
+  it('requests one host-bounded selected field page without hydrating canonical JSON', async () => {
+    const readAgentMessageDetailPage = vi.fn(async () => ({ text: 'command: echo 🙂', itemCount: 1, truncated: true, nextCursor: 'opaque-next' }));
+    const readAgentMessageDetailRange = vi.fn();
+    mutableService.agentInstance = { readAgentMessageDetailPage, readAgentMessageDetailRange, getAgentMessageIdentity: vi.fn() };
+    const selected = { ...request(undefined, 'opaque-current'), toolInput: { name: 'shell', callId: 'child', index: 2 } };
+    const page = await createDesktopMessageDetailLoader()(projection(fullMessage()), selected);
+    expect(page).toEqual({ text: 'command: echo 🙂', itemCount: 1, truncated: true, nextCursor: 'opaque-next' });
+    expect(readAgentMessageDetailPage).toHaveBeenCalledTimes(1);
+    expect(readAgentMessageDetailPage).toHaveBeenCalledWith({
+      identity: expect.objectContaining({ conversationId: 'conversation-1', messageId: 'message-1', turnId: 'turn-1', originSequence: 1 }),
+      maxBytes: MEMELOOP_MESSAGE_DETAIL_MAX_BYTES,
+      cursor: 'opaque-current',
+      toolInput: selected.toolInput,
+      omittedFields: ['reasoning_content'],
+    });
+    expect(readAgentMessageDetailRange).not.toHaveBeenCalled();
+  });
+
+  it('rejects an oversized host page and observes cancellation after a bounded IPC read', async () => {
+    mutableService.agentInstance = { readAgentMessageDetailPage: vi.fn(async () => ({ text: 'x'.repeat(MEMELOOP_MESSAGE_DETAIL_MAX_BYTES + 1), itemCount: 1, truncated: false })) };
+    await expect(createDesktopMessageDetailLoader()(projection(fullMessage()), request())).rejects.toThrow();
+    const controller = new AbortController();
+    mutableService.agentInstance = {
+      readAgentMessageDetailPage: vi.fn(async () => {
+        controller.abort(new DOMException('closed', 'AbortError'));
+        return { text: 'bounded', itemCount: 1, truncated: false };
+      }),
+    };
+    await expect(createDesktopMessageDetailLoader()(projection(fullMessage()), request(controller.signal))).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('retains the separate full canonical hydration semantics for attachment/export consumers', async () => {
+    const canonical = fullMessage('complete 🙂 response'.repeat(100));
     const bytes = new TextEncoder().encode(JSON.stringify(canonical));
     const readAgentMessageDetailRange = vi.fn(async (_conversationId: string, _messageId: string, offset: number, maxBytes: number) => ({
       found: true as const,
@@ -150,73 +162,15 @@ describe('DesktopMessageDetailLoader', () => {
       totalBytes: bytes.byteLength,
       bytes: bytes.slice(offset, offset + maxBytes),
     }));
-    mutableService.agentInstance = {
-      getAgentMessageIdentity: vi.fn(async () => identity(canonical)),
-      readAgentMessageDetailRange,
-    };
-
-    const page = await createDesktopMessageDetailLoader()(projection(canonical), request());
-
-    expect(page?.nextCursor).toMatch(/^desktop-message-detail:v1:/u);
-    expect(readAgentMessageDetailRange).toHaveBeenCalledWith(
-      canonical.conversationId,
-      canonical.messageId,
-      0,
-      MEMELOOP_MESSAGE_DETAIL_MAX_BYTES,
-    );
+    mutableService.agentInstance = { getAgentMessageIdentity: vi.fn(async () => identity(canonical)), readAgentMessageDetailRange, readAgentMessageDetailPage: vi.fn() };
+    expect(await loadDesktopCanonicalMessage(projection(canonical), new AbortController().signal, 31)).toEqual(canonical);
+    expect(readAgentMessageDetailRange.mock.calls.length).toBeGreaterThan(1);
   });
 
-  it('stops reading message ranges when cancelled between calls', async () => {
-    const canonical = fullMessage();
-    const bytes = new TextEncoder().encode(JSON.stringify(canonical));
-    const controller = new AbortController();
-    mutableService.agentInstance = {
-      getAgentMessageIdentity: vi.fn(async () => identity(canonical)),
-      readAgentMessageDetailRange: vi.fn(async () => {
-        controller.abort(new DOMException('closed', 'AbortError'));
-        return { found: true as const, offset: 0, totalBytes: bytes.byteLength, bytes };
-      }),
-    };
-
-    await expect(createDesktopMessageDetailLoader()(projection(canonical), request(controller.signal)))
-      .rejects.toMatchObject({ name: 'AbortError' });
-  });
-
-  it.each(
-    [
-      ['turnId', 'replacement-turn'],
-      ['originSequence', 99],
-    ] as const,
-  )('rejects canonical %s drift that the lightweight database identity cannot represent', async (field, value) => {
-    const resident = fullMessage();
-    const canonical = { ...resident, [field]: value };
-    const bytes = new TextEncoder().encode(JSON.stringify(canonical));
-    mutableService.agentInstance = {
-      getAgentMessageIdentity: vi.fn(async () => identity(canonical)),
-      readAgentMessageDetailRange: vi.fn(async (_conversationId: string, _messageId: string, offset: number, maxBytes: number) => ({
-        found: true as const,
-        offset,
-        totalBytes: bytes.byteLength,
-        bytes: bytes.slice(offset, offset + maxBytes),
-      })),
-    };
-
-    await expect(createDesktopMessageDetailLoader()(projection(resident), request()))
-      .rejects.toThrow('message detail hydration identity does not match its projection');
-  });
-
-  it('does not request canonical detail for an ordinary untruncated message', async () => {
-    mutableService.agentInstance = {
-      getAgentMessageIdentity: vi.fn(),
-      readAgentMessageDetailRange: vi.fn(),
-    };
+  it('does not request detail for an ordinary untruncated message', async () => {
+    const readAgentMessageDetailPage = vi.fn();
+    mutableService.agentInstance = { readAgentMessageDetailPage };
     await expect(createDesktopMessageDetailLoader()(projectConversationMessageForList(fullMessage(), 2_048), request())).resolves.toBeNull();
+    expect(readAgentMessageDetailPage).not.toHaveBeenCalled();
   });
 });
-
-function findSubarray(value: Uint8Array, target: Uint8Array): number {
-  for (let index = 0; index <= value.length - target.length; index += 1) {
-    if (target.every((byte, offset) => value[index + offset] === byte)) return index;
-  }
-  throw new Error('target bytes not found');
-}

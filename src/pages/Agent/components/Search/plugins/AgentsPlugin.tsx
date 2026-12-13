@@ -2,18 +2,12 @@ import { AutocompletePlugin } from '@algolia/autocomplete-js';
 import type { AgentDefinition } from 'memeloop';
 import { getI18n } from 'react-i18next';
 
-import { TEMP_TAB_ID_PREFIX } from '../../../constants/tab';
-import { useTabStore } from '../../../store/tabStore';
-import { TabType } from '../../../types/tab';
-
 interface AgentsPluginOptions {
-  onSelect?: (agent: AgentDefinition) => void;
-  sourceTitle?: string;
-  /** If true, search agent templates instead of existing agent definitions */
-  searchTemplates?: boolean;
+  onSelect: (agent: AgentDefinition) => void;
+  sourceTitle: string;
 }
 
-export const createAgentsPlugin = (options: AgentsPluginOptions = {}): AutocompletePlugin<AgentDefinition & Record<string, unknown>, unknown> => {
+export const createAgentsPlugin = (options: AgentsPluginOptions): AutocompletePlugin<AgentDefinition & Record<string, unknown>, unknown> => {
   // Get translation function, but fallback gracefully in test environment
   let t: (key: string) => string;
   let errorMessage: string | undefined;
@@ -28,22 +22,16 @@ export const createAgentsPlugin = (options: AgentsPluginOptions = {}): Autocompl
     getSources({ query }) {
       return [
         {
-          sourceId: options.onSelect ? 'templateAgentsSource' : 'agentsSource',
+          sourceId: 'templateAgentsSource',
           getItems: async () => {
             try {
-              // Choose between agent definitions and templates based on options
-              // Note: getAgentTemplates no longer performs server-side search filtering,
-              // so always fetch the full list and apply client-side filtering here.
-              const agents = options.searchTemplates
-                ? await window.service.agentDefinition.getAgentTemplates()
-                : await window.service.agentDefinition.getAgentDefs();
+              const agents = await window.service.agentDefinition.getAgentTemplates();
               errorMessage = undefined;
 
               if (!query) {
                 return agents as (AgentDefinition & Record<string, unknown>)[];
               }
 
-              // Apply client-side filtering for both templates and definitions
               const lowerCaseQuery = query.toLowerCase();
               return (agents as (AgentDefinition & Record<string, unknown>)[]).filter(agent =>
                 (agent.name && agent.name.toLowerCase().includes(lowerCaseQuery)) ||
@@ -51,7 +39,7 @@ export const createAgentsPlugin = (options: AgentsPluginOptions = {}): Autocompl
               );
             } catch (error) {
               errorMessage = t('Search.FailedToFetchAgents');
-              void window.service.native.log('error', 'AgentsPlugin: failed to fetch agent definitions', { error });
+              void window.service.native.log('error', 'Failed to load agent templates', { error });
               return [];
             }
           },
@@ -59,7 +47,7 @@ export const createAgentsPlugin = (options: AgentsPluginOptions = {}): Autocompl
             header() {
               return (
                 <div className='aa-SourceHeader'>
-                  <div className='aa-SourceHeaderTitle'>{options.sourceTitle || t('Search.AvailableAgents')}</div>
+                  <div className='aa-SourceHeaderTitle'>{options.sourceTitle}</div>
                 </div>
               );
             },
@@ -132,34 +120,8 @@ export const createAgentsPlugin = (options: AgentsPluginOptions = {}): Autocompl
               );
             },
           },
-          onSelect: async ({ item }) => {
-            try {
-              // If custom onSelect callback is provided, use it
-              if (options.onSelect) {
-                options.onSelect(item);
-                return;
-              }
-
-              // Default behavior: create chat tab
-              const tabStore = useTabStore.getState();
-              const { addTab, closeTab, activeTabId, tabs } = tabStore;
-
-              // Handle current active tab - close temp tabs or NEW_TAB type tabs
-              if (activeTabId) {
-                const activeTab = tabs.find(tab => tab.id === activeTabId);
-                if (activeTab && (activeTab.id.startsWith(TEMP_TAB_ID_PREFIX) || activeTab.type === TabType.NEW_TAB)) {
-                  closeTab(activeTabId);
-                }
-              }
-
-              // Create new chat tab directly using addTab
-              await addTab(TabType.CHAT, {
-                agentDefId: item.id,
-              });
-            } catch (error) {
-              errorMessage = t('Search.FailedToCreateChatWithAgent');
-              void window.service.native.log('error', 'AgentsPlugin: failed to create a chat with the selected agent', { error });
-            }
+          onSelect: ({ item }) => {
+            options.onSelect(item);
           },
         },
       ];

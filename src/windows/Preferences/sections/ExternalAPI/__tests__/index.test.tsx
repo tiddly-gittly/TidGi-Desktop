@@ -6,6 +6,7 @@ import { createRef } from 'react';
 import { BehaviorSubject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DefaultModels } from '../../DefaultModels';
 import { ExternalAPI } from '../index';
 
 const account: ProviderAccountConfig = {
@@ -70,10 +71,10 @@ function catalogModel(id: string, name: string, input: string[], output: string[
   };
 }
 
-function renderExternalAPI() {
+function renderSection(Section = ExternalAPI) {
   return render(
     <ThemeProvider theme={lightTheme}>
-      <ExternalAPI sectionRef={createRef()} onNeedsRestart={vi.fn()} />
+      <Section sectionRef={createRef()} onNeedsRestart={vi.fn()} />
     </ThemeProvider>,
   );
 }
@@ -102,9 +103,10 @@ describe('ExternalAPI preferences section', () => {
   });
 
   it('renders every canonical model assignment from account routes', async () => {
-    renderExternalAPI();
+    renderSection(DefaultModels);
     await waitFor(() => expect(screen.queryByText('Loading')).not.toBeInTheDocument());
 
+    expect(screen.getByText('Preference.DefaultModels')).toBeInTheDocument();
     expect(screen.getByText('Preference.DefaultAIModelSelection')).toBeInTheDocument();
     expect(screen.getByText('Preference.DefaultEmbeddingModelSelection')).toBeInTheDocument();
     expect(screen.getByText('Preference.DefaultSpeechModelSelection')).toBeInTheDocument();
@@ -118,17 +120,18 @@ describe('ExternalAPI preferences section', () => {
   });
 
   it('loads the exact catalog resolution locally and then refreshes it', async () => {
-    renderExternalAPI();
+    renderSection();
     await waitFor(() => {
       expect(getProviderCatalog).toHaveBeenCalledTimes(2);
     });
     expect(getProviderCatalog).toHaveBeenNthCalledWith(1, false);
     expect(getProviderCatalog).toHaveBeenNthCalledWith(2, true);
+    expect(screen.queryByTestId('default-model-selector')).not.toBeInTheDocument();
   });
 
   it('renders a localized catalog loading failure instead of logging it only', async () => {
     getProviderCatalog.mockRejectedValueOnce(new Error('catalog unavailable'));
-    renderExternalAPI();
+    renderSection();
 
     await waitFor(() => {
       expect(screen.getByText('Preference.FailedToLoadProviderCatalog')).toBeInTheDocument();

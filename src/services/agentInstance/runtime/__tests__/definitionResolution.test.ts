@@ -147,10 +147,7 @@ describe('resolveDesktopAgentDefinition', () => {
     expect(resolved?.agentTools).toEqual([]);
     expect(resolved?.tools).toEqual(['mcpClient']);
     expect(resolved).toMatchObject({ plugins: [{ id: 'builtin:mcp-client' }] });
-    expect(resolved?.agentFrameworkConfig?.plugins?.find(plugin => plugin.toolId === 'todoWrite')).toMatchObject({
-      enabled: false,
-      todoWriteParam: { todoInjectionTargetId: 'custom-plan' },
-    });
+    expect(resolved?.agentFrameworkConfig?.plugins?.find(plugin => plugin.toolId === 'todoWrite')).toBeUndefined();
     expect(definition).toEqual(savedDefinition);
   });
 
@@ -191,3 +188,26 @@ function agentInstance(overrides: Partial<AgentRuntimeView>): AgentRuntimeView {
     ...overrides,
   };
 }
+
+describe('image tool model assignment availability', () => {
+  it('preserves image declarations for Core request capability resolution', async () => {
+    const definition: AgentDefinition = {
+      id: 'definition',
+      name: 'Assistant',
+      description: '',
+      systemPrompt: '',
+      version: '1',
+      tools: ['generateImage', 'updateAvatar'],
+      agentFrameworkConfig: { prompts: [], plugins: [{ id: 'image', toolId: 'generateImage' }] },
+    };
+    const resolve = createDesktopAgentDefinitionResolver({
+      fallbackAgentId: 'conversation',
+      agentDefinitionService: createDefinitionService({ getAgentDef: vi.fn(async () => definition) }),
+      agentInstanceService: createInstanceService({ getAgentMetadata: vi.fn(async () => undefined) }),
+    });
+    const resolved = await resolve('definition');
+    expect(resolved?.tools).toEqual(['generateImage', 'updateAvatar']);
+    expect(resolved?.agentFrameworkConfig?.plugins).toEqual([{ id: 'image', toolId: 'generateImage' }]);
+    expect(definition.tools).toEqual(['generateImage', 'updateAvatar']);
+  });
+});

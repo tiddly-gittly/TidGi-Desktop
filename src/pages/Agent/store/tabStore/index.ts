@@ -15,6 +15,7 @@ export const useTabStore = create<TabsState>()((...api) => ({
   tabs: [], // Will be populated with tabs from the service
   activeTabId: null, // Will be set from the service
   closedTabs: [], // Will be populated with closed tabs from the service
+  initialized: false,
 
   // Combine all middlewares
   ...initializeActionsMiddleware(...api),

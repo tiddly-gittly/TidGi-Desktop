@@ -233,6 +233,10 @@ export class DesktopAgentRunStateStore implements AtomicAgentRetryStore {
     });
   }
 
+  public async hasActiveConversationRun(conversationId: string): Promise<boolean> {
+    return (await this.repository().findOne({ where: { conversationId, state: In([...ACTIVE_STATES]) }, select: { runId: true } })) !== null;
+  }
+
   public async listActive(): Promise<AgentRunRecord[]> {
     const entities = await this.repository().find({
       where: { state: In([...ACTIVE_STATES]) },

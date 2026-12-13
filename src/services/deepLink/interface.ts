@@ -1,6 +1,15 @@
 import { ProxyPropertyType } from 'electron-ipc-cat/common';
+import type { BehaviorSubject } from 'rxjs';
+
+export interface AgentConversationNavigation {
+  conversationId: string;
+  tabId: string;
+}
 
 export interface IDeepLinkService {
+  agentConversationNavigation$: BehaviorSubject<AgentConversationNavigation | undefined>;
+  /** Claim the explicit target retained until the Agent renderer initializes. */
+  consumeAgentConversationNavigation(): Promise<AgentConversationNavigation | undefined>;
   /**
    * Initialize deep link service.
    * @param protocol The protocol to be used for deep linking.
@@ -25,6 +34,8 @@ export const DeepLinkServiceIPCDescriptor = {
   properties: {
     initializeDeepLink: ProxyPropertyType.Function,
     openDeepLink: ProxyPropertyType.Function,
+    consumeAgentConversationNavigation: ProxyPropertyType.Function,
+    agentConversationNavigation$: ProxyPropertyType.Value$,
     processPendingDeepLink: ProxyPropertyType.Function,
   },
 };

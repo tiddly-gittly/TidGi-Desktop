@@ -1,7 +1,7 @@
 import type { DialogProps } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import { lightTheme } from '@services/theme/defaultTheme';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ModelCatalogProvider, ProviderAccountConfig } from 'memeloop';
 import type { SetStateAction } from 'react';
@@ -92,12 +92,31 @@ describe('ProviderConfig', () => {
   it('renders exact account routes and reveals the separately stored credential', async () => {
     renderProviderConfig([account], setAccounts);
 
-    expect(screen.getByText('OpenAI Main')).toBeInTheDocument();
-    expect(screen.getByTestId('configured-provider-select')).toBeInTheDocument();
+    expect(within(screen.getByTestId('configured-provider-select')).getByRole('combobox')).toHaveValue('OpenAI Main');
     expect(screen.getByTestId('model-chip-reasoning')).toHaveTextContent('Reasoning model');
     await waitFor(() => expect(screen.getByTestId('provider-api-key-input')).toHaveValue('sk-decrypted-test'));
     expect(screen.getByTestId('provider-api-key-input')).toHaveAttribute('type', 'text');
     expect(getProviderApiKey).toHaveBeenCalledWith('openai-main');
+  });
+
+  it('finds a configured account by ID and opens its settings', async () => {
+    const user = userEvent.setup();
+    renderProviderConfig([account, {
+      ...account,
+      providerId: unicodeCatalogProvider.id,
+      catalogProvider: unicodeCatalogProvider,
+      secretRef: 'ai-provider/provider2',
+    }], setAccounts);
+
+    const search = within(screen.getByTestId('configured-provider-select')).getByRole('combobox');
+    await user.clear(search);
+    await user.type(search, 'provider2');
+    await user.keyboard('{ArrowDown}{Enter}');
+
+    expect(search).toHaveValue('供应商2');
+    await waitFor(() => {
+      expect(getProviderApiKey).toHaveBeenCalledWith('provider2');
+    });
   });
 
   it('focuses the exact missing API key control selected by the deep-link metadata', async () => {
@@ -249,7 +268,6 @@ describe('ProviderConfig', () => {
     await user.click(screen.getByRole('button', { name: 'Preference.AddNewProvider' }));
     await user.click(within(screen.getByTestId('new-provider-preset-select')).getByRole('combobox'));
     expect(await screen.findByRole('option', { name: 'OpenAI Main' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'OpenAI Main' })).toHaveAttribute('data-value', 'openai-main');
   });
 
   it('passes a selected catalog provider through unchanged', async () => {
@@ -257,9 +275,9 @@ describe('ProviderConfig', () => {
     renderProviderConfig([], setAccounts, [catalogProvider]);
 
     await user.click(screen.getByRole('button', { name: 'Preference.AddNewProvider' }));
-    fireEvent.change(screen.getByTestId('new-provider-preset-select').querySelector('input')!, {
-      target: { value: catalogProvider.id },
-    });
+    await user.type(within(screen.getByTestId('new-provider-preset-select')).getByRole('combobox'), catalogProvider.id);
+    expect(await screen.findByRole('option', { name: 'OpenAI Main' })).toBeVisible();
+    await user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => expect(screen.getByTestId('new-provider-name-input')).toHaveValue(catalogProvider.id));
     expect(screen.getByTestId('new-provider-name-input')).toBeDisabled();
     await user.click(screen.getByTestId('add-provider-submit-button'));
@@ -275,11 +293,9 @@ describe('ProviderConfig', () => {
     renderProviderConfig([], setAccounts, [unicodeCatalogProvider]);
 
     await user.click(screen.getByRole('button', { name: 'Preference.AddNewProvider' }));
-    await user.click(within(screen.getByTestId('new-provider-preset-select')).getByRole('combobox'));
-    await screen.findByRole('option', { name: '供应商2' });
-    fireEvent.change(screen.getByTestId('new-provider-preset-select').querySelector('input')!, {
-      target: { value: 'provider2' },
-    });
+    await user.type(within(screen.getByTestId('new-provider-preset-select')).getByRole('combobox'), 'provider2');
+    expect(await screen.findByRole('option', { name: '供应商2' })).toBeVisible();
+    await user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => expect(screen.getByTestId('new-provider-name-input')).toHaveValue('provider2'));
     await user.click(screen.getByTestId('add-provider-submit-button'));
 

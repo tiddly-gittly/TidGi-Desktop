@@ -4,10 +4,12 @@
  */
 
 import { WikiChannel } from '@/constants/channels';
+import { WIKI_SAVE_TIMEOUT_MS } from '@/constants/wiki';
 import path from 'node:path';
 import type { ITiddlerFields, ITiddlyWiki, Tiddler } from 'tiddlywiki';
 import { resolveFolderTiddlerStoragePath } from '../../wikiWorker/folderTiddlerLoader';
-import { wikiOperationScripts } from './scripts/common';
+import { serializeTiddlerMutation, waitForTiddlerPersistence } from '../../wikiWorker/tiddlerPersistence';
+import { type ChatBoundNote, type RelatedChatChange, wikiOperationScripts } from './scripts/common';
 
 export type IWorkerWikiOperations = typeof wikiOperationsInWikiWorker.wikiOperationsInServer;
 
@@ -108,6 +110,21 @@ export class WikiOperationsInWikiWorker {
       }
       const filterResult: string[] = await (this.executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.runFilter](filter)) as Promise<string[]>);
       return filterResult;
+    },
+    [WikiChannel.searchNoteTitles]: (query: string, limit: number) =>
+      this.executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.searchNoteTitles](query, limit)) as Promise<string[]>,
+    [WikiChannel.chatBoundNotes]: (conversationId: string) =>
+      this.executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.chatBoundNotes](conversationId)) as Promise<ChatBoundNote[]>,
+    [WikiChannel.relatedChats]: async (title: string, change: RelatedChatChange) => {
+      await this.waitForWikiOperationsInWikiWorkerAvailable();
+      const instance = this.wikiInstance;
+      return serializeTiddlerMutation(instance, title, async () => {
+        const chats = await this.executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.relatedChats](title, change)) as string[];
+        const revision = instance.wiki.getChangeCount(title);
+        const persistence = await waitForTiddlerPersistence(instance, title, revision, Date.now() + WIKI_SAVE_TIMEOUT_MS);
+        if (persistence === 'excluded') throw new Error('note_excluded_from_sync');
+        return chats;
+      });
     },
     [WikiChannel.getTiddlersAsJson]: async (filter: string) => {
       const filterResult: ITiddlerFields[] = await (this.executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.getTiddlersAsJson](filter)) as Promise<ITiddlerFields[]>);

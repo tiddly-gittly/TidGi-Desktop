@@ -1,19 +1,14 @@
-import { CONVERSATION_TITLE_INPUT_LENGTH, CONVERSATION_TITLE_LENGTH, CONVERSATION_TITLE_REQUEST_TIMEOUT_MS } from '@/constants/agentStorage';
+import { CONVERSATION_TITLE_INPUT_LENGTH, CONVERSATION_TITLE_REQUEST_TIMEOUT_MS } from '@/constants/agentStorage';
 import { withAgentTransaction } from '@services/database/agentTransaction';
 import { AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
 import { ConversationMetadataFieldEntity, ConversationTurnTombstoneEntity } from '@services/database/schema/conversationEvent';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { waitForAIStreamResult } from '@services/externalAPI/waitForAIStreamResult';
+import { conversationIdentityPrompt, initialConversationTitle, parseConversationIdentity } from 'memeloop';
 import type { DataSource, EntityManager } from 'typeorm';
 import { appendLocalConversationEventsInTransaction } from './conversationEventStore';
 
-const titleCharacters = new Intl.Segmenter();
-
-function titleLine(value: string): string {
-  const line = value.trim().split(/\r?\n/, 1)[0].trim().replace(/^["“「]+|["”」]+$/g, '');
-  const characters = Array.from(titleCharacters.segment(line), item => item.segment);
-  return characters.length > CONVERSATION_TITLE_LENGTH ? `${characters.slice(0, CONVERSATION_TITLE_LENGTH - 1).join('')}…` : line;
-}
+export { initialConversationTitle } from 'memeloop';
 
 function readTitle(manager: EntityManager, conversationId: string) {
   return manager.findOneBy(ConversationMetadataFieldEntity, { conversationId, field: 'title' });
@@ -38,6 +33,7 @@ export async function writeConversationTitle(
   conversationId: string,
   originNodeId: string,
   title: string,
+  shortName?: string,
 ): Promise<void> {
   await appendLocalConversationEventsInTransaction(manager, [{
     kind: 'metadataPatch',
@@ -45,7 +41,7 @@ export async function writeConversationTitle(
     conversationId,
     originNodeId,
     timestamp: Date.now(),
-    patch: { title },
+    patch: { title, ...(shortName ? { shortName } : {}) },
   }]);
 }
 
@@ -80,17 +76,18 @@ export async function generateConversationTitle(
   const aiConfig = await externalAPIService.getAIConfig();
   const context = JSON.stringify(latest && opening && latest !== opening ? { opening, latest } : input);
   const generated = await waitForAIStreamResult(
-    `Write a short title for this conversation in the user's language. If both an opening and a latest message are provided, focus on the latest topic. Return only the title, on one line.\n\n${context}`,
+    conversationIdentityPrompt(context),
     aiConfig,
     externalAPIService,
     { requestTimeoutMs: CONVERSATION_TITLE_REQUEST_TIMEOUT_MS },
   );
-  const title = titleLine(generated ?? '') || titleLine(input);
+  const identity = parseConversationIdentity(generated ?? '');
+  const title = identity.title || initialConversationTitle(input);
 
   return withAgentTransaction(dataSource, async manager => {
     const current = await readTitle(manager, conversationId);
-    if (current?.eventId !== previous?.eventId || current?.valueJson === JSON.stringify(title)) return false;
-    await writeConversationTitle(manager, conversationId, originNodeId, title);
+    if (current?.eventId !== previous?.eventId || (current?.valueJson === JSON.stringify(title) && !identity.shortName)) return false;
+    await writeConversationTitle(manager, conversationId, originNodeId, title, identity.shortName);
     return true;
   });
 }

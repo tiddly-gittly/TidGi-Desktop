@@ -8,6 +8,7 @@ import { WikiChannel } from '@/constants/channels';
 import { wikiOperationScripts } from '@services/wiki/wikiOperations/executor/scripts/web';
 import { ipcRenderer, webFrame } from 'electron';
 import type { ITiddlerFields, Tiddler } from 'tiddlywiki';
+import type { RelatedChatChange } from './scripts/common';
 
 /**
  * Use scripts from wikiOperationScripts.
@@ -36,6 +37,15 @@ export const wikiOperations = {
   [WikiChannel.runFilter]: async (nonceReceived: number, filter: string) => {
     const filterResult: string[] = await (executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.runFilter](filter)));
     ipcRenderer.send(WikiChannel.runFilter, nonceReceived, filterResult);
+  },
+  [WikiChannel.searchNoteTitles]: async (nonce: number, query: string, limit: number) => {
+    ipcRenderer.send(WikiChannel.searchNoteTitles, nonce, await executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.searchNoteTitles](query, limit)));
+  },
+  [WikiChannel.chatBoundNotes]: async (nonce: number, conversationId: string) => {
+    ipcRenderer.send(WikiChannel.chatBoundNotes, nonce, await executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.chatBoundNotes](conversationId)));
+  },
+  [WikiChannel.relatedChats]: async (nonce: number, title: string, change: RelatedChatChange) => {
+    ipcRenderer.send(WikiChannel.relatedChats, nonce, await executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.relatedChats](title, change)));
   },
   [WikiChannel.getTiddlersAsJson]: async (nonceReceived: number, filter: string) => {
     const filterResult: ITiddlerFields[] = await (executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.getTiddlersAsJson](filter)));

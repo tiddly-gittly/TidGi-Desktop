@@ -1,5 +1,24 @@
 import type { ITiddlyWiki, Syncer } from 'tiddlywiki';
 
+const pendingWrites = new WeakMap<ITiddlyWiki, Map<string, Promise<unknown>>>();
+
+/** Renderer edits and worker operations on the same note share the filesystem syncer. */
+export async function serializeTiddlerMutation<T>(instance: ITiddlyWiki, title: string, mutation: () => Promise<T>): Promise<T> {
+  let writes = pendingWrites.get(instance);
+  if (!writes) {
+    writes = new Map();
+    pendingWrites.set(instance, writes);
+  }
+  const previous = writes.get(title) ?? Promise.resolve();
+  const pending = previous.catch(() => undefined).then(mutation);
+  writes.set(title, pending);
+  try {
+    return await pending;
+  } finally {
+    if (writes.get(title) === pending) writes.delete(title);
+  }
+}
+
 /**
  * The core syncer advances changeCount only after the filesystem adaptor's
  * successful callback. Waiting here preserves its ordering and retry behavior.

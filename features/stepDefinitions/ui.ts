@@ -1,11 +1,11 @@
 import { After, DataTable, Given, Then, When } from '@cucumber/cucumber';
 import { backOff } from 'exponential-backoff';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { CDPSession, Locator } from 'playwright';
 import { parseDataTableRows } from '../supports/dataTable';
-import { getWikiTestRootPath } from '../supports/paths';
+import { getTestArtifactsPath, getWikiTestRootPath } from '../supports/paths';
 import { CUCUMBER_GLOBAL_TIMEOUT, PLAYWRIGHT_SHORT_TIMEOUT } from '../supports/timeouts';
 import type { ApplicationWorld } from './application';
 
@@ -194,6 +194,7 @@ Then(
         (nodes, attributeName) => nodes.map(node => ({ text: node.textContent, attribute: node.getAttribute(attributeName) })),
         attribute,
       );
+      await writeFile(getTestArtifactsPath(this, 'element-snapshot-comparison.json'), JSON.stringify({ name, attribute, selector, expected, actual }, null, 2));
       assert.deepEqual(actual, expected);
     }, { numOfAttempts: 30, startingDelay: 100, maxDelay: 1000 });
   },

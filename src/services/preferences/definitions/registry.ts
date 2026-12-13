@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { aiAgentSection } from './aiAgent';
 import { customPreferenceFieldSchemas } from './customPreferenceFields';
+import { defaultModelsSection } from './defaultModels';
 import { developersSection } from './developers';
 import { downloadsSection } from './downloads';
 import { externalAPISection } from './externalAPI';
@@ -38,6 +39,7 @@ export const allSections: ISectionDefinition[] = [
   tidgiMiniWindowSection,
   syncSection,
   externalAPISection,
+  defaultModelsSection,
   aiAgentSection,
   notificationsSection,
   systemSection,

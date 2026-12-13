@@ -1,17 +1,20 @@
 import type { AgentDefinition, AgentDefinitionToolConfig, AgentFrameworkConfig, LoopProfile } from 'memeloop';
 import { mergeAgentToolsIntoFrameworkConfig } from 'memeloop/tools';
 
-/** Keep Desktop's Wiki-backed todo as the only advertised todo capability. */
-export function adaptDesktopAgentDefinitionTools(
-  definition: AgentDefinition & Pick<LoopProfile, 'plugins'>,
-): AgentDefinition & Pick<LoopProfile, 'plugins'> {
+/** Remove retired tool declarations from previously saved definitions. */
+export function removeRetiredTools<T extends AgentDefinition & Pick<LoopProfile, 'plugins'>>(definition: T): T {
+  const keepTool = (toolId: string) => toolId !== 'todoWrite' && toolId !== 'manage-todo';
+  const { agentFrameworkConfig, agentTools, plugins } = definition;
   return {
     ...definition,
-    // The host prompt plugin keeps its persisted todoWrite configuration, but
-    // registers manage-todo. Core's native todoWrite requires a different store.
-    tools: definition.tools.filter(toolId => toolId !== 'todoWrite'),
-    ...(definition.plugins === undefined ? {} : {
-      plugins: definition.plugins.filter(plugin => plugin.id !== 'builtin:todo-write'),
+    tools: definition.tools.filter(keepTool),
+    ...(plugins && { plugins: plugins.filter(plugin => plugin.id !== 'builtin:todo-write') }),
+    ...(agentTools && { agentTools: agentTools.filter(tool => keepTool(tool.toolId)) }),
+    ...(agentFrameworkConfig?.plugins && {
+      agentFrameworkConfig: {
+        ...agentFrameworkConfig,
+        plugins: agentFrameworkConfig.plugins.filter(plugin => !isToolPlugin(plugin) || keepTool(plugin.toolId)),
+      },
     }),
   };
 }

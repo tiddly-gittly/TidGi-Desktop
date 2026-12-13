@@ -21,6 +21,8 @@ import type {
   ToolApprovalResolution,
 } from 'memeloop';
 import {
+  CONVERSATION_READ_TOOL_ID,
+  CONVERSATION_SEND_TOOL_ID,
   createAgentLoopRunner,
   createMemeLoopRuntime,
   materializeAgentInstanceModel,
@@ -29,8 +31,9 @@ import {
   resolveAgentLoopCapabilities,
   ToolApprovalBroker,
 } from 'memeloop';
+import { initialConversationTitle } from '../conversationTitle';
 
-import { adaptDesktopAgentDefinitionTools, disabledDesktopAgentToolIds, mergeDesktopAgentToolsIntoFrameworkConfig } from '@services/agentDefinition/frameworkConfig';
+import { disabledDesktopAgentToolIds, mergeDesktopAgentToolsIntoFrameworkConfig, removeRetiredTools } from '@services/agentDefinition/frameworkConfig';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
@@ -40,6 +43,7 @@ import type { IPreferences } from '@services/preferences/interface';
 import type { DataSource } from 'typeorm';
 import type { IAgentInstanceService } from '../interface';
 import { DesktopPromptPreviewService } from '../promptPreview';
+import { createDesktopImageToolHost } from './imageTools';
 import { MemeLoopDesktopLLMProvider } from './llmProvider';
 import { DesktopLoopCheckpointStore } from './loopCheckpointStore';
 import { MemeLoopDesktopToolRegistry } from './toolRegistry';
@@ -87,15 +91,23 @@ export async function resolveDesktopAgentDefinition(options: {
     ];
   }
   const disabledToolIds = disabledDesktopAgentToolIds(effectiveFrameworkConfig);
+  let agentTools = definition.agentTools?.filter(tool => !disabledToolIds.has(tool.toolId));
+  if (instance?.volatile) {
+    // Wizard previews have local history only; the inbox belongs to saved conversations.
+    const inboxTools = [CONVERSATION_SEND_TOOL_ID, CONVERSATION_READ_TOOL_ID];
+    agentTools = [
+      ...(agentTools ?? []).filter(tool => !inboxTools.includes(tool.toolId)),
+      ...inboxTools.map(toolId => ({ toolId, enabled: false })),
+    ];
+  }
 
-  return adaptDesktopAgentDefinitionTools({
+  const resolved = removeRetiredTools({
     ...definition,
     agentFrameworkConfig: effectiveFrameworkConfig,
-    ...(definition.agentTools === undefined ? {} : {
-      agentTools: definition.agentTools.filter(tool => !disabledToolIds.has(tool.toolId)),
-    }),
+    ...(agentTools && { agentTools }),
     ...(modelConfig === undefined ? {} : { modelConfig }),
   });
+  return resolved;
 }
 
 /** Bind Desktop services while keeping Core's per-turn conversation identity authoritative. */
@@ -105,7 +117,7 @@ export function createDesktopAgentDefinitionResolver(options: {
   agentDefinitionService: IAgentDefinitionService;
   getMessageFormat?: () => IPreferences['agentMessageFormat'];
 }): NonNullable<AgentFrameworkContext['resolveAgentDefinition']> {
-  return (definitionId, resolutionOptions) =>
+  return async (definitionId, resolutionOptions) =>
     resolveDesktopAgentDefinition({
       agentId: resolutionOptions?.conversationId ?? options.fallbackAgentId,
       definitionId,
@@ -132,6 +144,7 @@ export class MemeLoopDesktopRuntime {
       notifyTransientMessage: (message: ChatMessage) => void | Promise<void>;
       loopScriptPolicy?: AgentFrameworkContext['loopScriptPolicy'];
       goals?: AgentFrameworkContext['goals'];
+      conversationInbox?: AgentFrameworkContext['conversationInbox'];
       dataSource: DataSource;
     },
   ) {
@@ -229,12 +242,10 @@ export class MemeLoopDesktopRuntime {
     }
     const childAgent = existingChild ?? await this.options.agentInstanceService.createAgent(input.profileId, {
       id: input.conversationId,
-      volatile: true,
+      isUserInitiated: false,
+      initialTitle: initialConversationTitle(input.prompt),
     });
     input.signal?.throwIfAborted();
-    await this.options.agentInstanceService.updateAgent(childAgent.id, {
-      name: `Sub-task: ${input.prompt.slice(0, 50)}`,
-    });
 
     const childContext = await this.createContext(childAgent.id, parentAgentId, input.signal);
     const childRunner = await this.createProfileRunner(childAgent.id, childContext);
@@ -255,7 +266,7 @@ export class MemeLoopDesktopRuntime {
     agentId: string,
     _parentAgentId?: string,
     signal?: AbortSignal,
-  ): Promise<AgentFrameworkContext & DesktopRemoteAgentNetworkContext> {
+  ): Promise<AgentFrameworkContext & DesktopRemoteAgentNetworkContext & { imageTools: ReturnType<typeof createDesktopImageToolHost> }> {
     signal?.throwIfAborted();
     const remoteNetworkContext = await createDesktopRemoteAgentNetworkContext(this.options.deviceNetworkService);
     signal?.throwIfAborted();
@@ -263,6 +274,7 @@ export class MemeLoopDesktopRuntime {
     signal?.throwIfAborted();
     return {
       storage: this.storage,
+      imageTools: createDesktopImageToolHost(this.options),
       llmProvider: modelBindings.fallbackProvider,
       resolveModelBindings: async () => {
         const { registry: modelProviderRegistry, defaultModelConfig } = await this.createModelBindings();
@@ -283,6 +295,7 @@ export class MemeLoopDesktopRuntime {
       ),
       loopScriptPolicy: this.options.loopScriptPolicy,
       goals: this.options.goals,
+      conversationInbox: this.options.conversationInbox,
       runChildAgent: this.createRunChildAgent(agentId),
       onTransientMessage: async (message) => {
         // Streaming partials are deliberately UI-only. The MemeLoop core
@@ -302,7 +315,6 @@ export class MemeLoopDesktopRuntime {
         return materializeAgentInstanceModel(metadata, definition, messages);
       },
       agentToolLoop: {
-        maxIterations: 32,
         // Prompt plugins own their dynamic tools, while Core built-ins use
         // the runtime registry. Unhandled calls must receive a result before
         // another model request; a plugin's presence cannot disable Core.

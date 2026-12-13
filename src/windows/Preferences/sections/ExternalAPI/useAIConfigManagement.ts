@@ -41,7 +41,7 @@ interface GlobalAIConfigManagementResult extends AIConfigManagementBase {
 }
 
 /** The renderer API for a definition or instance model override. */
-interface ScopedAIConfigManagementResult extends AIConfigManagementBase {
+export interface ScopedAIConfigManagementResult extends AIConfigManagementBase {
   config: AgentModelConfig | null;
   handleModelChange: (selection: AgentModelConfig) => Promise<void>;
 }

@@ -3,16 +3,7 @@ import type { ModelAssignments, ProviderAccountConfig } from 'memeloop';
 
 import { resolveProviderModelRoute } from './callProviderAPI';
 import { AuthenticationError, MissingAPIKeyError, MissingBaseURLError } from './errors';
-import type { AIImageGenerationResponse } from './interface';
-
-interface ImageGenerationOptions {
-  /** Number of images to generate */
-  numImages?: number;
-  /** Image width */
-  width?: number;
-  /** Image height */
-  height?: number;
-}
+import type { AIImageGenerationOptions, AIImageGenerationResponse } from './interface';
 
 /**
  * Generate images using an AI provider
@@ -23,13 +14,13 @@ export async function generateImageFromProvider(
   signal: AbortSignal,
   account: ProviderAccountConfig,
   apiKey: string,
-  options: ImageGenerationOptions = {},
+  options: AIImageGenerationOptions = {},
 ): Promise<AIImageGenerationResponse> {
   // Extract provider and model from config
-  // Use imageGeneration config if available, fallback to default
-  const imageConfig = config.imageGeneration || config.default;
+  // Require an explicit image assignment.
+  const imageConfig = config.imageGeneration;
   if (!imageConfig) {
-    throw new Error('No image generation model or default model configured');
+    throw new Error('No image generation model configured');
   }
   const providerId = imageConfig.providerId;
   const logicalModelId = imageConfig.modelId;
@@ -88,11 +79,23 @@ export async function generateImageFromProvider(
       requestBody.size = `${options.width}x${options.height}`;
     }
 
-    // Make the API call
-    const response = await fetch(`${baseUrl}/images/generations`, {
+    const references = options.referenceImages ?? [];
+    let body: string | FormData = JSON.stringify(requestBody);
+    if (references.length > 0) {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(requestBody)) form.append(key, String(value));
+      for (const reference of references) {
+        const bytes = new Uint8Array(Buffer.from(reference.data, 'base64'));
+        form.append('image[]', new Blob([bytes], { type: reference.mimeType }), reference.filename);
+      }
+      delete headers['Content-Type'];
+      body = form;
+    }
+    // Editing uses multipart image uploads; text-only generation keeps the JSON endpoint.
+    const response = await fetch(baseUrl.replace(/\/$/u, '') + '/images/' + (references.length > 0 ? 'edits' : 'generations'), {
       method: 'POST',
       headers,
-      body: JSON.stringify(requestBody),
+      body,
       signal,
     });
 

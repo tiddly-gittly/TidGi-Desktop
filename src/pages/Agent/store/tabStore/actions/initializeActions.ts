@@ -47,6 +47,7 @@ export const initializeActionsMiddleware: StateCreator<
         tabs,
         activeTabId: activeTab?.id || null,
         closedTabs,
+        initialized: true,
         _tabsSubscription$: tabsSubscription$,
       });
     } catch (error) {
@@ -57,6 +58,7 @@ export const initializeActionsMiddleware: StateCreator<
         tabs: [],
         activeTabId: null,
         closedTabs: [],
+        initialized: true,
       });
     }
   },

@@ -105,7 +105,10 @@ describe('ExternalAPI provider-account integration', () => {
     await waitFor(() => expect(screen.queryByText('Loading')).not.toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: 'Preference.AddNewProvider' }));
-    await user.click(within(screen.getByTestId('new-provider-preset-select')).getByRole('combobox'));
-    expect(await screen.findByRole('option', { name: 'OpenAI Main' })).toHaveAttribute('data-value', 'openai-main');
+    const search = within(screen.getByTestId('new-provider-preset-select')).getByRole('combobox');
+    await user.type(search, 'openai-main');
+    expect(await screen.findByRole('option', { name: 'OpenAI Main' })).toBeVisible();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(screen.getByTestId('new-provider-name-input')).toHaveValue('openai-main');
   });
 });

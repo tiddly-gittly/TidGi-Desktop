@@ -48,8 +48,7 @@ Feature: Scheduled Tasks Management
       | element description | selector                        |
       | agent workspace     | [data-testid='workspace-agent'] |
     When I click on a "tab list" element with selector "[data-testid='tab-list-button']"
-    And I click on an "agent quick access" element with selector "[data-testid='tab-list-agent-management']"
-    When I right-click on a "create default agent card" element with selector "[data-testid='create-default-agent-button']"
+    And I right-click on an "active chat tab" element with selector "[data-testid^='tab-list-item-'][data-tab-type='chat']:first-of-type"
     When I click on a "edit definition menu item" element with selector "[data-testid='edit-definition-menu-item']"
     Then I should see a "schedule section" element with selector "[data-testid='edit-agent-schedule-section']"
     Then I should see a "schedule mode select" element with selector "[data-testid='edit-agent-schedule-mode-select']"

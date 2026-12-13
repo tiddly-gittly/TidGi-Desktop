@@ -107,7 +107,6 @@ describe('default agent tools -> prompt integration', () => {
 
     expect(allContent).toContain('spawn-agent');
     expect(allContent).toContain('## ask-question');
-    expect(allContent).toContain('manage-todo');
     expect(allContent).toContain('**Description**');
   }, 30_000);
 

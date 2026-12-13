@@ -1046,9 +1046,9 @@ describe('DeviceNetwork outbound Cloud grants', () => {
     const createConnectionGrant = vi.fn(async () => cloudGrant);
     const { sendRpc, service } = createService(record('local-pair', 'local-pairing'), createConnectionGrant);
 
-    await expect(service.sendRpc('local-pair', 'test.method', {})).resolves.toEqual({ ok: true });
+    await expect(service.sendRpc('local-pair', 'memeloop.agent.getDefinitions', {})).resolves.toEqual({ ok: true });
     expect(createConnectionGrant).not.toHaveBeenCalled();
-    expect(sendRpc).toHaveBeenCalledWith('local-pair', 'test.method', {}, {
+    expect(sendRpc).toHaveBeenCalledWith('local-pair', 'memeloop.agent.getDefinitions', {}, {
       presentedGrant: undefined,
       signal: undefined,
     });
@@ -1058,7 +1058,7 @@ describe('DeviceNetwork outbound Cloud grants', () => {
     const createConnectionGrant = vi.fn(async () => cloudGrant);
     const { service } = createService(record('cloud-peer', 'cloud-account'), createConnectionGrant);
 
-    await expect(service.sendRpc('cloud-peer', 'agent.preview', {
+    await expect(service.sendRpc('cloud-peer', 'memeloop.agent.create', {
       conversationId: 'conversation-1',
       definitionId: 'definition-1',
     })).resolves.toEqual({ ok: true });
@@ -1067,9 +1067,27 @@ describe('DeviceNetwork outbound Cloud grants', () => {
       subjectPeerId: 'local-peer',
       allowedPeerIds: ['cloud-peer'],
       protocols: ['/memeloop/rpc/2.0.0'],
-      rpcMethodScope: { mode: 'ids', ids: ['agent.preview'] },
+      rpcMethodScope: { mode: 'ids', ids: ['memeloop.agent.create'] },
       conversationScope: { mode: 'ids', ids: ['conversation-1'] },
       definitionScope: { mode: 'ids', ids: ['definition-1'] },
+    });
+  });
+
+  it('validates workspace RPC before grant issuance and requests only the workspace method scope', async () => {
+    const createConnectionGrant = vi.fn(async () => cloudGrant);
+    const { sendRpc, service } = createService(record('cloud-peer', 'cloud-account'), createConnectionGrant);
+    await expect(service.sendRpc('cloud-peer', 'tidgi.workspaces.list', { version: 2 })).rejects.toThrow('workspace_rpc_invalid_request');
+    await expect(service.sendRpc('cloud-peer', 'tidgi.workspaces.unknown', {})).rejects.toThrow('rpc_method_not_found');
+    expect(createConnectionGrant).not.toHaveBeenCalled();
+    expect(sendRpc).not.toHaveBeenCalled();
+    await expect(service.sendRpc('cloud-peer', 'tidgi.workspaces.getImportData', { version: 1, workspaceId: 'wiki' })).resolves.toEqual({ ok: true });
+    expect(createConnectionGrant).toHaveBeenCalledWith({
+      subjectPeerId: 'local-peer',
+      allowedPeerIds: ['cloud-peer'],
+      protocols: ['/memeloop/rpc/2.0.0'],
+      rpcMethodScope: { mode: 'ids', ids: ['tidgi.workspaces.getImportData'] },
+      conversationScope: { mode: 'none' },
+      definitionScope: { mode: 'none' },
     });
   });
 
@@ -1079,7 +1097,7 @@ describe('DeviceNetwork outbound Cloud grants', () => {
     });
     const { sendRpc, service } = createService(record('cloud-peer', 'cloud-account'), createConnectionGrant);
 
-    await expect(service.sendRpc('cloud-peer', 'test.method', {})).rejects.toThrow(
+    await expect(service.sendRpc('cloud-peer', 'memeloop.agent.getDefinitions', {})).rejects.toThrow(
       'device_cloud_grant_unavailable:cloud-peer',
     );
     expect(sendRpc).not.toHaveBeenCalled();

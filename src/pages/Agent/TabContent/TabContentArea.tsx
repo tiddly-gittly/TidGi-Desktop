@@ -3,12 +3,10 @@ import { styled } from '@mui/material/styles';
 import { WindowNames } from '@services/windows/WindowProperties';
 import { useEffect, useRef } from 'react';
 import { TabListDropdown } from '../components/TabBar/TabListDropdown';
-import { TEMP_TAB_ID_PREFIX } from '../constants/tab';
 import { useTabStore } from '../store/tabStore';
-import { TabItem, TabState, TabType } from '../types/tab';
+import { TabItem, TabType } from '../types/tab';
 
 import { TabContentView } from './TabContentView';
-import { NewTabContent } from './TabTypes/NewTabContent';
 
 const ContentContainer = styled(Box)`
   flex: 1;
@@ -63,8 +61,7 @@ export const TabContentArea: React.FC = () => {
     }
   }, [activeTabId]);
 
-  // Get the current active tab
-  const activeTab = activeTabId ? tabs.find(tab => tab.id === activeTabId) : null;
+  const activeTab = tabs.find(tab => tab.id === activeTabId);
 
   // Render tab content
   if (activeTab) {
@@ -75,23 +72,11 @@ export const TabContentArea: React.FC = () => {
     );
   }
 
-  // Render new tab page when no active tab
   return (
     <ContentContainer>
       <FallbackHeader>
         <TabListDropdown />
       </FallbackHeader>
-      <NewTabContent
-        tab={{
-          id: `${TEMP_TAB_ID_PREFIX}new-tab`,
-          type: TabType.NEW_TAB,
-          title: '',
-          state: TabState.INACTIVE,
-          isPinned: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        }}
-      />
     </ContentContainer>
   );
 };

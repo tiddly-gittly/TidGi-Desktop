@@ -1,14 +1,16 @@
-import { Box, CircularProgress, styled } from '@mui/material';
+import { Alert, Box, CircularProgress, styled } from '@mui/material';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
+import { arePromptConfigsEquivalent } from '@services/agentDefinition/promptConfigComparison';
 import debounce from 'lodash/debounce';
 
-import React, { type Dispatch, FC, lazy, type SetStateAction, Suspense, SyntheticEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { type Dispatch, FC, lazy, type SetStateAction, Suspense, SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { PromptConfigForm } from '@memeloop/react-ui/agent/prompts';
 import type { AgentFrameworkConfig, PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
 import { getPromptEditorLabels } from '../../../promptEditorLabels';
+import { AgentSwitcher } from '../AgentSwitcher';
 
 // Lazy load Monaco Editor only when needed
 const MonacoEditor = lazy(async () => await import('@monaco-editor/react'));
@@ -19,6 +21,9 @@ const EditorTabs = styled(Tabs)`
 `;
 
 interface EditViewProps {
+  agentDefinitionId?: string;
+  onSwitchAssistant?: (definitionId: string) => Promise<void>;
+  assistantSwitchDisabled?: boolean;
   isFullScreen: boolean;
   inputText: string;
   agentId: string;
@@ -32,6 +37,9 @@ interface EditViewProps {
 }
 
 export const EditView: FC<EditViewProps> = ({
+  agentDefinitionId,
+  onSwitchAssistant,
+  assistantSwitchDisabled,
   isFullScreen,
   inputText,
   agentId,
@@ -47,25 +55,29 @@ export const EditView: FC<EditViewProps> = ({
   const [editorMode, setEditorMode] = useState<'form' | 'code'>('form');
   const [monacoInitialized, setMonacoInitialized] = useState(false);
   const { formFieldsToScrollTo } = state;
+  const [switching, setSwitching] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
+  const persistence = useRef<Promise<void>>(Promise.resolve());
 
-  const persistAndRefresh = useCallback(async (updatedConfig: AgentFrameworkConfig) => {
-    try {
+  const persistAndRefresh = useCallback((updatedConfig: AgentFrameworkConfig) => {
+    const pending = persistence.current.catch(() => undefined).then(async () => {
       await persistAgentFrameworkConfig(updatedConfig);
-      await controller.generate(
-        updatedConfig,
-        agentId,
-        inputText.trim().length === 0 ? undefined : inputText,
-      );
-    } catch (error) {
-      await window.service.native.log('error', 'EditView: Error auto-saving config:', { error });
-    }
+      setSaveError(undefined);
+      await controller.generate(updatedConfig, agentId, inputText.trim().length === 0 ? undefined : inputText);
+    });
+    persistence.current = pending;
+    void pending.catch((error: unknown) => {
+      setSaveError(error instanceof Error ? error.message : String(error));
+      void window.service.native.log('error', 'EditView: Error auto-saving config:', { error });
+    });
+    return pending;
   }, [agentId, controller, inputText, persistAgentFrameworkConfig]);
 
   const handleFormChange = useMemo(
     () =>
       debounce(
         (updatedConfig: AgentFrameworkConfig) => {
-          void persistAndRefresh(updatedConfig);
+          return persistAndRefresh(updatedConfig);
         },
         500,
         { leading: false, maxWait: 2000 },
@@ -76,11 +88,27 @@ export const EditView: FC<EditViewProps> = ({
     handleFormChange.cancel();
   }, [handleFormChange]);
 
+  const handleSwitchAssistant = async (definitionId: string) => {
+    if (!onSwitchAssistant || switching || assistantSwitchDisabled) return;
+    setSwitching(true);
+    setSaveError(undefined);
+    try {
+      await handleFormChange.flush();
+      await persistence.current;
+      await onSwitchAssistant(definitionId);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSwitching(false);
+    }
+  };
+
   // 输入时立即更新本地 config，避免 formData 滞后导致 RJSF 输入框光标跳动；持久化由 handleFormChange 防抖执行
   const handleInputChange = useCallback((changedFormData: AgentFrameworkConfig) => {
+    if (arePromptConfigsEquivalent(changedFormData, agentFrameworkConfig)) return;
     setAgentFrameworkConfig(changedFormData);
-    handleFormChange(changedFormData);
-  }, [setAgentFrameworkConfig, handleFormChange]);
+    void handleFormChange(changedFormData);
+  }, [agentFrameworkConfig, setAgentFrameworkConfig, handleFormChange]);
 
   const handleEditorModeChange = useCallback(async (_event: SyntheticEvent, newValue: 'form' | 'code') => {
     setEditorMode(newValue);
@@ -97,7 +125,7 @@ export const EditView: FC<EditViewProps> = ({
     try {
       const parsedConfig = JSON.parse(value) as AgentFrameworkConfig;
       setAgentFrameworkConfig(parsedConfig);
-      handleFormChange(parsedConfig);
+      void handleFormChange(parsedConfig);
     } catch (error) {
       void window.service.native.log('error', 'EditView: Invalid JSON in code editor:', { error });
     }
@@ -117,6 +145,18 @@ export const EditView: FC<EditViewProps> = ({
         height: isFullScreen ? '100%' : '70vh',
       }}
     >
+      {onSwitchAssistant && (
+        <Box sx={{ mb: 2, pt: 1 }}>
+          <AgentSwitcher
+            currentAgentDefId={agentDefinitionId}
+            disabled={assistantSwitchDisabled || switching || agentFrameworkConfigLoading}
+            onSwitch={definitionId => {
+              void handleSwitchAssistant(definitionId);
+            }}
+          />
+        </Box>
+      )}
+      {saveError && <Alert severity='error'>{saveError}</Alert>}
       <Box sx={{ mb: 2 }}>
         <EditorTabs
           value={editorMode}
@@ -136,7 +176,7 @@ export const EditView: FC<EditViewProps> = ({
           />
         </EditorTabs>
       </Box>
-      <Box sx={{ flex: 1, overflow: 'auto' }}>
+      <Box component='fieldset' disabled={switching} sx={{ flex: 1, overflow: 'auto', border: 0, m: 0, p: 0, minWidth: 0 }}>
         {editorMode === 'form' && (
           <PromptConfigForm
             schema={handlerSchema ?? {}}

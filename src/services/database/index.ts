@@ -17,6 +17,7 @@ import { logger } from '@services/libs/log';
 import { BaseDataSourceOptions } from 'typeorm/data-source/BaseDataSourceOptions.js';
 import { ensureSettingFolderExist, fixSettingFileWhenError, readTidgiConfig } from './configSetting';
 import type { DatabaseInitOptions, IDatabaseService, ISettingFile } from './interface';
+import { CompleteAgentDefinitions1796256000000 } from './migrations/CompleteAgentDefinitions';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from './schema/agent';
 import { AgentBrowserTabEntity } from './schema/agentBrowser';
 import { AgentGoalEntity } from './schema/agentGoal';
@@ -143,8 +144,9 @@ export class DatabaseService implements IDatabaseService {
         AgentLoopCheckpointEntity,
         AgentLoopCheckpointExecutionLeaseEntity,
       ],
+      migrations: [CompleteAgentDefinitions1796256000000],
       synchronize: true,
-      migrationsRun: false,
+      migrationsRun: true,
     });
     this.registerSchema('externalApi', {
       entities: [ExternalAPILogEntity],
@@ -224,10 +226,6 @@ export class DatabaseService implements IDatabaseService {
         }
       }
 
-      if (schemaConfig.migrationsRun) {
-        await dataSource.runMigrations();
-      }
-
       await dataSource.destroy();
       logger.info(`Database initialized for key: ${key}`);
     } catch (error) {
@@ -250,7 +248,7 @@ export class DatabaseService implements IDatabaseService {
           entities: schemaConfig.entities,
           migrations: schemaConfig.migrations,
           synchronize: schemaConfig.synchronize,
-          migrationsRun: false, // Do not run migrations on connect
+          migrationsRun: schemaConfig.migrationsRun,
           logging: false,
           nativeBinding: SQLITE_BINARY_PATH,
           // Add safer options to prevent crashes on cleanup

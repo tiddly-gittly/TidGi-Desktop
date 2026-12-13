@@ -11,6 +11,7 @@ export const safeModeHash = '#:safe';
 export const getDefaultHTTPServerIP = (port: number) => `http://${defaultServerIP}:${port}`;
 export const getDefaultTidGiUrl = (workspaceID: string) => `tidgi://${workspaceID}`;
 export const getTiddlerTidGiUrl = (workspaceID: string, tiddlerTitle: string) => `${getDefaultTidGiUrl(workspaceID)}/${tiddlerTitle}`;
+export const getTiddlerDeepLink = (workspaceID: string, title: string) => `${getDefaultTidGiUrl(workspaceID)}/#:${encodeURIComponent(title)}`;
 
 /** Compare URL hosts using browser semantics without changing opaque workspace IDs. */
 export function isTidGiUrlForWorkspace(url: string | URL, workspaceID: string): boolean {

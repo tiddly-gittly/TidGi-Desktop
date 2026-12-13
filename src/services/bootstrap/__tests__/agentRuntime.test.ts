@@ -1,9 +1,10 @@
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
+import * as conversationAvatar from '@services/agentInstance/conversationAvatar';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import type { IPreferenceService } from '@services/preferences/interface';
 import type { IWikiService } from '@services/wiki/interface';
-import type { IWorkspaceService } from '@services/workspaces/interface';
+import type { IWikiWorkspace, IWorkspaceService } from '@services/workspaces/interface';
 import { describe, expect, it, vi } from 'vitest';
 import { initializeAgentServicesSafelyWithServices } from '../agentRuntime';
 
@@ -36,6 +37,10 @@ function createOptions() {
         complete: vi.fn(),
       }),
       restoreGoals: vi.fn().mockResolvedValue(undefined),
+      deliverConversationMention: vi.fn().mockResolvedValue(undefined),
+      sendConversationInbox: vi.fn().mockResolvedValue(undefined),
+      searchMentionableConversations: vi.fn().mockResolvedValue([{ conversationId: 'target', title: 'Target' }]),
+      uploadAgentAvatar: vi.fn().mockResolvedValue({ avatarUrl: 'data:image/png;base64,AQ==' }),
       getConversationMeta: vi.fn().mockResolvedValue({
         conversationId: 'conversation-1',
         originNodeId: 'test-peer',
@@ -148,5 +153,66 @@ describe('initializeAgentServicesSafely', () => {
     vi.mocked(options.deviceNetworkService.authorizeAgentRpc).mockResolvedValue(false);
     await expect(runtimeOptions.rpcHandler?.(request)).rejects.toThrow('rpc_permission_denied');
     expect(goals.get).toHaveBeenCalledTimes(1);
+  });
+  it('exposes paired inbox search, UI mentions, direct delivery, and avatar upload through the existing services', async () => {
+    const options = createOptions();
+    const thumbnail = vi.spyOn(conversationAvatar, 'createAvatarThumbnail').mockReturnValue('data:image/png;base64,AQ==');
+    const avatar = { contentHash: 'sha256:' + 'a'.repeat(64), filename: 'avatar.png', mimeType: 'image/png', size: 68 };
+    vi.mocked(options.agentInstanceService.getConversationMeta).mockImplementation(async id => ({
+      conversationId: id,
+      originNodeId: 'test-peer',
+      title: id,
+      definitionId: 'assistant',
+      lastMessagePreview: '',
+      lastMessageTimestamp: 1,
+      messageCount: 0,
+      originClock: 1,
+      isUserInitiated: true,
+      avatar,
+    }));
+    await initializeAgentServicesSafelyWithServices(options);
+    const [runtimeOptions] = vi.mocked(options.deviceNetworkService.configureRuntime).mock.calls[0];
+    const rpc = (method: string, parameters: unknown) => runtimeOptions.rpcHandler!({ remotePeerId: 'remote-peer', method, parameters });
+    await expect(rpc('memeloop.chat.searchMentionableConversations', { conversationId: 'conversation-1', query: 'Tar', limit: 5 }))
+      .resolves.toEqual({ conversationId: 'conversation-1', items: [{ conversationId: 'target', title: 'Target' }] });
+    expect(options.agentInstanceService.searchMentionableConversations).toHaveBeenCalledWith('Tar', 5);
+    const mention = { conversationId: 'conversation-1', requestId: 'request-1', recipientConversationIds: ['target'], text: 'Please review' };
+    await expect(rpc('memeloop.chat.deliverConversationMention', mention)).resolves.toEqual({ conversationId: 'conversation-1', requestId: 'request-1' });
+    expect(options.agentInstanceService.deliverConversationMention).toHaveBeenCalledWith({
+      sourceConversationId: 'conversation-1',
+      requestId: 'request-1',
+      recipientConversationIds: ['target'],
+      text: 'Please review',
+    });
+    await rpc('memeloop.chat.sendConversationInbox', { conversationId: 'conversation-1', targetConversationId: 'target', deliveryId: 'send-1', messageIds: ['message-1'] });
+    expect(options.agentInstanceService.sendConversationInbox).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceConversationId: 'conversation-1', targetConversationId: 'target', deliveryId: 'send-1' }),
+    );
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXFkAAAAASUVORK5CYII=';
+    await expect(rpc('memeloop.chat.setConversationAvatar', { conversationId: 'conversation-1', data, encoding: 'base64' })).resolves.toEqual({
+      conversationId: 'conversation-1',
+      avatar,
+    });
+    expect(options.agentInstanceService.uploadAgentAvatar).toHaveBeenCalledWith('conversation-1', 'data:image/png;base64,AQ==');
+    expect(options.durableRuntime.sendMessage).not.toHaveBeenCalled();
+    vi.mocked(options.deviceNetworkService.authorizeAgentRpc).mockResolvedValue(false);
+    await expect(rpc('memeloop.chat.deliverConversationMention', mention)).rejects.toThrow('permission_denied');
+    expect(options.agentInstanceService.deliverConversationMention).toHaveBeenCalledTimes(1);
+    thumbnail.mockRestore();
+  });
+  it('routes trusted workspace discovery through the configured production RPC handler', async () => {
+    const options = createOptions();
+    vi.mocked(options.workspaceService.getWorkspacesAsList).mockResolvedValue([
+      { id: 'wiki-main', name: 'My wiki', wikiFolderLocation: 'C:/private/wiki', enableHTTPAPI: true, tokenAuth: true, authToken: 'secret' } as IWikiWorkspace,
+    ]);
+    await initializeAgentServicesSafelyWithServices(options);
+    const [runtimeOptions] = vi.mocked(options.deviceNetworkService.configureRuntime).mock.calls[0];
+    const request = { remotePeerId: 'remote-peer', method: 'tidgi.workspaces.list', parameters: { version: 1 } };
+    await expect(runtimeOptions.rpcHandler!(request)).resolves.toEqual({
+      version: 1,
+      workspaces: [{ workspaceId: 'wiki-main', workspaceName: 'My wiki', syncType: 'git', available: true }],
+    });
+    vi.mocked(options.deviceNetworkService.authorizeAgentRpc).mockResolvedValue(false);
+    await expect(runtimeOptions.rpcHandler!(request)).rejects.toThrow('rpc_permission_denied');
   });
 });
