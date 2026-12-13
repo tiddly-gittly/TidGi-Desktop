@@ -10,6 +10,7 @@ import type { ICustomSectionProps } from '@services/preferences/definitions/type
 import { usePreferenceObservable } from '@services/preferences/hooks';
 import { Paper, SectionTitle } from '../PreferenceComponents';
 import { EnumItem } from '../SchemaRenderer';
+import { AgentWorkflowPreferences } from './components/AgentWorkflowPreferences';
 import { DefaultAgentConversationPreference } from './components/DefaultAgentConversationPreference';
 import { ScheduledTasksPreferences } from './components/ScheduledTasksPreferences';
 
@@ -56,6 +57,7 @@ export function AIAgent(props: ICustomSectionProps): React.JSX.Element {
       <Paper elevation={0}>
         <List dense disablePadding>
           {preference && <EnumItem item={agentMessageFormatItem} preference={preference} onNeedsRestart={props.onNeedsRestart} />}
+          <AgentWorkflowPreferences />
           <ListItem>
             <ListItemText
               primary={t('Preference.AIAgentDescription')}

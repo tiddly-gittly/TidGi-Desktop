@@ -71,7 +71,10 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
     imageTools: createDesktopImageToolHost({ externalAPIService, agentInstanceService }),
     goals: agentInstanceService.getGoalClient(),
     conversationWorkflowCapabilities: {
-      get: async conversationId => ({ goal: await agentInstanceService.supportsConversationGoal(conversationId) }),
+      get: async conversationId => {
+        const { goal, sendModes, defaultSendMode } = await agentInstanceService.getConversationWorkflowCapabilities(conversationId);
+        return { goal: goal === true, ...(sendModes && { sendModes }), ...(defaultSendMode && { defaultSendMode }) };
+      },
     },
     conversationModelParameters: createDesktopConversationModelParameters({
       agentInstanceService,

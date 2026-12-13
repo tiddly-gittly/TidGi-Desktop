@@ -79,8 +79,17 @@ interface PreparedAttachment {
 }
 
 interface ActiveRun {
+  conversationId: string;
   runId: string;
   target: RemoteAgentExecutionTarget;
+  state: MemeLoopRunStatus['state'];
+}
+
+// Concurrent sends are admitted independently. Never let a later queued
+// draft replace the run addressed by the conversation's stop button.
+function currentRun(activeRuns: Map<string, ActiveRun>, request: RemoteAgentCancelRequest) {
+  const candidates = [...activeRuns.values()].filter(run => run.conversationId === request.provenance.conversationId && targetsEqual(run.target, request.target));
+  return candidates.find(run => run.state === 'running') ?? candidates[0];
 }
 
 /** Wrap a browser File without materializing it in renderer memory. */
@@ -133,6 +142,7 @@ export function createDesktopAgentExecutionCoordinator(
       callOptions.signal.throwIfAborted();
       const handle = unwrapRendererAgentRunResult(await services.agentInstance.executeAgentRunForRenderer(runTurnRequest));
       assertRunHandleCorrelation(handle, request.provenance);
+      callOptions.onRunAccepted?.();
       await notifyRunAccepted(options, request.provenance, handle, services);
       await waitForAcceptedRun({
         activeRuns,
@@ -183,6 +193,7 @@ export function createDesktopAgentExecutionCoordinator(
         callOptions.signal.throwIfAborted();
         const handle = await client.runTurn(runTurnRequest);
         assertRunHandleCorrelation(handle, request.provenance);
+        callOptions.onRunAccepted?.();
         await notifyRunAccepted(options, request.provenance, handle, services);
         await waitForAcceptedRun({
           activeRuns,
@@ -339,8 +350,8 @@ export function createDesktopAgentExecutionCoordinator(
   const cancelRemote = async (request: RemoteAgentCancelRequest, callOptions: RemoteAgentExecutionCallOptions) => {
     if (request.target.kind !== 'remote') throw new RemoteAgentExecutionError('INVALID_TARGET', false);
     const target = request.target;
-    const active = activeRuns.get(request.provenance.conversationId);
-    if (!active || !targetsEqual(active.target, target)) return;
+    const active = currentRun(activeRuns, request);
+    if (!active) return;
     await withRemoteOperation(services, createId, callOptions.signal, async operationId => {
       const client = remoteClient(target.peerId, operationId);
       await client.cancel({ runId: active.runId });
@@ -354,6 +365,7 @@ export function createDesktopAgentExecutionCoordinator(
 
   const coordinatorOptions: RemoteAgentExecutionCoordinatorOptions = {
     localPeerId,
+    allowConcurrentSends: true,
     executeLocal: runLocal,
     executeRemote: runRemote,
     continueLocal,
@@ -500,8 +512,8 @@ async function waitForAcceptedRun(options: {
   signal: AbortSignal;
   target: RemoteAgentExecutionTarget;
 }): Promise<void> {
-  const active = { runId: options.handle.runId, target: options.target };
-  options.activeRuns.set(options.conversationId, active);
+  const active: ActiveRun = { conversationId: options.conversationId, runId: options.handle.runId, target: options.target, state: 'accepted' };
+  options.activeRuns.set(options.handle.requestId, active);
   const abortListener = () => {
     void options.cancelOnAbort().catch(() => undefined);
   };
@@ -520,6 +532,7 @@ async function waitForAcceptedRun(options: {
         status.turnId !== options.handle.turnId ||
         status.requestId !== options.handle.requestId
       ) throw new RemoteAgentExecutionError('PORT_FAILURE', false);
+      active.state = status.state;
       if (status.state === 'completed') return;
       if (status.state === 'failed') {
         throw createRemoteExecutionFailure('PORT_FAILURE', status.error?.retryable ?? true, status.error);
@@ -529,7 +542,7 @@ async function waitForAcceptedRun(options: {
     }
   } finally {
     options.signal.removeEventListener('abort', abortListener);
-    if (options.activeRuns.get(options.conversationId) === active) options.activeRuns.delete(options.conversationId);
+    if (options.activeRuns.get(options.handle.requestId) === active) options.activeRuns.delete(options.handle.requestId);
   }
 }
 
@@ -565,8 +578,8 @@ async function cancelTrackedRun(
     pollIntervalMs: number;
   },
 ): Promise<void> {
-  const active = activeRuns.get(request.provenance.conversationId);
-  if (!active || !targetsEqual(active.target, request.target)) return;
+  const active = currentRun(activeRuns, request);
+  if (!active) return;
   await options.cancel(active.runId);
   await waitForTerminalCancellation(() => options.load(active.runId), callOptions.signal, options.pollIntervalMs);
 }

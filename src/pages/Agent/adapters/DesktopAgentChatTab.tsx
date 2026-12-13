@@ -33,6 +33,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
+import { defaultWorkflowSendMode } from '@services/agentInstance/workflowSettings';
 import { CompactModelSelector } from './components/CompactModelSelector';
 import { GenerateConversationTitleButton } from './components/GenerateConversationTitleButton';
 import { useConversationModelParameters } from './components/useConversationModelParameters';
@@ -58,6 +59,7 @@ import { parseTiddlyWikiDrop } from './tiddlyWikiDrop';
 import { seekDesktopToolConversation, useToolConversationNavigation } from './toolConversationNavigation';
 import { useDesktopParticipants } from './useDesktopParticipants';
 import { isChatTab } from './utils/tabTypeGuards';
+import { desktopSendModes } from './workflowLabels';
 
 interface DesktopAgentChatTabProps {
   tab: TabItem;
@@ -324,7 +326,7 @@ function DesktopAgentChatView({
     cancel: targets.isRunning ? targets.cancelSelectedTarget : baseAdapter.cancel,
     sendMessage: async input => {
       const attachment = input.file ? createDesktopFileAttachmentSource(input.file) : undefined;
-      await targets.sendMessage(input.text, attachment, input.wikiTiddlers);
+      await targets.sendMessage(input.text, attachment, input.wikiTiddlers, { sendMode: input.sendMode });
       clearAttachments();
     },
     canContinue: Boolean(baseAdapter.canContinue && targets.isReady && !targets.isRunning),
@@ -392,7 +394,16 @@ function DesktopAgentChatView({
   const activeAgentDefinitionId = snapshot.agent?.agentDefId ?? tab.agentDefId ?? tab.agentId;
   const modelConfig = useAIConfigManagement({ agentId: tab.agentId, agentDefId: activeAgentDefinitionId });
   const modelParameters = useConversationModelParameters(modelConfig, adapter.isRunning);
-  const workflow = useDesktopWorkflowActions(tab.agentId, activeAgentDefinitionId, resolveErrorPresentation);
+  const peerId = targets.activeExecutionTarget.kind === 'remote' ? targets.activeExecutionTarget.peerId : undefined;
+  const workflow = useDesktopWorkflowActions(tab.agentId, activeAgentDefinitionId, resolveErrorPresentation, peerId);
+  const capabilities = workflow.workflow;
+  const chatAdapter = useMemo((): WebMemeLoopChatAdapter => ({
+    ...adapter,
+    sendModes: desktopSendModes(capabilities.sendModes, capabilities.workflowId, t),
+    defaultSendMode: capabilities.workflowId && preferences
+      ? defaultWorkflowSendMode(capabilities, preferences.agentWorkflowSettings[capabilities.workflowId])
+      : capabilities.defaultSendMode,
+  }), [adapter, capabilities, preferences, t]);
   const bindingLabels = getConversationBindingLabels(i18n.language);
   const bindingPort = useMemo(() => createDesktopConversationBindings(chatWorkspaceId), [chatWorkspaceId]);
   const openPrompt = (inputText: string, initialBaseMode: 'preview' | 'edit') => {
@@ -455,7 +466,7 @@ function DesktopAgentChatView({
         </Alert>
       )}
       <AgentChatShell
-        adapter={adapter}
+        adapter={chatAdapter}
         messageLinks={messageLinks}
         header={{
           title: snapshot.agent?.name || tab.title,
@@ -597,6 +608,7 @@ function DesktopAgentChatView({
         composerLabels={{
           input: t('Chat.InputPlaceholder'),
           send: t('Chat.Send'),
+          sendMode: t('Workflow.SendOptions'),
           continueConversation: t('Chat.Continue'),
           cancel: t('Chat.Cancel'),
           addFile: t('Agent.Attachment.AddImage'),

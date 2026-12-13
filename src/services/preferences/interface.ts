@@ -2,6 +2,7 @@ import { ProxyPropertyType } from 'electron-ipc-cat/common';
 
 import { PreferenceChannel } from '@/constants/channels';
 import type { HunspellLanguages } from '@/constants/hunspellLanguages';
+import type { WorkflowSettings } from 'memeloop';
 import type { BehaviorSubject } from 'rxjs';
 
 export type NetworkProxyTarget = 'default' | 'wikiBackend' | 'wikiFrontend' | 'git';
@@ -31,6 +32,7 @@ export interface INetworkProxyPreferences {
  */
 export interface IPreferences {
   agentMessageFormat: 'wikitext' | 'markdown';
+  agentWorkflowSettings: Record<string, WorkflowSettings>;
   agentInboxPreviewChars: number;
   mainAgentConversationId: string;
   aiGenerateBackupTitle: boolean;

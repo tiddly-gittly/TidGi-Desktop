@@ -1,0 +1,78 @@
+import { WikiChannel } from '@/constants/channels';
+import type { IWikiWorkspace } from '@services/workspaces/interface';
+import { describe, expect, it, vi } from 'vitest';
+import { defaultWorkflowId, defaultWorkflowSendMode, desktopWorkflowId, hasKnowledgeTools } from '../../workflowSettings';
+import { createWorkflowKnowledge } from '../workflowKnowledge';
+
+const note = { conversationId: 'fixture', title: 'Memeloop/fixture/peer-2-message', text: 'A verified result.' };
+
+function fixture() {
+  const workspace = { id: 'target', name: 'Fixture wiki', wikiFolderLocation: 'mock', readOnlyMode: false } as IWikiWorkspace;
+  const authorize = vi.fn().mockResolvedValue({ noteHandoff: true, knowledgeWorkspaceId: workspace.id });
+  const get = vi.fn().mockResolvedValue(workspace);
+  const wikiOperationInServer = vi.fn();
+  const port = createWorkflowKnowledge({ authorize, workspaces: { get }, wiki: { wikiOperationInServer } });
+  return { workspace, authorize, get, wikiOperationInServer, port };
+}
+
+describe('Desktop workflow preferences', () => {
+  it('shares builtin scripts by id, isolates inline scripts and falls back when a mode is removed', () => {
+    const scriptReference = { kind: 'builtin' as const, id: defaultWorkflowId };
+    expect(desktopWorkflowId({ id: 'one', scriptReference })).toBe(desktopWorkflowId({ id: 'two', scriptReference }));
+    expect(desktopWorkflowId({ id: 'one' })).not.toBe(defaultWorkflowId);
+    expect(desktopWorkflowId({ id: 'one', scriptReference: { kind: 'source', source: 'sensitive' } })).toBe('profile:one');
+    const modes = { sendModes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] };
+    expect(defaultWorkflowSendMode(modes, { defaultSendMode: 'b' })).toBe('b');
+    expect(defaultWorkflowSendMode(modes, { defaultSendMode: 'c' })).toBe('a');
+    expect(defaultWorkflowSendMode({})).toBeUndefined();
+  });
+
+  it('respects disabled wiki plugins and interactive tool approvals', () => {
+    const agentTools = [{ toolId: 'wikiOperation' }, { toolId: 'wikiSearch' }];
+    expect(hasKnowledgeTools({ agentTools })).toBe(true);
+    for (const blocker of [{ enabled: false }, { approval: { mode: 'confirm' } }]) {
+      expect(hasKnowledgeTools({
+        agentTools,
+        agentFrameworkConfig: { prompts: [], plugins: [{ id: 'wikiOperation', toolId: 'wikiOperation', ...blocker }] },
+      })).toBe(false);
+    }
+  });
+});
+
+describe('Desktop workflow knowledge handoff (in-memory wiki)', () => {
+  it('writes to the opted-in ID, verifies exact text and reuses the same version on retry', async () => {
+    const { port, get, wikiOperationInServer } = fixture();
+    wikiOperationInServer.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValue(note.text);
+    const reference = await port.writeAndRead(note);
+    expect(JSON.parse(reference)).toEqual({ workspaceId: 'target', workspaceName: 'Fixture wiki', title: note.title });
+    expect(await port.writeAndRead(note)).toBe(reference);
+    expect(get).toHaveBeenCalledWith('target');
+    expect(wikiOperationInServer.mock.calls.map(([operation]) => String(operation))).toEqual([
+      WikiChannel.getTiddlerText,
+      WikiChannel.addTiddler,
+      WikiChannel.getTiddlerText,
+      WikiChannel.getTiddlerText,
+    ]);
+    expect(wikiOperationInServer.mock.calls[1]).toMatchObject([WikiChannel.addTiddler, 'target', [note.title, note.text, '{"type":"text/plain"}', '{"withDate":true}'], undefined]);
+  });
+
+  it('never writes without consent, to a read-only wiki, outside the conversation, or after cancellation', async () => {
+    const { workspace, port, authorize, wikiOperationInServer } = fixture();
+    authorize.mockResolvedValueOnce({ noteHandoff: false, knowledgeWorkspaceId: 'target' });
+    await expect(port.writeAndRead(note)).rejects.toThrow('not_authorized');
+    await expect(port.writeAndRead({ ...note, title: 'Memeloop/other/x' })).rejects.toThrow('not_authorized');
+    workspace.readOnlyMode = true;
+    await expect(port.writeAndRead(note)).rejects.toThrow('workspace_unavailable');
+    await expect(port.writeAndRead({ ...note, signal: AbortSignal.abort() })).rejects.toThrow();
+    expect(wikiOperationInServer).not.toHaveBeenCalled();
+  });
+
+  it('refuses to overwrite a different version or return an unverified reference', async () => {
+    const { port, wikiOperationInServer } = fixture();
+    wikiOperationInServer.mockResolvedValueOnce('User edit');
+    await expect(port.writeAndRead(note)).rejects.toThrow('version_conflict');
+    expect(wikiOperationInServer).toHaveBeenCalledTimes(1);
+    wikiOperationInServer.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValueOnce('different');
+    await expect(port.writeAndRead(note)).rejects.toThrow('verification_failed');
+  });
+});

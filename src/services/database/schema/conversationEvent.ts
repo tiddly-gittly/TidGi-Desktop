@@ -134,6 +134,9 @@ export class AgentRunStateEntity {
   @Column({ nullable: true })
   retrySourceTurnId?: string;
 
+  @Column({ type: 'text', nullable: true })
+  pendingSendJson?: string | null;
+
   @Column()
   requestPeerId!: string;
 
