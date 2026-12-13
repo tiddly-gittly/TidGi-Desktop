@@ -23,6 +23,38 @@ afterEach(async () => {
 });
 
 describe('real core syncer filesystem acknowledgement', () => {
+  it('binds chats in list order without replacing the note or recreating a deleted note', async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'tidgi-chat-entry-'));
+    await writeFile(path.join(directory, 'tiddlywiki.info'), JSON.stringify({ plugins: ['tiddlywiki/filesystem'] }));
+    instance = TiddlyWiki();
+    instance.boot.argv = [directory];
+    await new Promise<void>(resolve => {
+      instance!.boot.boot(resolve);
+    });
+    const title = 'Note ]] "first"';
+    instance.wiki.addTiddler({ title, text: 'Original', tags: ['A tag'], 'memeloop-relatedChats': '[[Old chat]] second' });
+    const operations = new WikiOperationsInWikiWorker();
+    operations.setWikiInstance(instance);
+    expect(await operations.wikiOperation(WikiChannel.searchNoteTitles, ']] "FIRST"', 10)).toEqual([title]);
+    const edit = (action: 'add' | 'first' | 'remove', conversationId: string) => operations.wikiOperation(WikiChannel.relatedChats, title, { action, conversationId });
+    expect(await edit('add', 'New chat')).toEqual(['Old chat', 'second', 'New chat']);
+    expect(await edit('add', 'New chat')).toEqual(['Old chat', 'second', 'New chat']);
+    expect(await edit('first', 'New chat')).toEqual(['New chat', 'Old chat', 'second']);
+    const file = instance.boot.files[title].filepath;
+    expect(await readFile(file, 'utf8')).toContain('memeloop-relatedChats: [[New chat]] [[Old chat]] second');
+    expect(await operations.wikiOperation(WikiChannel.chatBoundNotes, 'New chat')).toEqual([{ tiddlerTitle: title, isDefault: true }]);
+    expect(await operations.wikiOperation(WikiChannel.chatBoundNotes, 'second')).toEqual([{ tiddlerTitle: title, isDefault: false }]);
+    expect(instance.wiki.getTiddler(title)?.fields).toMatchObject({ text: 'Original', tags: ['A tag'], 'memeloop-relatedChats': '[[New chat]] [[Old chat]] second' });
+    expect(await edit('remove', 'Old chat')).toEqual(['New chat', 'second']);
+    await edit('remove', 'New chat');
+    await edit('remove', 'second');
+    expect(instance.wiki.getTiddler(title)?.fields).not.toHaveProperty('memeloop-relatedChats');
+    expect(await readFile(file, 'utf8')).not.toContain('memeloop-relatedChats:');
+    instance.wiki.deleteTiddler(title);
+    await expect(edit('add', 'first')).rejects.toThrow('note_not_found');
+    expect(instance.wiki.getTiddler(title)).toBeUndefined();
+  }, 15_000);
+
   it('filters actual mounted child files before limit and excludes siblings even when tags disagree', async () => {
     directory = await mkdtemp(path.join(tmpdir(), 'tidgi-child-filter-fixture-'));
     await writeFile(path.join(directory, 'tiddlywiki.info'), '{}');

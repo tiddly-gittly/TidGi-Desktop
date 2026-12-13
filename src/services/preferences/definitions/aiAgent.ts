@@ -23,6 +23,22 @@ export const aiAgentSection: ISectionDefinition = {
   items: [
     agentMessageFormatItem,
     {
+      type: 'custom',
+      componentId: 'aiAgent.defaultConversation',
+      titleKey: 'Preference.DefaultConversation',
+      descriptionKey: 'Preference.DefaultConversationDescription',
+      ns: 'agent',
+    },
+    {
+      type: 'preference-number',
+      key: 'agentInboxPreviewChars',
+      titleKey: 'Preference.AgentInboxPreviewChars',
+      descriptionKey: 'Preference.AgentInboxPreviewCharsDescription',
+      ns: 'agent',
+      needsRestart: true,
+      zod: z.number().int().min(1).max(1000),
+    },
+    {
       type: 'action',
       titleKey: 'Preference.AIAgentManage',
       descriptionKey: 'Preference.AIAgentManageDescription',

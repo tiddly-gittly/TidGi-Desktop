@@ -20,7 +20,7 @@ import { backOff } from 'exponential-backoff';
 import { pick } from 'lodash';
 import type { AgentInstanceMetadata, AgentInstanceMetadataUpdate } from 'memeloop';
 import { createAgentInstanceFromDefinition } from 'memeloop';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Like, Repository } from 'typeorm';
 import { bumpConversationListRevision } from './conversationStorageUtilities';
 
 function containsAsciiControl(value: string): boolean {
@@ -35,7 +35,7 @@ export async function createAgent(
   agentInstanceRepo: Repository<AgentInstanceEntity>,
   agentDefinitionService: IAgentDefinitionService,
   agentDefinitionID?: string,
-  options?: { id?: string; preview?: boolean; volatile?: boolean },
+  options?: { id?: string; preview?: boolean; volatile?: boolean; initialTitle?: string },
 ): Promise<AgentInstanceMetadata> {
   // Get agent definition with exponential backoff to handle initialization race conditions
   const agentDefinition = await backOff(
@@ -70,7 +70,7 @@ export async function createAgent(
   const instanceEntity = agentInstanceRepo.create({
     id: instanceData.id,
     agentDefId: instanceData.agentDefId,
-    name: instanceData.name,
+    name: options?.initialTitle?.trim() || instanceData.name,
     status: instanceData.status,
     created: now,
     modified: now,
@@ -268,7 +268,7 @@ export async function getAgents(
     whereCondition.closed = options.closed;
   }
   if (options?.searchName) {
-    whereCondition.name = { like: `%${options.searchName}%` };
+    whereCondition.name = Like(`%${options.searchName}%`);
   }
 
   const [instances, _] = await agentInstanceRepo.findAndCount({

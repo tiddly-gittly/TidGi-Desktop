@@ -1,7 +1,11 @@
 import { inject, injectable } from 'inversify';
+import type { MessageDetailPageRequest, MessageDetailTextPage } from 'memeloop/conversation';
 import path from 'node:path';
 import { BehaviorSubject, Observable, Subject } from 'rxjs';
 import { DataSource, Repository } from 'typeorm';
+import { createDesktopConversationInbox, searchMentionableConversations } from './conversationInboxHost';
+import { readMessageDetailPage } from './messageDetailQueries';
+import type { DesktopConversationInbox } from './runtime/conversationInbox';
 
 import { USER_DATA_FOLDER } from '@/constants/appPaths';
 import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
@@ -13,7 +17,7 @@ import { withAgentTransaction } from '@services/database/agentTransaction';
 import type { IDatabaseService } from '@services/database/interface';
 import { AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from '@services/database/schema/agent';
 import { ConversationForkEntity, ConversationWorkspaceChoiceEntity } from '@services/database/schema/conversationEditing';
-import { ConversationTimelineStateEntity } from '@services/database/schema/conversationEvent';
+import { ConversationMetadataFieldEntity, ConversationTimelineStateEntity } from '@services/database/schema/conversationEvent';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import type { IGitService } from '@services/git/interface';
 import { logger } from '@services/libs/log';
@@ -121,7 +125,9 @@ import {
   DesktopAttachmentUploadStore,
   type WriteDesktopAttachmentChunkInput,
 } from './attachmentUploadStore';
+import { hydrateConversationAvatar, setConversationAvatar } from './conversationAvatar';
 import * as editingStore from './conversationEditingStore';
+import { hydrateConversationShortName } from './conversationShortName';
 import { DesktopAgentRunStateStore } from './runtime/agentRunStateStore';
 import { DesktopGoalStore } from './runtime/goalStore';
 
@@ -129,6 +135,7 @@ import * as repo from './agentRepository';
 import * as conversationEventQueries from './conversationEventQueries';
 import * as conversationEventStore from './conversationEventStore';
 import * as conversationListQueries from './conversationListQueries';
+import { observeConversationListUpdates } from './conversationListUpdates';
 import * as conversationMessageQueries from './conversationMessageQueries';
 import * as conversationMessageWindowQueries from './conversationMessageWindowQueries';
 import * as conversationTimelineQueries from './conversationTimelineQueries';
@@ -170,6 +177,7 @@ function projectAgentRuntimeView(agent: AgentRuntimeView): AgentRuntimeView {
     created: agent.created,
     ...(agent.modified === undefined ? {} : { modified: agent.modified }),
     ...(agent.modelConfig == null ? {} : { modelConfig: agent.modelConfig }),
+    ...(agent.shortName === undefined ? {} : { shortName: agent.shortName }),
     ...(agent.avatarUrl === undefined ? {} : { avatarUrl: agent.avatarUrl }),
     ...(agent.agentFrameworkConfig === undefined ? {} : { agentFrameworkConfig: agent.agentFrameworkConfig }),
     closed: agent.closed,
@@ -206,6 +214,8 @@ export class AgentInstanceService implements IAgentInstanceService {
   private readonly workspaceService!: IWorkspaceService;
 
   private dataSource: DataSource | null = null;
+  private conversationInbox: DesktopConversationInbox | undefined;
+  private inboxNodeId: string | undefined;
   private agentInstanceRepository: Repository<AgentInstanceEntity> | null = null;
   private agentMessageRepository: Repository<AgentInstanceMessageEntity> | null = null;
   private scheduledTaskRepositoryReady = false;
@@ -228,6 +238,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     try {
       await this.initializeDatabase();
       const executionNodeId = await this.getLocalNodeId();
+      this.inboxNodeId = executionNodeId;
       this.goalCoordinator = new GoalCoordinator({
         store: new DesktopGoalStore(this.dataSource!),
         executionNodeId,
@@ -236,6 +247,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         onError: error => logger.error('Goal continuation failed', { error }),
       });
       await this.initializeFrameworks();
+      await this.getConversationInbox().restore(error => logger.error('Inbox wake recovery failed', { error }));
       // Restore definition-owned heartbeat timers after DB + frameworks are ready.
       await this.restoreBackgroundTasks();
       // Restore unified ScheduledTaskManager tasks
@@ -380,7 +392,7 @@ export class AgentInstanceService implements IAgentInstanceService {
       for (const instance of activeInstances) {
         // Restore heartbeat from definition
         const heartbeatConfig = instance.agentDefinition?.heartbeat;
-        if (heartbeatConfig?.enabled) {
+        if (heartbeatConfig?.enabled && (await this.getConversationMeta(instance.id))?.isUserInitiated !== false) {
           startHeartbeat(instance.id, instance.agentDefId, heartbeatConfig, this, { createdBy: 'agent-definition' });
           heartbeatsRestored++;
         }
@@ -478,8 +490,13 @@ export class AgentInstanceService implements IAgentInstanceService {
     return this.getAttachmentUploadStore().getReference(contentHash, options);
   }
 
-  public saveAgentAttachment(reference: AttachmentReference, data: Uint8Array, options?: { signal?: AbortSignal }): Promise<void> {
-    return this.getAttachmentUploadStore().save(reference, data, options);
+  public getAgentAttachmentLocalPath(contentHash: string, options?: { signal?: AbortSignal }): Promise<string | null> {
+    return this.getAttachmentUploadStore().getLocalPath(contentHash, options);
+  }
+
+  public async saveAgentAttachment(reference: AttachmentReference, data: Uint8Array, options?: { signal?: AbortSignal }): Promise<void> {
+    await this.getAttachmentUploadStore().save(reference, data, options);
+    await this.publishAvatarAttachmentArrival(reference.contentHash);
   }
 
   public readAgentAttachmentRange(
@@ -547,6 +564,13 @@ export class AgentInstanceService implements IAgentInstanceService {
     const result = await this.getAgentMessageIdentity(conversationId, messageId);
     callOptions?.signal?.throwIfAborted();
     return result;
+  }
+
+  public async readMessageDetailPage(request: MessageDetailPageRequest, callOptions?: { signal?: AbortSignal }) {
+    callOptions?.signal?.throwIfAborted();
+    const page = await this.readAgentMessageDetailPage(request);
+    callOptions?.signal?.throwIfAborted();
+    return page;
   }
 
   public async readMessageDetailRange(
@@ -653,8 +677,9 @@ export class AgentInstanceService implements IAgentInstanceService {
     return this.getAttachmentUploadStore().stageSyncChunk(reference, offset, data, options);
   }
 
-  public commitStagedAttachment(contentHash: string, options?: { signal?: AbortSignal }): Promise<void> {
-    return this.getAttachmentUploadStore().commitSyncAttachment(contentHash, options);
+  public async commitStagedAttachment(contentHash: string, options?: { signal?: AbortSignal }): Promise<void> {
+    await this.getAttachmentUploadStore().commitSyncAttachment(contentHash, options);
+    await this.publishAvatarAttachmentArrival(contentHash);
   }
 
   public verifyAttachment(contentHash: string, options?: { signal?: AbortSignal }): Promise<boolean> {
@@ -707,6 +732,8 @@ export class AgentInstanceService implements IAgentInstanceService {
       timestamp: Date.now(),
       patch: {
         title: meta.title,
+        ...(meta.shortName === undefined ? {} : { shortName: meta.shortName }),
+        ...(meta.avatar === undefined ? {} : { avatar: meta.avatar }),
         definitionId: meta.definitionId,
         isUserInitiated: meta.isUserInitiated,
         ...(meta.instanceDelta === undefined ? {} : { instanceDelta: meta.instanceDelta }),
@@ -740,6 +767,31 @@ export class AgentInstanceService implements IAgentInstanceService {
     });
   }
 
+  private getConversationInbox(): DesktopConversationInbox {
+    this.ensureRepositories();
+    return this.conversationInbox ??= createDesktopConversationInbox({
+      service: this,
+      dataSource: this.dataSource!,
+      localNodeId: this.inboxNodeId,
+      previewChars: this.preferenceService.getPreferences().agentInboxPreviewChars,
+      agentDefinitionService: this.agentDefinitionService,
+      externalAPIService: this.externalAPIService,
+    });
+  }
+
+  public async searchMentionableConversations(query: string, limit = 20): Promise<Array<{ conversationId: string; title: string }>> {
+    this.ensureRepositories();
+    return searchMentionableConversations(this.agentInstanceRepository!, query, limit);
+  }
+
+  public deliverConversationMention(input: Parameters<IAgentInstanceService['deliverConversationMention']>[0]): Promise<void> {
+    return this.getConversationInbox().deliverMention(input);
+  }
+
+  public sendConversationInbox(input: import('memeloop').ConversationInboxSend): Promise<import('memeloop').ConversationInboxDelivery> {
+    return this.getConversationInbox().send(input);
+  }
+
   private getMemeLoopRuntime(): MemeLoopDesktopRuntime {
     if (!this.memeLoopRuntime) {
       this.memeLoopRuntime = new MemeLoopDesktopRuntime({
@@ -751,6 +803,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         notifyTransientMessage: (message) => this.publishConversationMessage(message, true),
         loopScriptPolicy: this.agentDefinitionService.getLoopScriptPolicy(),
         goals: this.goalCoordinator,
+        conversationInbox: this.dataSource ? this.getConversationInbox() : undefined,
         dataSource: this.dataSource!,
       });
     }
@@ -903,7 +956,10 @@ export class AgentInstanceService implements IAgentInstanceService {
     }
   }
 
-  public async createAgent(agentDefinitionID?: string, options?: { id?: string; preview?: boolean; volatile?: boolean }): Promise<AgentRuntimeView> {
+  public async createAgent(
+    agentDefinitionID?: string,
+    options?: { id?: string; preview?: boolean; volatile?: boolean; isUserInitiated?: boolean; initialTitle?: string },
+  ): Promise<AgentRuntimeView> {
     this.ensureRepositories();
     try {
       const agent = await repo.createAgent(this.agentInstanceRepository!, this.agentDefinitionService, agentDefinitionID, options);
@@ -917,7 +973,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         patch: {
           title: agent.name ?? agent.agentDefId,
           definitionId: agent.agentDefId,
-          isUserInitiated: !agent.volatile,
+          isUserInitiated: options?.isUserInitiated ?? !agent.volatile,
         },
       });
       return agent;
@@ -929,7 +985,11 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async getAgentMetadata(agentId: string): Promise<AgentRuntimeView | undefined> {
     this.ensureRepositories();
-    return repo.getAgentMetadata(this.agentInstanceRepository!, agentId);
+    const agent = await repo.getAgentMetadata(this.agentInstanceRepository!, agentId);
+    if (!agent) return undefined;
+    const avatarUrl = await hydrateConversationAvatar(this.dataSource!, this.getAttachmentUploadStore(), agentId);
+    const shortName = await hydrateConversationShortName(this.dataSource!, agentId);
+    return { ...agent, ...(shortName === undefined ? {} : { shortName }), ...(avatarUrl === undefined ? {} : { avatarUrl }) };
   }
 
   public async getAgentMessagePage(
@@ -959,6 +1019,11 @@ export class AgentInstanceService implements IAgentInstanceService {
   ): Promise<ConversationMessageIdentity | null> {
     this.ensureRepositories();
     return conversationMessageQueries.getMessageIdentity(this.dataSource!, agentId, messageId);
+  }
+
+  public async readAgentMessageDetailPage(request: MessageDetailPageRequest): Promise<MessageDetailTextPage | null> {
+    this.ensureRepositories();
+    return readMessageDetailPage(this.dataSource!, request);
   }
 
   public async readAgentMessageDetailRange(
@@ -1126,7 +1191,11 @@ export class AgentInstanceService implements IAgentInstanceService {
     }
     if (event.kind === 'message' && event.message.role === 'user' && !event.message.hidden) {
       this.scheduleConversationTitle(event.conversationId, event.originNodeId);
-    } else if (event.kind === 'metadataPatch' && typeof event.patch.title === 'string' && event.eventId !== `metadata:create:${event.conversationId}`) {
+    } else if (
+      event.kind === 'metadataPatch' &&
+      (typeof event.patch.title === 'string' || event.patch.shortName !== undefined || event.patch.avatar !== undefined || event.patch.definitionId !== undefined) &&
+      event.eventId !== `metadata:create:${event.conversationId}`
+    ) {
       await this.publishConversationTitles([event.conversationId]);
     }
     return event;
@@ -1147,6 +1216,10 @@ export class AgentInstanceService implements IAgentInstanceService {
     if (await generateConversationTitle(this.dataSource!, this.externalAPIService, conversationId, originNodeId, 'regenerate')) {
       await this.publishConversationTitles([conversationId]);
     }
+  }
+
+  public async refreshConversationMetadata(conversationIds: readonly string[]): Promise<void> {
+    await this.publishConversationTitles(conversationIds);
   }
 
   private async publishConversationTitles(conversationIds: readonly string[]): Promise<void> {
@@ -1173,6 +1246,16 @@ export class AgentInstanceService implements IAgentInstanceService {
     );
     const events = await conversationEventStore.appendLocalConversationEventsAtomic(this.dataSource!, drafts);
     await Promise.all(activeConversationIds.map(conversationId => this.publishConversationInvalidation(conversationId, previousStates.get(conversationId)!, 'append')));
+    await this.publishConversationTitles([
+      ...new Set(
+        events.flatMap(event =>
+          event.kind === 'metadataPatch' &&
+            (event.patch.title !== undefined || event.patch.shortName !== undefined || event.patch.avatar !== undefined || event.patch.definitionId !== undefined)
+            ? [event.conversationId]
+            : []
+        ),
+      ),
+    ]);
     return events;
   }
 
@@ -1200,7 +1283,14 @@ export class AgentInstanceService implements IAgentInstanceService {
       );
     }));
     await this.publishConversationTitles([
-      ...new Set(events.flatMap(event => event.kind === 'metadataPatch' && typeof event.patch.title === 'string' ? [event.conversationId] : [])),
+      ...new Set(
+        events.flatMap(event =>
+          event.kind === 'metadataPatch' &&
+            (typeof event.patch.title === 'string' || event.patch.shortName !== undefined || event.patch.avatar !== undefined || event.patch.definitionId !== undefined)
+            ? [event.conversationId]
+            : []
+        ),
+      ),
     ]);
   }
 
@@ -1233,10 +1323,50 @@ export class AgentInstanceService implements IAgentInstanceService {
     return conversationEventQueries.getEventVersionFrontiersForKeys(this.dataSource!, keys);
   }
 
+  /** Upload a bounded PNG thumbnail, then use the same assignment path as updateAvatar. */
+  public async uploadAgentAvatar(conversationId: string, dataUrl: string): Promise<{ avatarUrl: string }> {
+    this.ensureRepositories();
+    if (dataUrl === '') return this.setAgentAvatarFromAttachment(conversationId, null);
+    if (dataUrl.length > 512 * 1024 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u.test(dataUrl)) throw new Error('Invalid avatar thumbnail');
+    const bytes = Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64');
+    const upload = await this.beginAgentAttachmentUpload({ conversationId, filename: 'avatar.png', mimeType: 'image/png', totalBytes: bytes.length });
+    const scope = { ...upload, conversationId };
+    try {
+      for (let offset = 0; offset < bytes.length; offset += 256 * 1024) {
+        await this.writeAgentAttachmentChunk({ ...scope, offset, data: bytes.subarray(offset, offset + 256 * 1024) });
+      }
+      const attachment = await this.commitAgentAttachmentUpload(scope);
+      return await this.setAgentAvatarFromAttachment(conversationId, attachment.reference.contentHash);
+    } catch (error) {
+      await this.abortAgentAttachmentUpload(scope);
+      throw error;
+    }
+  }
+
+  public async setAgentAvatarFromAttachment(conversationId: string, contentHash: string | null): Promise<{ avatarUrl: string }> {
+    this.ensureRepositories();
+    return setConversationAvatar({
+      dataSource: this.dataSource!,
+      store: this.getAttachmentUploadStore(),
+      conversationId,
+      contentHash,
+      originNodeId: await this.getLocalNodeId(),
+      appendEvent: event => this.appendLocalConversationEvent(event),
+    });
+  }
+
+  private async publishAvatarAttachmentArrival(contentHash: string): Promise<void> {
+    if (!this.dataSource?.isInitialized) return;
+    const fields = await this.dataSource.getRepository(ConversationMetadataFieldEntity).find({ where: { field: 'avatar' } });
+    const ids = fields.filter(field => (JSON.parse(field.valueJson) as AttachmentReference | null)?.contentHash === contentHash).map(field => field.conversationId);
+    await this.publishConversationTitles(ids);
+  }
+
   public async updateAgent(agentId: string, data: AgentInstanceMetadataUpdate): Promise<AgentRuntimeView> {
     this.ensureRepositories();
     try {
-      const { name, ...changes } = data;
+      const { name, avatarUrl, ...changes } = data;
+      if (avatarUrl !== undefined) await this.uploadAgentAvatar(agentId, avatarUrl);
       let updatedAgent: AgentRuntimeView;
       if (name === undefined) {
         updatedAgent = await withAgentTransaction(
@@ -1253,6 +1383,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         });
         if (this.agentBrowserService.tabs$.observed) await this.agentBrowserService.updateTabsObservable();
       }
+      updatedAgent = (await this.getAgentMetadata(agentId)) ?? updatedAgent;
       this.notifyAgentUpdate(agentId, updatedAgent);
       return updatedAgent;
     } catch (error) {
@@ -1321,7 +1452,10 @@ export class AgentInstanceService implements IAgentInstanceService {
       await (await this.getDurableAgentRuntime()).cancelAgent(agentId);
       await cancelTasksForAgent(agentId);
       await cleanupMCPClient(agentId);
-      await repo.deleteAgent(this.agentInstanceRepository!, this.agentMessageRepository!, agentId);
+      await withAgentTransaction(
+        this.dataSource!,
+        manager => repo.deleteAgent(manager.getRepository(AgentInstanceEntity), manager.getRepository(AgentInstanceMessageEntity), agentId),
+      );
       this.cleanupAgentSubscriptions(agentId);
     } catch (error) {
       logger.error('Failed to delete agent instance', { error });
@@ -1374,7 +1508,12 @@ export class AgentInstanceService implements IAgentInstanceService {
   ): Promise<AgentInstanceMetadata[]> {
     this.ensureRepositories();
     try {
-      return await repo.getAgents(this.agentInstanceRepository!, page, pageSize, options);
+      const agents = await repo.getAgents(this.agentInstanceRepository!, page, pageSize, options);
+      return await Promise.all(agents.map(async agent => {
+        const avatarUrl = await hydrateConversationAvatar(this.dataSource!, this.getAttachmentUploadStore(), agent.id);
+        const shortName = await hydrateConversationShortName(this.dataSource!, agent.id);
+        return { ...agent, ...(shortName === undefined ? {} : { shortName }), ...(avatarUrl === undefined ? {} : { avatarUrl }) };
+      }));
     } catch (error) {
       logger.error('Failed to get agent instances', { error });
       throw error;
@@ -1460,7 +1599,10 @@ export class AgentInstanceService implements IAgentInstanceService {
       // runAgentToolLoopTurn does, while preserving input-required and failures.
       const completedState = projectedState === 'working' || projectedState === 'submitted' ? 'completed' : projectedState;
       await this.updateAgentStatusBestEffort(agentId, { state: completedState, modified: new Date() });
-      if (definition.heartbeat?.enabled && !agent.volatile && !requestId.startsWith(`heartbeat:${agentId}:`)) {
+      if (
+        definition.heartbeat?.enabled && !agent.volatile && !requestId.startsWith(`heartbeat:${agentId}:`) &&
+        (await this.getConversationMeta(agentId))?.isUserInitiated !== false
+      ) {
         const heartbeat = (await this.agentDefinitionService.getAgentDef(agent.agentDefId))?.heartbeat;
         if (heartbeat?.enabled) startHeartbeat(agentId, definition.id, heartbeat, this, { createdBy: 'agent-definition' });
         else stopHeartbeat(agentId);
@@ -1578,6 +1720,25 @@ export class AgentInstanceService implements IAgentInstanceService {
     const runIds = this.activeDurableRunIds.get(conversationId);
     runIds?.delete(runId);
     if (runIds?.size === 0) this.activeDurableRunIds.delete(conversationId);
+  }
+
+  public async continueAgentConversation(conversationId: string, requestId: string): Promise<MemeLoopRunHandle> {
+    const agent = await this.getAgentMetadata(conversationId);
+    if (!agent || agent.volatile) throw new Error('conversation_continue_unavailable');
+    const runtime = await this.getDurableAgentRuntime();
+    const handle = await runtime.continueConversation({ conversationId, requestId });
+    this.trackDurableRun(conversationId, handle.runId);
+    await this.updateAgentStatusBestEffort(conversationId, { state: 'working', modified: new Date() });
+    void this.waitForDurableRun(handle.runId).then(status =>
+      this.updateAgentStatusBestEffort(conversationId, {
+        state: status.state === 'cancelled' ? 'canceled' : status.state === 'failed' ? 'failed' : 'completed',
+        modified: new Date(),
+      })
+    ).catch((error: unknown) => logger.error('Failed to observe continued agent run', { error, conversationId }))
+      .finally(() => {
+        this.untrackDurableRun(conversationId, handle.runId);
+      });
+    return handle;
   }
 
   public async executeAgentRun(request: AgentDeviceRpcRunTurnRequest): Promise<MemeLoopRunHandle> {
@@ -1789,8 +1950,10 @@ export class AgentInstanceService implements IAgentInstanceService {
       }
 
       // Mark as closed
-      instanceEntity.closed = true;
-      await this.agentInstanceRepository!.save(instanceEntity);
+      await withAgentTransaction(
+        this.dataSource!,
+        manager => repo.deleteAgent(manager.getRepository(AgentInstanceEntity), manager.getRepository(AgentInstanceMessageEntity), agentId),
+      );
 
       // Clean up subscriptions
       this.cleanupAgentSubscriptions(agentId);
@@ -2036,6 +2199,11 @@ export class AgentInstanceService implements IAgentInstanceService {
     return this.agentInstanceSubjects.get(agentId)!.asObservable();
   }
 
+  public subscribeToConversationListUpdates(): Observable<null> {
+    this.ensureRepositories();
+    return observeConversationListUpdates(this.dataSource!);
+  }
+
   public subscribeToConversationUpdates(conversationId: string): Observable<AgentConversationUpdate> {
     let subject = this.conversationSubjects.get(conversationId);
     if (!subject) {
@@ -2091,7 +2259,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     streaming: boolean,
     previousState?: { revision: string; totalMessages: number },
   ): Promise<void> {
-    if (!this.conversationSubjects.has(message.conversationId)) return;
+    if (message.hidden === true || !this.conversationSubjects.has(message.conversationId)) return;
     const projection = this.toConversationProjection(message, streaming);
     if (streaming) {
       const subject = this.conversationSubjects.get(message.conversationId);
@@ -2258,6 +2426,8 @@ export class AgentInstanceService implements IAgentInstanceService {
   }
 
   public async dispose(): Promise<void> {
+    this.conversationInbox?.dispose();
+    this.conversationInbox = undefined;
     await this.goalCoordinator?.suspend();
     this.goalCoordinator = undefined;
     await this.memeLoopRuntime?.dispose();

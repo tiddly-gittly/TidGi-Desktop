@@ -91,6 +91,14 @@ export interface AITranscriptionResponse {
 /**
  * AI image generation response interface
  */
+export interface AIImageGenerationOptions {
+  numImages?: number;
+  width?: number;
+  height?: number;
+  /** Base64 image bytes, resolved from authorized conversation attachments by the tool host. */
+  referenceImages?: Array<{ data: string; mimeType: string; filename: string }>;
+}
+
 export interface AIImageGenerationResponse {
   requestId: string;
   /** Generated images as base64 or URLs */
@@ -186,14 +194,9 @@ export interface IExternalAPIService {
   generateImage(
     prompt: string,
     config: ModelAssignments,
-    options?: {
-      /** Number of images to generate */
-      numImages?: number;
-      /** Image width */
-      width?: number;
-      /** Image height */
-      height?: number;
-    },
+    options?: AIImageGenerationOptions,
+    /** Main-process callers only; renderer IPC callers omit this argument. */
+    signal?: AbortSignal,
   ): Promise<AIImageGenerationResponse>;
 
   /**

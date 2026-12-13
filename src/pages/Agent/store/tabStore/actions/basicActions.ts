@@ -46,7 +46,10 @@ export const createBasicActions = (): Pick<
         return Promise.race([createPromise, timeoutPromise]);
       };
 
-      const agent = await createAgentWithTimeout();
+      const agent = chatData.agentId
+        ? await window.service.agentInstance.getAgentMetadata(chatData.agentId)
+        : await createAgentWithTimeout();
+      if (!agent) throw new Error('agent_conversation_not_found');
 
       newTab = {
         ...tabBase,

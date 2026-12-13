@@ -3,6 +3,16 @@ import path from 'path';
 import type { ApplicationWorld } from '../stepDefinitions/application';
 
 export function getPackedAppPath(): string {
+  // Select an isolated package for before/after regression runs without replacing out/.
+  const executableOverride = process.env.TIDGI_E2E_EXECUTABLE;
+  if (executableOverride) {
+    const executablePath = path.resolve(executableOverride);
+    if (!fs.statSync(executablePath).isFile()) {
+      throw new Error(`TIDGI_E2E_EXECUTABLE is not a file: ${executablePath}`);
+    }
+    return executablePath;
+  }
+
   const platform = process.platform;
   const outputDirectory = path.join(process.cwd(), 'out');
 

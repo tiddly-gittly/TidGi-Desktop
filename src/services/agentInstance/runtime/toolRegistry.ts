@@ -1,6 +1,30 @@
+import { WikiChannel } from '@/constants/channels';
 import { ToolDefinitionRegistry, ToolSchemaRegistry } from 'memeloop';
 import type { IToolRegistry, PromptConcatTool, ToolExecutionResult, ToolOperationEffect } from 'memeloop';
+import { backlinksDefinition } from '../tools/backlinks';
 import { desktopBuiltinToolDefinitions } from '../tools/builtinToolDefinitions';
+import { editTiddlerDefinition } from '../tools/editTiddler';
+import { getErrorsDefinition } from '../tools/getErrors';
+import { listTiddlersDefinition } from '../tools/listTiddlers';
+import { recentDefinition } from '../tools/recent';
+import { tocDefinition } from '../tools/toc';
+import { wikiOperationDefinition } from '../tools/wikiOperation';
+import { wikiSearchDefinition } from '../tools/wikiSearch';
+
+// Audit definitions, not guessed aliases: the keys are the actual model-facing schemas.
+const scriptApplicationDefinitions = [
+  wikiSearchDefinition,
+  wikiOperationDefinition,
+  editTiddlerDefinition,
+  backlinksDefinition,
+  tocDefinition,
+  recentDefinition,
+  listTiddlersDefinition,
+  getErrorsDefinition,
+];
+const modelToolSchemas = new Map(desktopBuiltinToolDefinitions.flatMap(definition => Object.entries(definition.llmToolSchemas ?? {})));
+const scriptApplicationTools = new Set(scriptApplicationDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})));
+const wikiOperationTools = new Set(Object.keys(wikiOperationDefinition.llmToolSchemas ?? {}));
 
 type ToolFunction = (arguments_: Record<string, unknown>) => Promise<ToolExecutionResult>;
 interface RegisteredTool {
@@ -87,7 +111,23 @@ export class MemeLoopDesktopToolRegistry implements IToolRegistry {
 
   public hasTool(id: string): boolean {
     this.assertActive();
-    return this.registryTools.has(id) || lazyToolFunction.has(id) || this.definitionRegistry.getToolDefinition(id) !== undefined;
+    return this.registryTools.has(id) || lazyToolFunction.has(id) || this.definitionRegistry.getToolDefinition(id) !== undefined || modelToolSchemas.has(id);
+  }
+
+  public canCallFromScript(id: string, parameters?: Record<string, unknown>): boolean {
+    this.assertActive();
+    // A dynamically registered implementation must not inherit a builtin's approval.
+    if (this.registryTools.has(id)) return false;
+    if (!scriptApplicationTools.has(id)) return false;
+    if (parameters && wikiOperationTools.has(id)) {
+      return [WikiChannel.addTiddler, WikiChannel.deleteTiddler, WikiChannel.setTiddlerText].some(operation => parameters.operation === operation);
+    }
+    return true;
+  }
+
+  public getToolCallNames(id: string): readonly string[] {
+    this.assertActive();
+    return Object.keys(this.definitionRegistry.getToolDefinition(id)?.llmToolSchemas ?? {});
   }
 
   public getTool(id: string): unknown {
@@ -104,6 +144,7 @@ export class MemeLoopDesktopToolRegistry implements IToolRegistry {
         ...this.registryTools.keys(),
         ...lazyToolFunction.keys(),
         ...this.definitionRegistry.getAllToolDefinitions().keys(),
+        ...desktopBuiltinToolDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})),
       ]),
     ];
   }
@@ -111,7 +152,7 @@ export class MemeLoopDesktopToolRegistry implements IToolRegistry {
   public getToolParameterSchema(id: string): unknown {
     this.assertActive();
     const registered = this.registryTools.get(id);
-    return registered?.parameterSchema ?? this.schemaRegistry.getToolParameterSchema(id);
+    return registered?.parameterSchema ?? modelToolSchemas.get(id) ?? this.schemaRegistry.getToolParameterSchema(id);
   }
 
   public getToolMetadata(id: string) {

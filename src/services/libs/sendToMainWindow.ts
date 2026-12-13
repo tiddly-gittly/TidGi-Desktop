@@ -30,7 +30,7 @@ export function sendToMainWindowNoWait(type: WikiChannel, workspaceID: string, m
 export async function sendToMainWindowAndAwait<T = string[]>(
   type: WikiChannel | 'invokeActionString',
   workspaceID: string,
-  messages: string[],
+  messages: readonly unknown[],
   options?: { timeout?: number },
 ): Promise<T | undefined> {
   const viewService = container.get<IViewService>(serviceIdentifier.View);

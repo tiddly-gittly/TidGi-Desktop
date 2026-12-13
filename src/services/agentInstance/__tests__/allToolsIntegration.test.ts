@@ -177,7 +177,9 @@ describe('all tools integration', () => {
     const persisted = await getPersistedMessages();
     expect(persisted.map(message => message.role)).toEqual(['user', 'assistant', 'tool', 'assistant']);
     const result = persisted.find(message => message.role === 'tool');
-    expect(result?.content).toContain('MCP proxy not configured');
+    if (!result) throw new Error('Missing persisted MCP tool result');
+    const fullResult = await agentInstanceService.getAgentMessage(result.messageId);
+    expect(fullResult?.content).toContain('MCP proxy not configured');
     expect(generatePortableLlm).toHaveBeenCalledTimes(2);
     expect(generatePortableLlm.mock.calls[1]?.[0].messages).toContainEqual({
       role: 'tool',
@@ -267,8 +269,10 @@ describe('all tools integration', () => {
 
     const toolMessage = (await getPersistedMessages())
       .find(message => message.role === 'tool');
-    expect(toolMessage?.content).toContain('Invalid TiddlyWiki filter');
-    expect(toolMessage?.content).toContain('[title[Exact Title]]');
+    if (!toolMessage) throw new Error('Missing persisted wiki-search result');
+    const fullResult = await agentInstanceService.getAgentMessage(toolMessage.messageId);
+    expect(fullResult?.content).toContain('Invalid TiddlyWiki filter');
+    expect(fullResult?.content).toContain('[title[Exact Title]]');
   }, 30000);
 
   // ── wiki-operation add ─────────────────────────────────────

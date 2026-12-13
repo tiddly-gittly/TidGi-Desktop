@@ -67,6 +67,7 @@ import type {
   ScheduledTaskRpcUpdatePatch,
   ToolApprovalResolution,
 } from 'memeloop';
+import type { MessageDetailPageRequest, MessageDetailTextPage } from 'memeloop/conversation';
 import type { Observable } from 'rxjs';
 
 import { AgentChannel } from '@/constants/channels';
@@ -115,7 +116,10 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
    * @param agentDefinitionID Agent definition ID, if not provided, will use the default agent
    * @param options Additional options for creating the agent instance
    */
-  createAgent(agentDefinitionID?: string, options?: { id?: string; preview?: boolean; volatile?: boolean }): Promise<AgentRuntimeView>;
+  createAgent(
+    agentDefinitionID?: string,
+    options?: { id?: string; preview?: boolean; volatile?: boolean; isUserInitiated?: boolean; initialTitle?: string },
+  ): Promise<AgentRuntimeView>;
   /** Main-process only; deliberately omitted from the renderer IPC descriptor. */
   getDurableAgentRuntime(): Promise<MemeLoopRuntime>;
   /** Main-process coordinator used by authenticated device RPC. */
@@ -124,6 +128,11 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   getGoal: GoalClient['get'];
   supportsConversationGoal(conversationId: string): Promise<boolean>;
   getConversationWorkflowCapabilities(conversationId: string): Promise<LoopScriptCapabilities>;
+  /** Local-user inbox access; recipient identity is never resolved from a title. */
+  searchMentionableConversations(query: string, limit?: number): Promise<Array<{ conversationId: string; title: string }>>;
+  deliverConversationMention(input: { requestId: string; sourceConversationId: string; recipientConversationIds: readonly string[]; text: string }): Promise<void>;
+  /** Authenticated paired-host RPC uses the same inbox as local tools and UI mentions. */
+  sendConversationInbox(input: import('memeloop').ConversationInboxSend): Promise<import('memeloop').ConversationInboxDelivery>;
   startGoal: GoalClient['start'];
   pauseGoal: GoalClient['pause'];
   resumeGoal: GoalClient['resume'];
@@ -139,12 +148,16 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
 
   /** Accept one exact-identity durable local run for the shared execution coordinator. */
   executeAgentRun(request: AgentDeviceRpcRunTurnRequest): Promise<MemeLoopRunHandle>;
+  continueAgentConversation(conversationId: string, requestId: string): Promise<MemeLoopRunHandle>;
   /** Renderer-facing clone-safe counterpart of executeAgentRun. */
   executeAgentRunForRenderer(request: AgentDeviceRpcRunTurnRequest): Promise<RendererAgentRunResult<MemeLoopRunHandle>>;
   /** Read the restart-safe terminal/progress state of one durable local run. */
   getAgentRunStatus(runId: string): Promise<MemeLoopRunStatus | undefined>;
   /** Cancel one exact durable run without cancelling unrelated conversation work. */
   cancelAgentRun(runId: string): Promise<boolean>;
+
+  uploadAgentAvatar(conversationId: string, dataUrl: string): Promise<{ avatarUrl: string }>;
+  setAgentAvatarFromAttachment(conversationId: string, contentHash: string | null): Promise<{ avatarUrl: string }>;
 
   beginAgentAttachmentUpload(input: BeginDesktopAttachmentUploadInput): Promise<{ uploadId: string }>;
   writeAgentAttachmentChunk(input: WriteDesktopAttachmentChunkInput): Promise<{ nextOffset: number }>;
@@ -165,11 +178,16 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
 
   /** Main-process blob-store bindings used by sync; deliberately absent from renderer IPC. */
   getAgentAttachmentReference(contentHash: string, options?: { signal?: AbortSignal }): Promise<AttachmentReference | null>;
+  /** Host-only path resolution; intentionally omitted from renderer IPC and sync metadata. */
+  getAgentAttachmentLocalPath(contentHash: string, options?: { signal?: AbortSignal }): Promise<string | null>;
   saveAgentAttachment(reference: AttachmentReference, data: Uint8Array, options?: { signal?: AbortSignal }): Promise<void>;
   readAgentAttachmentRange(contentHash: string, offset: number, maxBytes: number, options?: { signal?: AbortSignal }): Promise<Uint8Array | null>;
   stageAttachmentChunk(reference: AttachmentReference, offset: number, data: Uint8Array, options?: { signal?: AbortSignal }): Promise<number>;
   commitStagedAttachment(contentHash: string, options?: { signal?: AbortSignal }): Promise<void>;
   verifyAttachment(contentHash: string, options?: { signal?: AbortSignal }): Promise<boolean>;
+
+  /** Publish metadata committed by another main-process service. */
+  refreshConversationMetadata(conversationIds: readonly string[]): Promise<void>;
 
   /**
    * Subscribe to agent instance updates
@@ -184,6 +202,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   subscribeToAgentUpdates(agentId: string, messageId: string): Observable<AgentInstanceLatestStatus | undefined>;
 
   /** Revision-aware bounded conversation projection/invalidation stream. */
+  subscribeToConversationListUpdates(): Observable<null>;
   subscribeToConversationUpdates(conversationId: string): Observable<AgentConversationUpdate>;
 
   /**
@@ -207,6 +226,8 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
     agentId: string,
     messageId: string,
   ): Promise<ConversationMessageIdentity | null>;
+  /** One host-bounded presentation field page; never hydrates the canonical message. */
+  readAgentMessageDetailPage(request: MessageDetailPageRequest): Promise<MessageDetailTextPage | null>;
   /** Bounded canonical ChatMessage byte range for detail/export streaming. */
   readAgentMessageDetailRange(
     agentId: string,
@@ -401,6 +422,8 @@ export const AgentInstanceServiceIPCDescriptor = {
     getGoal: ProxyPropertyType.Function,
     supportsConversationGoal: ProxyPropertyType.Function,
     getConversationWorkflowCapabilities: ProxyPropertyType.Function,
+    searchMentionableConversations: ProxyPropertyType.Function,
+    deliverConversationMention: ProxyPropertyType.Function,
     startGoal: ProxyPropertyType.Function,
     pauseGoal: ProxyPropertyType.Function,
     resumeGoal: ProxyPropertyType.Function,
@@ -410,6 +433,8 @@ export const AgentInstanceServiceIPCDescriptor = {
     cancelPromptPreview: ProxyPropertyType.Function,
     abortAgentAttachmentUpload: ProxyPropertyType.Function,
     beginAgentAttachmentUpload: ProxyPropertyType.Function,
+    uploadAgentAvatar: ProxyPropertyType.Function,
+    setAgentAvatarFromAttachment: ProxyPropertyType.Function,
     closeAgent: ProxyPropertyType.Function,
     createAgent: ProxyPropertyType.Function,
     deleteAgent: ProxyPropertyType.Function,
@@ -421,6 +446,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     getAgentMessagePage: ProxyPropertyType.Function,
     getAgentMessageIdentity: ProxyPropertyType.Function,
     readAgentMessageDetailRange: ProxyPropertyType.Function,
+    readAgentMessageDetailPage: ProxyPropertyType.Function,
     readAgentMessageReasoningRange: ProxyPropertyType.Function,
     getAgentMessageWindowAround: ProxyPropertyType.Function,
     getAgentConversationListPage: ProxyPropertyType.Function,
@@ -431,6 +457,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     getAgentTurnDetail: ProxyPropertyType.Function,
     deleteConversationTurn: ProxyPropertyType.Function,
     retryConversationTurn: ProxyPropertyType.Function,
+    continueAgentConversation: ProxyPropertyType.Function,
     getLatestContextCompactionSummary: ProxyPropertyType.Function,
     getAgents: ProxyPropertyType.Function,
     getFrameworkConfigSchema: ProxyPropertyType.Function,
@@ -446,6 +473,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     releasePromptPreviewAuditSession: ProxyPropertyType.Function,
     subscribeToAgentUpdates: ProxyPropertyType.Function$,
     subscribeToConversationUpdates: ProxyPropertyType.Function$,
+    subscribeToConversationListUpdates: ProxyPropertyType.Function$,
     getTurnChangedFiles: ProxyPropertyType.Function,
     createScheduledTask: ProxyPropertyType.Function,
     updateScheduledTask: ProxyPropertyType.Function,

@@ -11,6 +11,7 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWindowService } from '@services/windows/interface';
 import { WindowNames } from '@services/windows/WindowProperties';
 import type { ITiddlerFields } from 'tiddlywiki';
+import type { ChatBoundNote, RelatedChatChange } from '../executor/scripts/common';
 
 const sendNoWait = sendToMainWindowNoWait;
 const sendAndWait = sendToMainWindowAndAwait;
@@ -51,6 +52,12 @@ export const getSendWikiOperationsToBrowser = (workspaceID: string) => (({
   [WikiChannel.runFilter]: async <T extends string[]>(filterString: string): Promise<T | undefined> => {
     return await sendAndWait<T>(WikiChannel.runFilter, workspaceID, [filterString]);
   },
+
+  [WikiChannel.searchNoteTitles]: (query: string, limit: number) => sendAndWait(WikiChannel.searchNoteTitles, workspaceID, [query, limit]),
+
+  [WikiChannel.chatBoundNotes]: (conversationId: string) => sendAndWait<ChatBoundNote[]>(WikiChannel.chatBoundNotes, workspaceID, [conversationId]),
+
+  [WikiChannel.relatedChats]: (title: string, change: RelatedChatChange) => sendAndWait(WikiChannel.relatedChats, workspaceID, [title, change]),
 
   [WikiChannel.addTiddler]: async (
     title: string,

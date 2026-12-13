@@ -1,4 +1,5 @@
 import { ProxyPropertyType } from 'electron-ipc-cat/common';
+import type { SwitchChatAssistantRequest } from './switchChatAssistant';
 
 import { AgentChannel } from '@/constants/channels';
 import type { TabCloseDirection } from '@/pages/Agent/store/tabStore/types';
@@ -10,6 +11,7 @@ import type { TabItem } from '../../pages/Agent/types/tab';
  * Handles persistent tab management for the agent browser
  */
 export interface IAgentBrowserService {
+  switchChatAssistant(request: SwitchChatAssistantRequest): Promise<{ agentId: string; agentDefinitionId: string }>;
   tabs$: BehaviorSubject<TabItem[]>;
   updateTabsObservable(): Promise<void>;
   /**
@@ -108,6 +110,7 @@ export const AgentBrowserServiceIPCDescriptor = {
     getActiveTabId: ProxyPropertyType.Function,
     setActiveTab: ProxyPropertyType.Function,
     addTab: ProxyPropertyType.Function,
+    switchChatAssistant: ProxyPropertyType.Function,
     updateTab: ProxyPropertyType.Function,
     acknowledgeInitialMessage: ProxyPropertyType.Function,
     closeTab: ProxyPropertyType.Function,

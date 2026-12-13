@@ -9,7 +9,7 @@ import path from 'path';
 import { Observable, Subject, type Subscription } from 'rxjs';
 import type { ITiddlerFields, ITiddlyWiki, Syncer } from 'tiddlywiki';
 import { applyInitialPaletteBeforeIndexRender } from './applyInitialPalette';
-import { waitForTiddlerDeletion, waitForTiddlerPersistence } from './tiddlerPersistence';
+import { serializeTiddlerMutation, waitForTiddlerDeletion, waitForTiddlerPersistence } from './tiddlerPersistence';
 
 /**
  * Change info emitted by TidGi's change Observable.
@@ -55,20 +55,6 @@ export class IpcServerRoutes {
    */
   private changeSubject: Subject<ITidGiChangedTiddlers> | undefined;
   private changeListenerInstalled = false;
-  private readonly tiddlerMutations = new Map<string, Promise<unknown>>();
-
-  private async serializeTiddlerMutation<T>(title: string, mutation: () => Promise<T>): Promise<T> {
-    // Each renderer has its own syncer. Keep their writes ordered until the
-    // shared filesystem syncer acknowledges the exact submitted revision.
-    const previous = this.tiddlerMutations.get(title) ?? Promise.resolve();
-    const pending = previous.catch(() => undefined).then(mutation);
-    this.tiddlerMutations.set(title, pending);
-    try {
-      return await pending;
-    } finally {
-      if (this.tiddlerMutations.get(title) === pending) this.tiddlerMutations.delete(title);
-    }
-  }
 
   setConfig({ readOnlyMode, shouldUseDarkColors }: { readOnlyMode?: boolean; shouldUseDarkColors?: boolean }) {
     this.#readonlyMode = Boolean(readOnlyMode);
@@ -114,8 +100,8 @@ export class IpcServerRoutes {
   //    ██    ██ ██████  ██████  ███████    ██           ███ ███  ███████ ██████
 
   async deleteTiddler(title: string, deadline = Date.now() + WIKI_SAVE_TIMEOUT_MS): Promise<IWikiServerRouteResponse> {
-    return this.serializeTiddlerMutation(title, async () => {
-      await this.waitForIpcServerRoutesAvailable();
+    await this.waitForIpcServerRoutesAvailable();
+    return serializeTiddlerMutation(this.wikiInstance, title, async () => {
       if (Date.now() >= deadline) throw new Error('Delete request expired before the wiki became available');
       this.wikiInstance.wiki.deleteTiddler(title);
       await waitForTiddlerDeletion(this.wikiInstance, title, this.wikiInstance.wiki.getChangeCount(title), deadline);
@@ -274,8 +260,8 @@ export class IpcServerRoutes {
   }
 
   async putTiddler(title: string, fields: ITiddlerFields, deadline = Date.now() + WIKI_SAVE_TIMEOUT_MS): Promise<IWikiServerRouteResponse> {
-    return this.serializeTiddlerMutation(title, async () => {
-      await this.waitForIpcServerRoutesAvailable();
+    await this.waitForIpcServerRoutesAvailable();
+    return serializeTiddlerMutation(this.wikiInstance, title, async () => {
       if (Date.now() >= deadline) throw new Error('Save request expired before the wiki became available');
       const tiddlerFieldsToPut = omit(fields, ['fields', 'revision', '_is_skinny']) as Record<string, string | number>;
       // If this is a skinny tiddler, it means the client never got the full

@@ -87,6 +87,12 @@ export const createDesktopAgentConversationClient = (): AgentConversationClient 
     return response;
   },
 
+  async continueConversation(conversationId, requestId, options) {
+    throwIfAborted(options?.signal);
+    const handle = await window.service.agentInstance.continueAgentConversation(conversationId, requestId);
+    await waitForLocalRun(handle.runId, options?.signal);
+  },
+
   async sendMessage(conversationId, content, attachment, wikiTiddlers, options) {
     throwIfAborted(options?.signal);
     assertCommittedAttachment(attachment);

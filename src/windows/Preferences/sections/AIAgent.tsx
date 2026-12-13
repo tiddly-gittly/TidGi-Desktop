@@ -10,6 +10,7 @@ import type { ICustomSectionProps } from '@services/preferences/definitions/type
 import { usePreferenceObservable } from '@services/preferences/hooks';
 import { Paper, SectionTitle } from '../PreferenceComponents';
 import { EnumItem } from '../SchemaRenderer';
+import { DefaultAgentConversationPreference } from './components/DefaultAgentConversationPreference';
 import { ScheduledTasksPreferences } from './components/ScheduledTasksPreferences';
 
 interface AgentDatabaseRecoveryService {
@@ -99,6 +100,7 @@ export function AIAgent(props: ICustomSectionProps): React.JSX.Element {
             />
           </ListItemButton>
         </List>
+        <DefaultAgentConversationPreference />
         <ScheduledTasksPreferences />
       </Paper>
       <Dialog

@@ -56,6 +56,9 @@ describe('AgentInstance goal lifecycle', () => {
         save: vi.fn().mockResolvedValue(undefined),
       },
       agentMessageRepository: {},
+      dataSource: {
+        transaction: async (operation: (manager: { getRepository: () => object }) => Promise<unknown>) => await operation({ getRepository: () => ({}) }),
+      },
     });
     const stopHeartbeat = vi.spyOn(scheduling, 'stopHeartbeat').mockImplementation(() => {});
     const cancelTasks = vi.spyOn(scheduling, 'cancelTasksForAgent').mockResolvedValue(undefined);
@@ -65,6 +68,7 @@ describe('AgentInstance goal lifecycle', () => {
       await service[method]('conversation');
       expect(pauseConversation).toHaveBeenCalledWith('conversation');
       expect(order).toEqual(['pause', 'cancel']);
+      if (method !== 'cancelAgent') expect(deleteAgent).toHaveBeenCalledOnce();
     } finally {
       stopHeartbeat.mockRestore();
       cancelTasks.mockRestore();

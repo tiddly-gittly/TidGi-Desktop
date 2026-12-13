@@ -1,5 +1,8 @@
+import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
+import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import { inject, injectable } from 'inversify';
 import { pick } from 'lodash';
+import { switchChatAssistant, type SwitchChatAssistantRequest } from './switchChatAssistant';
 
 import { DataSource, Equal, In, Not, Repository } from 'typeorm';
 
@@ -368,9 +371,21 @@ export class AgentBrowserService implements IAgentBrowserService {
     }
   }
 
-  /**
-   * Update tab data
-   */
+  /** Change the current conversation workflow and publish the committed metadata. */
+  public async switchChatAssistant(request: SwitchChatAssistantRequest): Promise<{ agentId: string; agentDefinitionId: string }> {
+    this.ensureRepositories();
+    const definitions = container.get<IAgentDefinitionService>(serviceIdentifier.AgentDefinition);
+    const definition = await definitions.getAgentDef(request.definitionId);
+    if (!definition) throw new Error('Assistant definition unavailable');
+    const network = container.get<IDeviceNetworkService>(serviceIdentifier.DeviceNetwork);
+    const originNodeId = (await network.getLocalIdentity()).peerId;
+    const result = await switchChatAssistant(this.dataSource!, request, definition, originNodeId);
+    await container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance).refreshConversationMetadata([result.agentId]);
+    await this.updateTabsObservable();
+    return result;
+  }
+
+  /** Update tab data. */
   public async updateTab(tabId: string, data: Partial<TabItem>): Promise<void> {
     this.ensureRepositories();
 

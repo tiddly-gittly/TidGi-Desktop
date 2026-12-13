@@ -1,4 +1,11 @@
 {
+  "ConversationHistory": {
+    "Title": "All conversations",
+    "Retry": "Could not load conversations. Retry",
+    "Empty": "No conversations yet",
+    "Newer": "Newer",
+    "Older": "Older"
+  },
   "LoopScript": {
     "Title": "Execution script",
     "Description": "Customize the agent loop with JavaScript (.mjs). Saving enables this source to run on this computer with your account's access.",
@@ -96,6 +103,7 @@
       "NextBranch": "Next history",
       "Alternatives": "{{count}} alternative histories"
     },
+    "Continue": "Continue generating",
     "RunStatus": {
       "Working": "Working…",
       "Queued": "Preparing request…",
@@ -196,6 +204,12 @@
       "ToolCall": "Tool call: {{toolName}}",
       "WorkSteps": "Worked {{count}} steps",
       "ToolSteps": "{{count}} tool calls",
+      "ViewParentCall": "View parent call",
+      "ToolScript": "Run tool script",
+      "DirectToolCalls": "{{count}} direct calls",
+      "LoadedToolCalls": "{{count}} loaded tool calls",
+      "ToolHistoryWindow": "Browse earlier or later calls in this conversation.",
+      "ToolHistoryFailed": "Could not load call history. Try again.",
       "ToolOutput": "Result",
       "Truncated": "Message shortened for display ({{count}} characters). Use conversation export or message details for the complete content."
     },
@@ -210,19 +224,24 @@
       "Turn": "Turn {{index}} of {{total}}",
       "Message": "{{role}} message {{index}} of {{total}}",
       "Compacted": "{{count}} earlier messages compacted",
-      "LoadEarlier": "Load earlier messages",
-      "LoadLater": "Load later messages",
       "Seek": "Jump to a conversation turn",
       "Close": "Close timeline",
+      "BackToLatest": "Back to latest",
       "NewMessages": "{{count}} new messages — jump to latest"
     },
     "ComposerActions": {
       "Label": "Conversation actions",
       "Search": "Search actions or wiki entries"
     },
-    "MainConversation": "Default conversation for paired devices",
-    "UseAsMainConversation": "Set as default for paired devices",
-    "DeviceDefaultDescription": "Paired devices open this conversation from their conversation shortcut."
+    "Participant": {
+      "User": "You",
+      "Assistant": "Assistant",
+      "Open": "Open {{name}}",
+      "Actions": "Avatar actions for {{name}}",
+      "Upload": "Upload avatar",
+      "Generate": "Generate avatar…",
+      "GeneratePrompt": "Please use generateImage to create a distinctive avatar for this conversation, “{{name}}”, then use updateAvatar to set the generated image as this conversation’s avatar."
+    }
   },
   "Common": {
     "None": "Not selected"
@@ -568,9 +587,17 @@
     "TokensUnit": "tokens",
     "WorkflowFile": "Workflow File",
     "WorkflowFileHelp": "Path to the ComfyUI workflow JSON file",
-    "WorkflowFilePath": "Workflow File Path"
+    "WorkflowFilePath": "Workflow File Path",
+    "AgentInboxPreviewChars": "Conversation reference preview length",
+    "AgentInboxPreviewCharsDescription": "Maximum characters shown from each referenced message (1–1000). Changes apply after restarting.",
+    "DefaultConversation": "Default conversation on this device",
+    "DefaultConversationDescription": "Search existing conversations by title. Open this conversation when entering the Agent workspace; clear to start a new conversation each time.",
+    "DefaultConversationError": "Unable to load or save the conversation setting. Please try again.",
+    "DefaultConversationClear": "Clear: open a new conversation"
   },
   "Prompt": {
+    "PreviousPage": "Previous page",
+    "NextPage": "Next page",
     "AuditSource": {
       "CompactionSummary": "Compaction summary",
       "ConversationMessage": "Conversation message",
@@ -626,7 +653,9 @@
     "Tree": "Tree View",
     "ValidationErrors": "Validation Errors",
     "NoPrompts": "No prompts configured",
-    "Prompt": "Prompt"
+    "Prompt": "Prompt",
+    "Assistant": "Assistant workflow",
+    "AssistantSwitchHelp": "Selects the execution workflow and default prompts. Keeps this conversation and your customizations."
   },
   "PromptConfig": {
     "AddItem": "Add project",

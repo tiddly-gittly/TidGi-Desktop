@@ -1,6 +1,4 @@
-import { MESSAGE_DETAIL_CURSOR_PREFIX } from '@/constants/agent';
 import {
-  formatToolArguments,
   getDisplayTruncation,
   MEMELOOP_MESSAGE_DETAIL_MAX_BYTES,
   type MemeLoopMessageDetailPage,
@@ -10,13 +8,21 @@ import {
   validateMessageDetailPage,
 } from '@memeloop/react-ui/chat';
 import { assertCanonicalChatMessageProjection, type ChatMessage, type ConversationMessageIdentity, type ConversationMessageListProjection } from 'memeloop';
-import { getChatMessageParts } from 'memeloop/conversation';
 export async function loadDesktopMessageDetail(
   projection: ConversationMessageListProjection,
   request: MemeLoopMessageDetailRequest,
 ): Promise<MemeLoopMessageDetailPage | null> {
-  const canonical = await loadDesktopCanonicalMessage(projection, request.signal, request.maxBytes);
-  return canonical ? canonicalDetailPage(canonical, projection, request) : null;
+  request.signal.throwIfAborted();
+  const page = await window.service.agentInstance.readAgentMessageDetailPage({
+    identity: messageHydrationIdentity(projection),
+    maxBytes: request.maxBytes,
+    ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+    ...(request.toolInput === undefined ? {} : { toolInput: request.toolInput }),
+    ...(request.toolResult === undefined ? {} : { toolResult: request.toolResult }),
+    omittedFields: getDisplayTruncation(projection)?.omittedFields ?? [],
+  });
+  request.signal.throwIfAborted();
+  return page === null ? null : validateMessageDetailPage(page, request.maxBytes);
 }
 
 export async function loadDesktopCanonicalMessage(
@@ -96,118 +102,6 @@ export function canonicalMessageHydrationIdentity(message: ChatMessage): MemeLoo
     timestamp: message.timestamp,
     lamportClock: message.lamportClock,
   };
-}
-
-function canonicalDetailPage(
-  canonical: ChatMessage,
-  projection: ConversationMessageListProjection,
-  request: MemeLoopMessageDetailRequest,
-): MemeLoopMessageDetailPage {
-  if (request.toolInput) {
-    const { name, callId, index } = request.toolInput;
-    const calls = getChatMessageParts(canonical).filter(part => part.type === 'tool-call' || part.type === 'tool-result');
-    const call = callId ? calls.find(item => item.toolCallId === callId) : calls[index];
-    const input = call?.toolName === name ? call.type === 'tool-call' ? call.arguments : call.parameters : undefined;
-    return boundedCanonicalDetailPage(formatToolArguments(input), request);
-  }
-  if (request.toolResult) return boundedCanonicalDetailPage(canonical.content, request);
-  const omittedFields = getDisplayTruncation(projection)?.omittedFields ?? [];
-  const omitted: Record<string, unknown> = {};
-  for (const field of omittedFields) {
-    const value = omittedMessageField(canonical, field);
-    if (value !== undefined) omitted[field] = value;
-  }
-  const suffix = Object.keys(omitted).length === 0 ? '' : `\n\n${JSON.stringify(omitted, null, 2)}`;
-  return boundedCanonicalDetailPage(`${canonical.content}${suffix}`, request);
-}
-
-/** Returns a single UI-bounded page; nextCursor is an opaque code-unit offset. */
-function boundedCanonicalDetailPage(
-  completeText: string,
-  request: MemeLoopMessageDetailRequest,
-): MemeLoopMessageDetailPage {
-  const start = parseDetailCursor(request.cursor, completeText);
-  let lower = start;
-  let upper = completeText.length;
-  let best = start;
-  while (lower <= upper) {
-    const candidateEnd = unicodeBoundaryAtOrBefore(completeText, Math.floor((lower + upper) / 2));
-    const nextCursor = candidateEnd < completeText.length ? detailCursor(candidateEnd) : undefined;
-    const candidate = {
-      text: completeText.slice(start, candidateEnd),
-      itemCount: 1,
-      truncated: nextCursor !== undefined,
-      ...(nextCursor === undefined ? {} : { nextCursor }),
-    };
-    if (serializedBytes(candidate) <= request.maxBytes) {
-      best = candidateEnd;
-      lower = nextUnicodeBoundary(completeText, candidateEnd);
-    } else {
-      upper = candidateEnd - 1;
-    }
-  }
-  if (best === start && start < completeText.length) {
-    throw new RangeError('message detail byte budget cannot represent a Unicode character');
-  }
-  const nextCursor = best < completeText.length ? detailCursor(best) : undefined;
-  return validateMessageDetailPage({
-    text: completeText.slice(start, best),
-    itemCount: 1,
-    truncated: nextCursor !== undefined,
-    ...(nextCursor === undefined ? {} : { nextCursor }),
-  }, request.maxBytes);
-}
-
-function parseDetailCursor(cursor: string | undefined, value: string): number {
-  if (cursor === undefined) return 0;
-  if (!cursor.startsWith(MESSAGE_DETAIL_CURSOR_PREFIX)) throw new Error('invalid message detail cursor');
-  const offset = Number(cursor.slice(MESSAGE_DETAIL_CURSOR_PREFIX.length));
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset > value.length || unicodeBoundaryAtOrBefore(value, offset) !== offset) {
-    throw new Error('invalid message detail cursor');
-  }
-  return offset;
-}
-
-function detailCursor(offset: number): string {
-  return `${MESSAGE_DETAIL_CURSOR_PREFIX}${offset}`;
-}
-
-function omittedMessageField(
-  message: ChatMessage,
-  field: 'parts' | 'toolCalls' | 'attachments' | 'reasoning_content',
-): unknown {
-  switch (field) {
-    case 'parts':
-      return message.parts;
-    case 'toolCalls':
-      return message.toolCalls;
-    case 'attachments':
-      return message.attachments;
-    case 'reasoning_content':
-      return message.reasoning_content;
-  }
-}
-
-function unicodeBoundaryAtOrBefore(value: string, length: number): number {
-  let end = Math.min(length, value.length);
-  if (end > 0) {
-    const final = value.charCodeAt(end - 1);
-    if (final >= 0xD800 && final <= 0xDBFF) end -= 1;
-  }
-  return end;
-}
-
-function nextUnicodeBoundary(value: string, offset: number): number {
-  if (offset >= value.length) return value.length + 1;
-  const first = value.charCodeAt(offset);
-  const second = value.charCodeAt(offset + 1);
-  return first >= 0xD800 && first <= 0xDBFF && second >= 0xDC00 && second <= 0xDFFF
-    ? offset + 2
-    : offset + 1;
-}
-
-function serializedBytes(value: unknown): number {
-  return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
 
 function isUint8ArrayView(value: unknown): value is Uint8Array {

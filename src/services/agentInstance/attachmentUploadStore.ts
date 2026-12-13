@@ -1,7 +1,7 @@
 import { ATTACHMENT_SYNC_CHUNK_BYTES, DESKTOP_ATTACHMENT_UPLOAD_LIMITS } from '@/constants/agentAttachments';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, type FileHandle, link, mkdir, open, opendir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, type FileHandle, link, mkdir, open, opendir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { AttachmentReference } from 'memeloop';
@@ -205,6 +205,14 @@ export class DesktopAttachmentUploadStore {
     return false;
   }
 
+  /** Resolve the event-scoped alias for a newly committed upload, without consuming it. */
+  public getCommittedReference(conversationId: string, contentHash: string): AttachmentReference | undefined {
+    for (const committed of this.committedUploads.values()) {
+      if (committed.conversationId === conversationId && committed.reference.contentHash === contentHash) return { ...committed.reference };
+    }
+    return undefined;
+  }
+
   /** Non-consuming authorization check for a bounded remote-forwarding read. */
   public hasCommittedScope(conversationId: string, reference: AttachmentReference): boolean {
     for (const committed of this.committedUploads.values()) {
@@ -222,6 +230,28 @@ export class DesktopAttachmentUploadStore {
       await access(this.blobPath(digest), constants.R_OK);
       options?.signal?.throwIfAborted();
       return reference;
+    } catch {
+      options?.signal?.throwIfAborted();
+      return null;
+    }
+  }
+
+  /** Host-only readable path; never place this machine-local value in attachment metadata. */
+  public async getLocalPath(contentHash: string, options?: { signal?: AbortSignal }): Promise<string | null> {
+    const reference = await this.getReference(contentHash, options);
+    if (!reference) return null;
+    const candidate = this.blobPath(normalizeSha256(contentHash));
+    try {
+      const resolved = await realpath(candidate);
+      if (path.dirname(resolved) !== await realpath(this.blobDirectory)) return null;
+      const handle = await open(resolved, 'r');
+      try {
+        const info = await handle.stat();
+        options?.signal?.throwIfAborted();
+        return info.isFile() && info.size === reference.size ? resolved : null;
+      } finally {
+        await handle.close();
+      }
     } catch {
       options?.signal?.throwIfAborted();
       return null;

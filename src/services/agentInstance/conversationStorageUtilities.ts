@@ -3,9 +3,10 @@ import { MAX_CANONICAL_JSON_DEPTH, MAX_CANONICAL_JSON_NODES } from '@/constants/
 import type { ChatMessage, ConversationEvent } from 'memeloop';
 import { assertCanonicalConversationEvent, canonicalConversationEventBytes, conversationEventToMessage, createChatMessage, OrchestrationError } from 'memeloop';
 import { EntityManager } from 'typeorm';
+import { markConversationListChanged } from './conversationListUpdates';
 
 export function visibleMessagePredicate(alias = 'message'): string {
-  return `NOT EXISTS (
+  return `(${alias}.hidden IS NULL OR ${alias}.hidden = 0) AND NOT EXISTS (
     SELECT 1 FROM conversation_turn_tombstones AS tombstone
     WHERE tombstone.conversationId = ${alias}.conversationId
       AND tombstone.turnId = ${alias}.turnId
@@ -120,6 +121,7 @@ export async function bumpConversationListRevision(manager: EntityManager): Prom
     `INSERT INTO conversation_list_state (id, revision) VALUES (1, 1)
      ON CONFLICT(id) DO UPDATE SET revision = revision + 1`,
   );
+  markConversationListChanged(manager);
 }
 
 export function conversationEventProjectionMessage(event: ConversationEvent): ChatMessage | undefined {

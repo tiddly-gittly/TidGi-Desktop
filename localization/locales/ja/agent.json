@@ -1,4 +1,11 @@
 {
+  "ConversationHistory": {
+    "Title": "すべての会話",
+    "Retry": "会話を読み込めませんでした。再試行",
+    "Empty": "会話はまだありません",
+    "Newer": "新しい会話",
+    "Older": "古い会話"
+  },
   "LoopScript": {
     "Title": "実行スクリプト",
     "Description": "JavaScript（.mjs）でエージェントのループを編集します。保存すると、このコードがアカウントの権限でこのコンピューター上で実行されます。",
@@ -96,6 +103,7 @@
       "NextBranch": "次の履歴",
       "Alternatives": "切り替え可能な履歴：{{count}} 件"
     },
+    "Continue": "生成を続ける",
     "RunStatus": {
       "Working": "実行中…",
       "Queued": "リクエストを準備中…",
@@ -196,8 +204,14 @@
       "ToolCall": "ツール呼び出し: {{toolName}}",
       "WorkSteps": "{{count}} ステップ実行",
       "ToolSteps": "{{count}} 回のツール呼び出し",
+      "LoadedToolCalls": "読み込み済みのツール呼び出し {{count}} 回",
       "ToolOutput": "結果",
-      "Truncated": "表示のためメッセージを短縮しました（{{count}} 文字）。完全な内容は会話のエクスポートまたはメッセージ詳細で確認できます。"
+      "Truncated": "表示のためメッセージを短縮しました（{{count}} 文字）。完全な内容は会話のエクスポートまたはメッセージ詳細で確認できます。",
+      "ViewParentCall": "親の呼び出しを表示",
+      "ToolScript": "ツールスクリプトを実行",
+      "DirectToolCalls": "{{count}} 回の直接呼び出し",
+      "ToolHistoryWindow": "この会話の以前または以後の呼び出しを表示します。",
+      "ToolHistoryFailed": "呼び出し履歴を読み込めませんでした。再試行してください。"
     },
     "AskQuestion": {
       "AnswerPlaceholder": "回答を入力…",
@@ -210,19 +224,24 @@
       "Turn": "ターン {{index}} / {{total}}",
       "Message": "{{total}} 件中 {{index}} 番目のメッセージ · {{role}}",
       "Compacted": "以前の {{count}} 件のメッセージを圧縮済み",
-      "LoadEarlier": "以前のメッセージを読み込む",
-      "LoadLater": "新しいメッセージを読み込む",
       "Seek": "会話ターンへ移動",
       "Close": "タイムラインを閉じる",
+      "BackToLatest": "最新のメッセージに戻る",
       "NewMessages": "新着メッセージ {{count}} 件 — 最新へ移動"
     },
     "ComposerActions": {
       "Label": "会話の操作",
       "Search": "操作や Wiki の項目を検索"
     },
-    "MainConversation": "ペアリング済み端末の既定の会話",
-    "UseAsMainConversation": "ペアリング済み端末の既定の会話に設定",
-    "DeviceDefaultDescription": "ペアリング済み端末で会話のショートカットを使うと、この会話が開きます。"
+    "Participant": {
+      "User": "あなた",
+      "Assistant": "アシスタント",
+      "Open": "{{name}} を開く",
+      "Actions": "{{name}} のアバター操作",
+      "Upload": "アバターをアップロード",
+      "Generate": "アバターを生成…",
+      "GeneratePrompt": "generateImage を使って会話「{{name}}」の特徴的なアバターを作成し、updateAvatar を使って生成した画像をこの会話のアバターに設定してください。"
+    }
   },
   "Common": {
     "None": "選択されていません"
@@ -585,9 +604,17 @@
     "TokensUnit": "トークン",
     "WorkflowFile": "ワークフローファイル",
     "WorkflowFileHelp": "ComfyUI ワークフロー JSON ファイルのパス",
-    "WorkflowFilePath": "ワークフローファイルのパス"
+    "WorkflowFilePath": "ワークフローファイルのパス",
+    "AgentInboxPreviewChars": "会話参照のプレビュー文字数",
+    "AgentInboxPreviewCharsDescription": "参照したメッセージごとに表示する最大文字数（1～1000）。変更は再起動後に適用されます。",
+    "DefaultConversation": "このデバイスの既定の会話",
+    "DefaultConversationDescription": "タイトルで既存の会話を検索します。エージェントのワークスペースを開くとこの会話が表示されます。設定を消去すると毎回新しい会話を開きます。",
+    "DefaultConversationError": "会話の設定を読み込むか保存できませんでした。再試行してください。",
+    "DefaultConversationClear": "消去：新しい会話を開く"
   },
   "Prompt": {
+    "PreviousPage": "前のページ",
+    "NextPage": "次のページ",
     "AuditSource": {
       "CompactionSummary": "圧縮サマリー",
       "ConversationMessage": "会話メッセージ",
@@ -643,7 +670,9 @@
     "Tree": "ツリービュー",
     "ValidationErrors": "エラーを発見",
     "NoPrompts": "設定されたプロンプトはありません",
-    "Prompt": "プロンプト"
+    "Prompt": "プロンプト",
+    "Assistant": "アシスタントのワークフロー",
+    "AssistantSwitchHelp": "実行フローと既定のプロンプトを選択します。会話と手動の変更は保持されます。"
   },
   "PromptConfig": {
     "AddItem": "プロジェクトを追加",

@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useTabStore } from '../../store/tabStore';
 import { TabItem, TabType } from '../../types/tab';
+import { ConversationHistory } from './ConversationHistory';
 import { formatScheduledTaskWakeTime, getScheduledTaskWakeAt, groupScheduledTasksByAgentInstanceId, sortScheduledTasksByNextRun } from './scheduledTaskPresentation';
 import { TabContextMenu } from './TabContextMenu';
 
@@ -270,6 +271,8 @@ export const TabListDropdown: React.FC = () => {
                 })}
               </List>
             </TabContextMenu>
+            <Divider />
+            <ConversationHistory open={open} onSelect={handleClose} />
             <Divider />
             <Box sx={{ p: 0.5 }}>
               <ListItemButton

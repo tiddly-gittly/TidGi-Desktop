@@ -6,10 +6,12 @@ import { container } from '@services/container';
 import { t } from '@services/libs/i18n/placeholder';
 import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
-import type { AgentDefinition, ToolExecutionResult } from 'memeloop';
+import type { ToolExecutionResult } from 'memeloop';
 import { z } from 'zod/v4';
+import { initialConversationTitle } from '../conversationTitle';
 import type { IAgentInstanceService } from '../interface';
 import { defineDesktopTool } from './defineToolDefinition';
+import { createNativeModelToolDefinitions } from './nativeModelTools';
 
 export const SpawnAgentParameterSchema = z.object({
   toolListPosition: z.object({
@@ -48,24 +50,19 @@ const SpawnAgentToolSchema = z.object({
 async function executeSpawnAgent(
   parameters: z.infer<typeof SpawnAgentToolSchema>,
   parentAgentId: string,
-  parentDefinitionId: string,
   timeoutMs: number,
   signal: AbortSignal,
 ): Promise<ToolExecutionResult> {
   const { task, context: taskContext, agentDefinitionId } = parameters;
   const agentInstanceService = container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance);
 
-  const definitionId = agentDefinitionId || parentDefinitionId;
-  logger.info('Spawning sub-agent', { parentAgentId, definitionId, taskLength: task.length });
-
   try {
-    // Sub-agents are volatile by design to avoid inheriting long-lived background scheduling across restarts.
-    const childAgent = await agentInstanceService.createAgent(definitionId, { volatile: true });
-
-    // Keep only user-facing naming metadata here.
-    await agentInstanceService.updateAgent(childAgent.id, {
-      name: `Sub-task: ${task.substring(0, 50)}...`,
-    });
+    signal.throwIfAborted();
+    const definitionId = agentDefinitionId ?? (await agentInstanceService.getAgentMetadata(parentAgentId))?.agentDefId;
+    if (!definitionId) throw new Error(`Parent conversation ${parentAgentId} has no agent definition`);
+    signal.throwIfAborted();
+    logger.info('Spawning sub-agent', { parentAgentId, definitionId, taskLength: task.length });
+    const childAgent = await agentInstanceService.createAgent(definitionId, { isUserInitiated: false, initialTitle: initialConversationTitle(task) });
 
     // Compose the message for the sub-agent
     const fullMessage = taskContext
@@ -88,13 +85,20 @@ async function executeSpawnAgent(
       maxBytes: 256 * 1024,
       direction: 'backward',
     });
-    const resultText = page.reset
-      ? '(sub-agent completed with no output)'
-      : [...page.items].reverse().find(message => message.turnId === terminal.turnId && message.role === 'assistant')?.content ??
-        '(sub-agent completed with no output)';
+    const resultMessage = page.reset ? undefined : [...page.items].reverse().find(message => message.turnId === terminal.turnId && message.role === 'assistant');
+    const resultText = resultMessage?.content ?? '(sub-agent completed with no output)';
+    // Keep the JSON envelope below the plugin result limit so navigation survives large child answers.
+    const summaryCharacters = Array.from(resultText);
+    const summary = summaryCharacters.length > 2_000 ? `${summaryCharacters.slice(0, 1_999).join('')}…` : resultText;
+    const persistedChild = await agentInstanceService.getAgentMetadata(childAgent.id);
+    const conversationReference = {
+      conversationId: childAgent.id,
+      title: persistedChild?.name || childAgent.name || initialConversationTitle(task),
+      ...(resultMessage ? { messageId: resultMessage.messageId } : {}),
+    };
     return {
       success: true,
-      data: resultText,
+      data: JSON.stringify({ summary, conversationRef: conversationReference }),
       metadata: { childAgentId: childAgent.id, state: terminal.state, turnId: terminal.turnId },
     };
   } catch (error) {
@@ -115,7 +119,8 @@ export const spawnAgentDefinition = defineDesktopTool({
   configSchema: SpawnAgentParameterSchema,
   llmToolSchemas: { 'spawn-agent': SpawnAgentToolSchema },
 
-  onProcessPrompts({ config, injectToolList }) {
+  onProcessPrompts({ config, injectToolList, registerModelTool }) {
+    for (const tool of createNativeModelToolDefinitions({ 'spawn-agent': SpawnAgentToolSchema })) registerModelTool(tool);
     const pos = config.toolListPosition;
     if (!pos?.targetId) return;
     injectToolList({ targetId: pos.targetId, position: pos.position || 'after' });
@@ -128,8 +133,7 @@ export const spawnAgentDefinition = defineDesktopTool({
     const timeoutMs = config?.defaultTimeoutMs ?? 120000;
     await executeToolCall(
       'spawn-agent',
-      (parameters, signal) =>
-        executeSpawnAgent(parameters, agentFrameworkContext.agent.id, (agentFrameworkContext as { agentDef?: AgentDefinition }).agentDef!.id, timeoutMs, signal),
+      (parameters, signal) => executeSpawnAgent(parameters, agentFrameworkContext.agent.id, timeoutMs, signal),
     );
   },
 });

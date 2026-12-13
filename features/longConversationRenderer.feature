@@ -37,8 +37,10 @@ Feature: Bounded long-conversation renderer
     And there should be between 1 and 50 elements matching "[data-testid='message-bubble']" with distinct "data-memeloop-message-id" attributes
 
     When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
-    And I click on a "prompt preview" element with selector "[data-testid='prompt-preview-button']"
+    And I click on a "prompt preview" element with selector "[data-testid='prompt-edit-action']"
     And I switch to "promptPreview" window
+    And I click on a "preview toggle" element with selector "[role='switch'][aria-label='显示预览']"
+    And I click on an "editor toggle" element with selector "[role='switch'][aria-label='显示编辑']"
     Then I should see a "prompt inspector" element with selector "[data-testid='prompt-execution-inspector']"
     When I click on a "message list tab" element with selector "[role='dialog'] [role='tab'] >> nth=1"
     Then I should see a "model request audit" element with selector "[data-testid='prompt-preview-execution-audit']"

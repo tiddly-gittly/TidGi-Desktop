@@ -31,6 +31,7 @@ export interface INetworkProxyPreferences {
  */
 export interface IPreferences {
   agentMessageFormat: 'wikitext' | 'markdown';
+  agentInboxPreviewChars: number;
   mainAgentConversationId: string;
   aiGenerateBackupTitle: boolean;
   aiGenerateBackupTitleTimeout: number;

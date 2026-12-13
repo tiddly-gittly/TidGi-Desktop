@@ -13,6 +13,17 @@ describe('AgentInstanceService durable execution IPC', () => {
     size: 4,
   } as const;
 
+  it.each([false, true])('does not publish hidden inbox receipts to live subscribers (streaming: %s)', async streaming => {
+    const service = Object.create(AgentInstanceService.prototype) as AgentInstanceService;
+    const next = vi.fn();
+    const toConversationProjection = vi.fn();
+    Object.assign(service, { conversationSubjects: new Map([['conversation-1', { next }]]), toConversationProjection });
+    const publisher = service as unknown as { publishConversationMessage(message: { conversationId: string; hidden: boolean }, streaming: boolean): Promise<void> };
+    await publisher.publishConversationMessage({ conversationId: 'conversation-1', hidden: true }, streaming);
+    expect(next).not.toHaveBeenCalled();
+    expect(toConversationProjection).not.toHaveBeenCalled();
+  });
+
   it('observes cancellation during runtime preparation before sending a durable message', async () => {
     const controller = new AbortController();
     const reason = new Error('Stopped during runtime lookup');
@@ -78,6 +89,7 @@ describe('AgentInstanceService durable execution IPC', () => {
       deviceNetworkService: { getLocalIdentity: vi.fn().mockResolvedValue({ peerId: 'peer-local' }) },
       agentDefinitionService: { getAgentDef },
       getAgentMetadata: vi.fn().mockResolvedValue({ id: 'conversation-1', agentDefId: 'definition-1', volatile: false }),
+      getConversationMeta: vi.fn().mockResolvedValue({ isUserInitiated: true }),
       getAgentMessage: vi.fn().mockResolvedValue(undefined),
       createAgentDeviceRpcRunTurn: vi.fn().mockResolvedValue({
         conversationId: 'conversation-1',
@@ -118,7 +130,6 @@ describe('AgentInstanceService durable execution IPC', () => {
   it.each(
     [
       ['input-required', 'input-required'],
-      ['max-iterations', 'completed'],
       ['blocked', 'failed'],
       ['cancelled', 'canceled'],
     ] as const,

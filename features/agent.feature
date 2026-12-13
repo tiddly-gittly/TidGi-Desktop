@@ -122,8 +122,10 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     And I should not see a "pending run" element with selector "[data-testid='assistant-run-status']"
     When I type "UNSENT_PREVIEW_INPUT" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
-    And I click on a "prompt preview" element with selector "[data-testid='prompt-preview-button']"
+    And I click on a "prompt preview" element with selector "[data-testid='prompt-edit-action']"
     And I switch to "promptPreview" window
+    And I click on a "preview toggle" element with selector "[role='switch'][aria-label='显示预览']"
+    And I click on an "editor toggle" element with selector "[role='switch'][aria-label='显示编辑']"
     Then I should see "prompt entries" elements with selectors:
       | element description | selector |
       | user history | [data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('PROMPT_HISTORY_USER') |

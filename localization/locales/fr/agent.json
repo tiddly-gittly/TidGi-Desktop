@@ -1,4 +1,11 @@
 {
+  "ConversationHistory": {
+    "Title": "Toutes les conversations",
+    "Retry": "Chargement impossible. Réessayer",
+    "Empty": "Aucune conversation",
+    "Newer": "Plus récentes",
+    "Older": "Plus anciennes"
+  },
   "LoopScript": {
     "Title": "Script d’exécution",
     "Description": "Personnalisez la boucle avec JavaScript (.mjs). Une fois enregistré, ce code s’exécute sur cet ordinateur avec les droits de votre compte.",
@@ -96,6 +103,7 @@
       "NextBranch": "Historique suivant",
       "Alternatives": "{{count}} historiques alternatifs"
     },
+    "Continue": "Continuer la génération",
     "RunStatus": {
       "Working": "En cours…",
       "Queued": "Préparation de la requête…",
@@ -196,8 +204,14 @@
       "ToolCall": "Appel d’outil : {{toolName}}",
       "WorkSteps": "Travail effectué en {{count}} étapes",
       "ToolSteps": "{{count}} appels d’outil",
+      "LoadedToolCalls": "{{count}} appels d’outil chargés",
       "ToolOutput": "Résultat",
-      "Truncated": "Message raccourci pour l’affichage ({{count}} caractères). Utilisez l’export de la conversation ou les détails du message pour consulter le contenu complet."
+      "Truncated": "Message raccourci pour l’affichage ({{count}} caractères). Utilisez l’export de la conversation ou les détails du message pour consulter le contenu complet.",
+      "ViewParentCall": "Voir l’appel parent",
+      "ToolScript": "Exécuter un script d’outil",
+      "DirectToolCalls": "{{count}} appels directs",
+      "ToolHistoryWindow": "Parcourir les appels précédents ou suivants de cette conversation.",
+      "ToolHistoryFailed": "Impossible de charger l’historique des appels. Réessayez."
     },
     "AskQuestion": {
       "AnswerPlaceholder": "Votre réponse…",
@@ -210,19 +224,24 @@
       "Turn": "Tour {{index}} sur {{total}}",
       "Message": "Message {{index}} sur {{total}} · {{role}}",
       "Compacted": "{{count}} messages précédents compactés",
-      "LoadEarlier": "Charger les messages précédents",
-      "LoadLater": "Charger les messages suivants",
       "Seek": "Aller à un tour de conversation",
       "Close": "Fermer la chronologie",
+      "BackToLatest": "Revenir aux derniers messages",
       "NewMessages": "{{count}} nouveaux messages — aller aux plus récents"
     },
     "ComposerActions": {
       "Label": "Actions de la conversation",
       "Search": "Rechercher une action ou une entrée du wiki"
     },
-    "MainConversation": "Conversation par défaut des appareils associés",
-    "UseAsMainConversation": "Définir comme conversation par défaut des appareils associés",
-    "DeviceDefaultDescription": "Le raccourci de conversation des appareils associés ouvre cette conversation."
+    "Participant": {
+      "User": "Vous",
+      "Assistant": "Assistant",
+      "Open": "Ouvrir {{name}}",
+      "Actions": "Actions de l’avatar de {{name}}",
+      "Upload": "Importer un avatar",
+      "Generate": "Générer un avatar…",
+      "GeneratePrompt": "Utilisez generateImage pour créer un avatar distinctif pour cette conversation, « {{name}} », puis updateAvatar pour définir l’image générée comme avatar de cette conversation."
+    }
   },
   "Common": {
     "None": "non sélectionné"
@@ -584,9 +603,17 @@
     "TokensUnit": "jetons",
     "WorkflowFile": "fichier de flux de travail",
     "WorkflowFileHelp": "Chemin du fichier JSON du flux de travail ComfyUI",
-    "WorkflowFilePath": "chemin du fichier de flux de travail"
+    "WorkflowFilePath": "chemin du fichier de flux de travail",
+    "AgentInboxPreviewChars": "Longueur de l’aperçu des références de conversation",
+    "AgentInboxPreviewCharsDescription": "Nombre maximal de caractères affichés par message référencé (1–1000). Les modifications prennent effet après redémarrage.",
+    "DefaultConversation": "Conversation par défaut sur cet appareil",
+    "DefaultConversationDescription": "Recherchez une conversation par titre. Elle sera ouverte en entrant dans l’espace Agent. Effacez ce choix pour démarrer une nouvelle conversation.",
+    "DefaultConversationError": "Impossible de charger ou enregistrer ce réglage. Réessayez.",
+    "DefaultConversationClear": "Effacer : ouvrir une nouvelle conversation"
   },
   "Prompt": {
+    "PreviousPage": "Page précédente",
+    "NextPage": "Page suivante",
     "AuditSource": {
       "CompactionSummary": "Résumé de compactage",
       "ConversationMessage": "Message de conversation",
@@ -642,7 +669,9 @@
     "Tree": "vue arborescente",
     "ValidationErrors": "détecter une erreur",
     "NoPrompts": "Aucun prompt configuré",
-    "Prompt": "Prompt"
+    "Prompt": "Prompt",
+    "Assistant": "Workflow de l’assistant",
+    "AssistantSwitchHelp": "Sélectionne le workflow et les invites par défaut. Conserve la conversation et vos modifications."
   },
   "PromptConfig": {
     "AddItem": "ajouter un projet",

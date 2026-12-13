@@ -1,8 +1,7 @@
 import { Box } from '@mui/material';
 import { styled } from '@mui/material/styles';
-import { getDefaultAgentDefinitionId } from '@services/agentDefinition/defaults';
 import { WindowNames } from '@services/windows/WindowProperties';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { TabListDropdown } from '../components/TabBar/TabListDropdown';
 import { useTabStore } from '../store/tabStore';
 import { TabItem, TabType } from '../types/tab';
@@ -38,9 +37,7 @@ function getWikiEmbedWorkspaceIds(tab: TabItem): string[] {
 }
 
 export const TabContentArea: React.FC = () => {
-  const { tabs, activeTabId, initialized, addTab } = useTabStore();
-  const openingConversation = useRef(false);
-  const [showTabControls, setShowTabControls] = useState(false);
+  const { tabs, activeTabId } = useTabStore();
   const previousActiveTabIdReference = useRef<string | null>(null);
   const tabsReference = useRef(tabs);
   tabsReference.current = tabs;
@@ -66,20 +63,6 @@ export const TabContentArea: React.FC = () => {
 
   const activeTab = tabs.find(tab => tab.id === activeTabId);
 
-  useEffect(() => {
-    if (!initialized || activeTab || openingConversation.current) return;
-    openingConversation.current = true;
-    setShowTabControls(false);
-    void addTab(TabType.CHAT, { agentDefId: getDefaultAgentDefinitionId() })
-      .catch((error: unknown) => {
-        void window.service.native.log('error', 'Failed to open the default conversation', { error });
-      })
-      .finally(() => {
-        openingConversation.current = false;
-        setShowTabControls(true);
-      });
-  }, [initialized, activeTab, addTab]);
-
   // Render tab content
   if (activeTab) {
     return (
@@ -91,11 +74,9 @@ export const TabContentArea: React.FC = () => {
 
   return (
     <ContentContainer>
-      {showTabControls && (
-        <FallbackHeader>
-          <TabListDropdown />
-        </FallbackHeader>
-      )}
+      <FallbackHeader>
+        <TabListDropdown />
+      </FallbackHeader>
     </ContentContainer>
   );
 };

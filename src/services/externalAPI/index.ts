@@ -852,18 +852,15 @@ export class ExternalAPIService implements IExternalAPIService {
   async generateImage(
     prompt: string,
     config: ModelAssignments,
-    options?: {
-      numImages?: number;
-      width?: number;
-      height?: number;
-    },
+    options?: import('./interface').AIImageGenerationOptions,
+    signal?: AbortSignal,
   ): Promise<AIImageGenerationResponse> {
     // Prepare request context
     const { requestId, controller } = this.prepareAIRequest();
     let modelConfig: { providerId: string; modelId: string } | undefined;
     try {
-      // Get image generation model configuration, fallback to default
-      modelConfig = config?.imageGeneration ?? config?.default;
+      // Image generation requires an explicit image assignment.
+      modelConfig = config?.imageGeneration;
       if (!modelConfig?.providerId || !modelConfig?.modelId) {
         return {
           requestId,
@@ -901,7 +898,7 @@ export class ExternalAPIService implements IExternalAPIService {
       const result = await generateImageFromProvider(
         prompt,
         config,
-        controller.signal,
+        signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
         account,
         apiKey,
         options,
@@ -909,6 +906,7 @@ export class ExternalAPIService implements IExternalAPIService {
 
       return result;
     } catch (error) {
+      signal?.throwIfAborted();
       // Handle errors and categorize them
       const errorDetail = extractErrorDetails(error, modelConfig?.providerId ?? 'unknown');
 

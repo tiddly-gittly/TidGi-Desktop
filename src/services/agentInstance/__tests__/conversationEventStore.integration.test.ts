@@ -1,3 +1,4 @@
+import { readMessageDetailPage } from '../messageDetailQueries';
 /** @vitest-environment node */
 import 'reflect-metadata';
 
@@ -121,6 +122,48 @@ describe('Desktop canonical conversation event store', () => {
 
   afterEach(async () => {
     await dataSource.destroy();
+  });
+
+  it('keeps hidden synchronized receipts queryable by ID but out of UI and model pages after projection rebuild', async () => {
+    const events = await appendLocalConversationEventsAtomic(dataSource, [
+      {
+        kind: 'message',
+        eventId: 'inbox-root',
+        conversationId: 'conversation',
+        originNodeId: 'desktop',
+        timestamp: 2,
+        message: { messageId: 'inbox-root', turnId: 'inbox-root', role: 'user', content: 'Frozen preview', parts: [{ type: 'text', text: 'Frozen preview' }] },
+      },
+      {
+        kind: 'message',
+        eventId: 'inbox-receipt',
+        conversationId: 'conversation',
+        originNodeId: 'desktop',
+        timestamp: 2,
+        message: {
+          messageId: 'inbox-receipt',
+          turnId: 'inbox-root',
+          role: 'agent',
+          hidden: true,
+          content: '',
+          parts: [],
+          metadata: { conversationInboxReceipt: { preview: 'Frozen preview' } },
+        },
+      },
+    ]);
+    const repository = dataSource.getRepository(AgentInstanceMessageEntity);
+    for (const rebuilt of [false, true]) {
+      if (rebuilt) {
+        await insertConversationEventsIfAbsent(dataSource, events);
+        await rebuildConversationEventProjection(dataSource, 'conversation');
+      }
+      const interactive = await getMessagePage(repository, 'conversation', { limit: 10, maxBytes: 65536 });
+      const model = await getFullContentMessagePage(repository, 'conversation', { limit: 10, maxBytes: 65536 });
+      if (interactive.reset || model.reset) throw new Error('unexpected page reset');
+      expect(interactive.items.map(message => message.messageId)).toEqual(['inbox-root']);
+      expect(model.items.map(message => message.messageId)).toEqual(['inbox-root']);
+      expect(await getMessage(repository, 'inbox-receipt')).toMatchObject({ hidden: true, metadata: { conversationInboxReceipt: { preview: 'Frozen preview' } } });
+    }
   });
 
   it('atomically allocates local origin sequence and Lamport identity', async () => {
@@ -1228,5 +1271,115 @@ describe('Desktop canonical conversation event store', () => {
     ])).rejects.toThrow(/metadata must arrive before messages/);
     expect(await dataSource.getRepository(AgentDefinitionEntity).findOneBy({ id: 'remote-custom-profile' })).toBeNull();
     expect(await dataSource.getRepository(ConversationEventEntity).countBy({ conversationId: 'remote-conversation' })).toBe(0);
+  });
+  it('reads final turn conclusions outside the selected Desktop timeline page', async () => {
+    const drafts: ConversationEventDraft[] = Array.from({ length: 6 }, (_, index) => ({
+      kind: 'message',
+      eventId: `conclusion-${index}`,
+      conversationId: 'conversation',
+      originNodeId: 'desktop',
+      timestamp: index + 2,
+      message: {
+        messageId: `conclusion-${index}`,
+        turnId: 'conclusion-0',
+        role: index === 0 ? 'user' : 'assistant',
+        content: index === 5 ? '最终答复' : 'private tool payload',
+        parts: index === 5 ? [{ type: 'text', text: '最终答复' }] : index === 0 ? [] : [{ type: 'tool-call', toolCallId: `call-${index}`, toolName: 'secret', arguments: {} }],
+      },
+    }));
+    await appendLocalConversationEventsAtomic(dataSource, drafts);
+    const repository = dataSource.getRepository(AgentInstanceMessageEntity);
+    const first = await getConversationTimelinePage(repository, 'conversation', { limit: 2, maxBytes: 65536, aroundEntryIndex: 0 });
+    if (first.reset) throw new Error('unexpected reset');
+    expect(first.items).toHaveLength(2);
+    expect(first.items.every(entry => entry.kind === 'message' && entry.turnConclusionPreview === '最终答复')).toBe(true);
+    expect(first.items.some(entry => entry.entryId === 'conclusion-5')).toBe(false);
+    await appendLocalConversationEvent(dataSource, {
+      kind: 'message',
+      eventId: 'conclusion-6',
+      conversationId: 'conversation',
+      originNodeId: 'desktop',
+      timestamp: 8,
+      message: { messageId: 'conclusion-6', turnId: 'conclusion-0', role: 'tool', content: 'private tool payload', parts: [] },
+    });
+    const pending = await getConversationTimelinePage(repository, 'conversation', { limit: 2, maxBytes: 65536, aroundEntryIndex: 0 });
+    if (pending.reset) throw new Error('unexpected reset');
+    expect(pending.items.every(entry => entry.kind === 'message' && entry.turnConclusionPreview === '')).toBe(true);
+  });
+  it('reads legacy collapsed tool rows as metadata before crossing the SQLite boundary', async () => {
+    const body = 'private-result-'.repeat(2000);
+    await appendLocalConversationEvent(dataSource, {
+      kind: 'message',
+      eventId: 'legacy-tool',
+      conversationId: 'conversation',
+      originNodeId: 'desktop',
+      timestamp: 2,
+      message: {
+        messageId: 'legacy-tool',
+        turnId: 'legacy-tool',
+        role: 'tool',
+        content: body,
+        parts: [{ type: 'tool-result', toolName: 'inspect', toolCallId: 'call', result: body, parameters: { privateInput: 'secret' } }],
+      },
+    });
+    await dataSource.query(
+      "UPDATE conversation_message_details SET listProjectionJson = CAST(json_set(listProjectionJson, '$.content', ?, '$.metadata.toolActivity[0].input', ?) AS BLOB) WHERE messageId = ?",
+      [body, '{"privateInput":"secret"}', 'legacy-tool'],
+    );
+    const query = vi.spyOn(dataSource.manager, 'query');
+    const page = await getMessagePage(dataSource.getRepository(AgentInstanceMessageEntity), 'conversation', { limit: 50, maxBytes: 256 * 1024 });
+    if (page.reset) throw new Error('unexpected reset');
+    expect(page.items[0].content).toBe('');
+    expect(JSON.stringify(page)).not.toContain('private-result');
+    expect(JSON.stringify(page)).not.toContain('privateInput');
+    const responses = await Promise.all(query.mock.results.map(result => result.value as Promise<Array<{ projectionJson?: string | Buffer }>>));
+    const projections = responses.flat().flatMap(row => row?.projectionJson ? [row.projectionJson] : []);
+    expect(projections.length).toBeGreaterThan(0);
+    expect(projections.reduce((sum, value) => sum + Buffer.byteLength(value), 0)).toBeLessThan(2048);
+    query.mockRestore();
+  });
+
+  it('loads the 24th batch tool input from its own persisted result and original call', async () => {
+    const calls = Array.from(
+      { length: 24 },
+      (_, index) => ({ type: 'tool-call' as const, toolName: 'inspect', toolCallId: `batch-call-${index + 1}`, arguments: { query: `argument-${index + 1}` } }),
+    );
+    await appendLocalConversationEventsAtomic(dataSource, [
+      {
+        kind: 'message',
+        eventId: 'batch',
+        conversationId: 'conversation',
+        originNodeId: 'desktop',
+        timestamp: 2,
+        message: { messageId: 'batch', turnId: 'batch', role: 'assistant', content: '', parts: calls },
+      },
+      ...calls.map((call, index): ConversationEventDraft => ({
+        kind: 'message',
+        eventId: `batch-result-${index + 1}`,
+        conversationId: 'conversation',
+        originNodeId: 'desktop',
+        timestamp: index + 3,
+        message: {
+          messageId: `batch-result-${index + 1}`,
+          turnId: 'batch',
+          role: 'tool',
+          content: `output-${index + 1}`,
+          parts: [{ type: 'tool-result', toolCallId: call.toolCallId, toolName: call.toolName, parameters: call.arguments, result: `output-${index + 1}` }],
+        },
+      })),
+    ]);
+    const page = await getMessagePage(dataSource.getRepository(AgentInstanceMessageEntity), 'conversation', { limit: 50, maxBytes: 256 * 1024 });
+    if (page.reset) throw new Error('unexpected reset');
+    expect(page.items.filter(item => item.role === 'tool')).toHaveLength(24);
+    const selected = page.items.find(item => item.messageId === 'batch-result-24')!;
+    expect(selected.metadata?.toolActivity).toMatchObject([{ name: 'inspect', callId: 'batch-call-24', inputTruncated: true }]);
+    const result = await readMessageDetailPage(dataSource, { identity: selected, maxBytes: 32768, toolInput: { name: 'inspect', callId: 'batch-call-24', index: 0 } });
+    expect(result?.text).toBe('query: argument-24');
+    const original = await readMessageDetailPage(dataSource, {
+      identity: page.items.find(item => item.messageId === 'batch')!,
+      maxBytes: 32768,
+      toolInput: { name: 'inspect', callId: 'batch-call-24', index: 23 },
+    });
+    expect(original?.text).toBe(result?.text);
   });
 });

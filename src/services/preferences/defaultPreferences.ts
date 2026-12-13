@@ -29,6 +29,7 @@ const analyticsEnvironment = getAnalyticsEnvironmentOverrides();
 
 export const defaultPreferences: IPreferences = {
   agentMessageFormat: 'wikitext',
+  agentInboxPreviewChars: 200,
   allowPrerelease: Boolean(semver.prerelease(app.getVersion())),
   alwaysOnTop: false,
   analyticsEnabled: analyticsEnvironment.analyticsEnabled,

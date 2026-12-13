@@ -1,4 +1,11 @@
 {
+  "ConversationHistory": {
+    "Title": "全部会话",
+    "Retry": "无法加载会话，重试",
+    "Empty": "暂无会话",
+    "Newer": "较新",
+    "Older": "较早"
+  },
   "LoopScript": {
     "Title": "执行脚本",
     "Description": "使用 JavaScript（.mjs）自定义智能体循环。保存后，这份源码会以你的账户权限在本机执行。",
@@ -96,6 +103,7 @@
       "NextBranch": "下一条历史",
       "Alternatives": "有 {{count}} 条可切换的替代历史"
     },
+    "Continue": "继续生成",
     "RunStatus": {
       "Working": "正在处理…",
       "Queued": "正在准备请求…",
@@ -197,6 +205,12 @@
       "ToolCall": "工具调用：{{toolName}}",
       "WorkSteps": "工作了 {{count}} 步",
       "ToolSteps": "{{count}} 次工具调用",
+      "ViewParentCall": "查看上级调用",
+      "ToolScript": "运行工具脚本",
+      "DirectToolCalls": "{{count}} 次直接调用",
+      "LoadedToolCalls": "已载入 {{count}} 次工具调用",
+      "ToolHistoryWindow": "查看此对话中更早或更晚的调用。",
+      "ToolHistoryFailed": "调用记录载入失败，请重试。",
       "ToolOutput": "结果",
       "Truncated": "消息已缩短显示（原文 {{count}} 个字符）。请使用对话导出或消息详细内容查看完整文本。"
     },
@@ -211,19 +225,24 @@
       "Turn": "第 {{index}} / {{total}} 轮对话",
       "Message": "第 {{index}} / {{total}} 条消息 · {{role}}",
       "Compacted": "已压缩前面的 {{count}} 条消息",
-      "LoadEarlier": "加载更早消息",
-      "LoadLater": "加载更新消息",
       "Seek": "跳转到对话轮次",
       "Close": "关闭时间轴",
+      "BackToLatest": "回到最新消息",
       "NewMessages": "{{count}} 条新消息 — 跳到最新"
     },
     "ComposerActions": {
       "Label": "对话操作",
       "Search": "搜索操作或 Wiki 条目"
     },
-    "MainConversation": "配对设备的默认对话",
-    "UseAsMainConversation": "设为配对设备的默认对话",
-    "DeviceDefaultDescription": "在配对设备上使用对话快捷入口时，打开这段对话。"
+    "Participant": {
+      "User": "我",
+      "Assistant": "助手",
+      "Open": "打开{{name}}",
+      "Actions": "{{name}}的头像操作",
+      "Upload": "上传头像",
+      "Generate": "生成头像…",
+      "GeneratePrompt": "请使用 generateImage 为当前会话“{{name}}”生成一个有辨识度的头像，然后使用 updateAvatar 将生成的图片设置为当前会话头像。"
+    }
   },
   "Common": {
     "None": "未选择"
@@ -569,9 +588,17 @@
     "TokensUnit": "个令牌",
     "WorkflowFile": "工作流文件",
     "WorkflowFileHelp": "ComfyUI 工作流 JSON 文件的路径",
-    "WorkflowFilePath": "工作流文件路径"
+    "WorkflowFilePath": "工作流文件路径",
+    "AgentInboxPreviewChars": "会话引用预览长度",
+    "AgentInboxPreviewCharsDescription": "每条引用消息显示的最多字符数（1–1000）。重启后生效。",
+    "DefaultConversation": "本设备默认对话",
+    "DefaultConversationDescription": "按标题搜索现有对话。进入智能体工作区时打开此对话；清空后每次打开全新对话。",
+    "DefaultConversationError": "无法读取或保存对话设置，请重试。",
+    "DefaultConversationClear": "清空：打开全新对话"
   },
   "Prompt": {
+    "PreviousPage": "上一页",
+    "NextPage": "下一页",
     "AuditSource": {
       "CompactionSummary": "压缩摘要",
       "ConversationMessage": "对话消息",
@@ -627,7 +654,9 @@
     "Tree": "树形视图",
     "ValidationErrors": "发现错误",
     "NoPrompts": "未配置提示词",
-    "Prompt": "提示词"
+    "Prompt": "提示词",
+    "Assistant": "助手工作流",
+    "AssistantSwitchHelp": "选择执行流程和默认提示词，保留当前会话与手动修改。"
   },
   "PromptConfig": {
     "AddItem": "添加项目",
