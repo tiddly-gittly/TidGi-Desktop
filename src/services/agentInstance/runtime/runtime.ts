@@ -91,19 +91,20 @@ export async function resolveDesktopAgentDefinition(options: {
     ];
   }
   const disabledToolIds = disabledDesktopAgentToolIds(effectiveFrameworkConfig);
-  // Wizard previews have local history only; the inbox belongs to saved conversations.
-  const agentTools = definition.agentTools?.filter(tool => !disabledToolIds.has(tool.toolId));
-  const previewInboxTools = [CONVERSATION_SEND_TOOL_ID, CONVERSATION_READ_TOOL_ID];
+  let agentTools = definition.agentTools?.filter(tool => !disabledToolIds.has(tool.toolId));
+  if (instance?.volatile) {
+    // Wizard previews have local history only; the inbox belongs to saved conversations.
+    const inboxTools = [CONVERSATION_SEND_TOOL_ID, CONVERSATION_READ_TOOL_ID];
+    agentTools = [
+      ...(agentTools ?? []).filter(tool => !inboxTools.includes(tool.toolId)),
+      ...inboxTools.map(toolId => ({ toolId, enabled: false })),
+    ];
+  }
 
   const resolved = removeRetiredTools({
     ...definition,
     agentFrameworkConfig: effectiveFrameworkConfig,
-    agentTools: instance?.volatile
-      ? [
-        ...(agentTools ?? []).filter(tool => !previewInboxTools.includes(tool.toolId)),
-        ...previewInboxTools.map(toolId => ({ toolId, enabled: false })),
-      ]
-      : agentTools,
+    ...(agentTools && { agentTools }),
     ...(modelConfig === undefined ? {} : { modelConfig }),
   });
   return resolved;
