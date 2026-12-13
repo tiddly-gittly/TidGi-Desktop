@@ -35,11 +35,9 @@ Feature: TidGi Mini Window Workspace Switching
     # Configure fixed agent workspace through UI
     And I click on an "open preferences button" element with selector "#open-preferences-button"
     And I switch to "preferences" window
-    When I click on "tidgi mini window section and disable sync workspace switch and enable sidebar toggle" elements with selectors:
-      | element description           | selector                                                |
-      | tidgi mini window section     | [data-testid='preference-section-tidgiMiniWindow']      |
-      | disable sync workspace switch | [data-testid='tidgi-mini-window-sync-workspace-switch'] |
-      | enable sidebar toggle switch  | [data-testid='sidebar-on-tidgi-mini-window-switch']     |
+    When I click on a "mini window section" element with selector "[data-testid='preference-section-tidgiMiniWindow']"
+    And I click on a "workspace sync switch" element with selector "[data-testid='tidgi-mini-window-sync-workspace-switch']"
+    And I click on a "sidebar switch" element with selector "[data-testid='sidebar-on-tidgi-mini-window-switch']"
     # Select agent workspace (which is a page type workspace)
     And I select "agent" from MUI Select with test id "tidgi-mini-window-fixed-workspace-select"
     # Open tidgi mini window - should show agent workspace and no browser view
@@ -80,12 +78,9 @@ Feature: TidGi Mini Window Workspace Switching
       | agent workspace button  | [data-testid='workspace-agent'] |
       | open preferences button | #open-preferences-button        |
     And I switch to "preferences" window
-    When I click on "tidgi mini window section and disable sync workspace switch and enable sidebar toggle" elements with selectors:
-      | element description           | selector                                                |
-      | tidgi mini window section     | [data-testid='preference-section-tidgiMiniWindow']      |
-      | disable sync workspace switch | [data-testid='tidgi-mini-window-sync-workspace-switch'] |
-      | enable sidebar toggle switch  | [data-testid='sidebar-on-tidgi-mini-window-switch']     |
-    And I should see a "sidebar toggle switch" element with selector "[data-testid='sidebar-on-tidgi-mini-window-switch']"
+    When I click on a "mini window section" element with selector "[data-testid='preference-section-tidgiMiniWindow']"
+    And I click on a "workspace sync switch" element with selector "[data-testid='tidgi-mini-window-sync-workspace-switch']"
+    And I click on a "sidebar switch" element with selector "[data-testid='sidebar-on-tidgi-mini-window-switch']"
     # Open tidgi mini window and verify sidebar is visible
     When I press the key combination "CommandOrControl+Shift+M"
     # Window confirmation will automatically wait for window to appear
@@ -118,11 +113,9 @@ Feature: TidGi Mini Window Workspace Switching
       | guide workspace button  | [data-testid='workspace-guide'] |
       | open preferences button | #open-preferences-button        |
     And I switch to "preferences" window
-    When I click on "tidgi mini window section and disable sync workspace switch and enable sidebar toggle" elements with selectors:
-      | element description           | selector                                                |
-      | tidgi mini window section     | [data-testid='preference-section-tidgiMiniWindow']      |
-      | disable sync workspace switch | [data-testid='tidgi-mini-window-sync-workspace-switch'] |
-      | enable sidebar toggle switch  | [data-testid='sidebar-on-tidgi-mini-window-switch']     |
+    When I click on a "mini window section" element with selector "[data-testid='preference-section-tidgiMiniWindow']"
+    And I click on a "workspace sync switch" element with selector "[data-testid='tidgi-mini-window-sync-workspace-switch']"
+    And I click on a "sidebar switch" element with selector "[data-testid='sidebar-on-tidgi-mini-window-switch']"
     # Select agent workspace as fixed workspace
     And I select "agent" from MUI Select with test id "tidgi-mini-window-fixed-workspace-select"
     # Open tidgi mini window
