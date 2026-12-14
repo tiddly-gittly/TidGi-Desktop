@@ -318,6 +318,19 @@ describe('Workspace useTidgiConfigSync', () => {
       );
     });
 
+    it('persists the cached workspace when a hibernation update is the first write under its ID', async () => {
+      const workspace = createWorkspace({ hibernated: false });
+      const service = createWorkspaceService(workspace);
+      mockGetSetting.mockReturnValue({});
+
+      await service.update(workspace.id, { hibernated: true });
+
+      expect(mockSetSetting).toHaveBeenCalledWith('workspaces', {
+        [workspace.id]: expect.objectContaining({ id: workspace.id, wikiFolderLocation: workspace.wikiFolderLocation, hibernated: true }),
+      });
+      expect(mockWriteTidgiConfig).not.toHaveBeenCalled();
+    });
+
     it('merges runtime updates into the raw persisted shape without writing sanitized defaults', async () => {
       const workspace = createWorkspace({ hibernated: false, useTidgiConfigSync: true });
       const service = createWorkspaceService(workspace);
@@ -792,8 +805,8 @@ describe('Workspace useTidgiConfigSync', () => {
 
     it('migrates Mac local IDs together with child links before workers start, without writing shared files', async () => {
       const child = createWorkspace({ id: 'mac-child', wikiFolderLocation: '/wikis/child', isSubWiki: true, mainWikiID: 'mac-root' });
-      const root = createWorkspace({ id: 'mac-root', wikiFolderLocation: '/wikis/root', groupId: 'local-group' });
-      mockGetSetting.mockReturnValue({ [child.id]: child, [root.id]: root });
+      const root = createWorkspace({ id: 'mac-root', wikiFolderLocation: '/wikis/root', groupId: 'local-group', hibernated: false });
+      mockGetSetting.mockReturnValue({ [child.id]: child, [root.id]: root, 'shared-root': { hibernated: true } });
       mockReadTidgiConfig.mockImplementation((folder: string) =>
         Promise.resolve(
           folder === child.wikiFolderLocation
@@ -807,7 +820,11 @@ describe('Workspace useTidgiConfigSync', () => {
         expect.objectContaining({ id: 'shared-child', mainWikiID: 'shared-root' }),
       ]);
       await expect(service.get('mac-root')).resolves.toBeUndefined();
-      await expect(service.get('shared-root')).resolves.toMatchObject({ groupId: 'local-group', homeUrl: 'tidgi://shared-root' });
+      await expect(service.get('shared-root')).resolves.toMatchObject({ groupId: 'local-group', homeUrl: 'tidgi://shared-root', hibernated: false });
+      expect(mockSetSetting).toHaveBeenCalledWith('workspaces', {
+        'shared-root': expect.objectContaining({ id: 'shared-root', wikiFolderLocation: root.wikiFolderLocation, hibernated: false }),
+        'shared-child': expect.objectContaining({ mainWikiID: 'shared-root' }),
+      });
       expect(mockSetSetting).toHaveBeenCalledWith('workspaces', expect.not.objectContaining({ 'mac-root': expect.anything() }));
       expect(mockWriteTidgiConfig).not.toHaveBeenCalled();
     });
