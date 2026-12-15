@@ -197,6 +197,7 @@
     "InvitePayload": "簽署邀請內容",
     "InviteQrAlt": "MemeLoop 裝置簽署配對 QR Code",
     "InviteTitle": "配對另一台裝置",
+    "IntroducedBy": "透過「{{device}}」發現",
     "NoDevices": "還沒有附近設備或已信任設備。",
     "NoPendingPairing": "暫無等待確認的配對請求。",
     "Pair": "配對",

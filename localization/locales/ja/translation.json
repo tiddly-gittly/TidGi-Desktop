@@ -197,6 +197,7 @@
     "InvitePayload": "署名済み招待データ",
     "InviteQrAlt": "署名済み MemeLoop デバイスペアリング QR コード",
     "InviteTitle": "別のデバイスをペアリング",
+    "IntroducedBy": "{{device}} 経由で検出",
     "NoDevices": "近くのデバイスまたは信頼済みデバイスはまだありません。",
     "NoPendingPairing": "確認待ちのペアリングリクエストはありません。",
     "Pair": "ペアリング",
