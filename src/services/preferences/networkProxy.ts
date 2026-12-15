@@ -34,7 +34,9 @@ export function createNetworkProxyEnvironment(
   for (const key of PROXY_ENVIRONMENT_KEYS) {
     delete environment[key];
   }
-  if (target === 'git') {
+  // Wiki sync launches Git inside Electron's utility process, which drops
+  // empty values from inherited command-scoped configuration.
+  if (target === 'git' || target === 'wikiBackend') {
     for (const key of Object.keys(environment)) {
       if (/^GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)$/.test(key)) {
         delete environment[key];
