@@ -8,14 +8,14 @@ import type {
   DeviceNetworkService as CoreDeviceNetworkService,
   DeviceRpcHandler,
   FullAgentStorage,
-  LocalDeviceIdentity,
   MemeLoopDuplexStream,
   MemeLoopProtocol,
   PairingSession,
+  PublicDeviceIdentity,
   SyncResult,
   TrustedDeviceRecord,
 } from 'memeloop';
-import type { DeviceCloudConnectionSnapshot } from 'memeloop/device-network';
+import type { createDeviceModelStreamHandler, DeviceCloudConnectionSnapshot, SharedModelAccount } from 'memeloop/device-network';
 import type { BehaviorSubject } from 'rxjs';
 import type { DeviceNetworkListenPorts } from './listenPorts';
 
@@ -41,6 +41,7 @@ export interface DeviceNetworkPersistedSettings {
   };
   cloudConfigurationV1?: HostDeviceNetworkPersistedCloudConfiguration;
   trustedDevicesV1?: TrustedDeviceRecord[];
+  modelSharingV1?: { ownerPeerId: string; peers: string[] };
 }
 
 /** Host-only runtime injection points for Core's device-network service. */
@@ -48,6 +49,7 @@ export interface HostDeviceNetworkRuntimeOptions {
   buildCapabilities?: () => Promise<DeviceCapabilities>;
   rpcHandler?: DeviceRpcHandler;
   syncStorage?: FullAgentStorage;
+  modelSource?: Pick<Parameters<typeof createDeviceModelStreamHandler>[0], 'listAccounts' | 'resolveLocal'>;
 }
 
 /** Core Cloud snapshot plus Desktop-only display metadata. */
@@ -92,7 +94,10 @@ export interface IDeviceNetworkService extends Omit<CoreDeviceNetworkService, 'o
   syncWithDevice(peerId: string, options?: DesktopDeviceSyncOptions): Promise<SyncResult>;
   abortOperation(operationId: string): Promise<void>;
   finishOperation(operationId: string): Promise<void>;
-  getLocalIdentity(): Promise<LocalDeviceIdentity>;
+  getLocalIdentity(): Promise<PublicDeviceIdentity>;
+  listSharedModelAccounts(): Promise<SharedModelAccount[]>;
+  listModelSharingPeers(): Promise<string[]>;
+  setModelSharing(peerId: string, enabled: boolean): Promise<void>;
   authorizeAgentRpc(request: Pick<Parameters<DeviceRpcHandler>[0], 'remotePeerId' | 'presentedGrant'>): Promise<boolean>;
   getCloudConnectionStatus(): Promise<DeviceCloudConnectionStatus>;
   createPairingInvite(): Promise<string>;
@@ -111,6 +116,9 @@ export const DeviceNetworkServiceIPCDescriptor = {
     start: ProxyPropertyType.Function,
     stop: ProxyPropertyType.Function,
     getLocalDevice: ProxyPropertyType.Function,
+    listSharedModelAccounts: ProxyPropertyType.Function,
+    listModelSharingPeers: ProxyPropertyType.Function,
+    setModelSharing: ProxyPropertyType.Function,
     getLocalIdentity: ProxyPropertyType.Function,
     getCloudConnectionStatus: ProxyPropertyType.Function,
     createPairingInvite: ProxyPropertyType.Function,

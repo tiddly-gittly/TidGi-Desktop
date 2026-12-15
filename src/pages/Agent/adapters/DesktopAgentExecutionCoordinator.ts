@@ -9,6 +9,7 @@ import type {
   MemeLoopRunHandle,
   MemeLoopRunStatus,
   RemoteAgentCancelRequest,
+  RemoteAgentContinueRequest,
   RemoteAgentDeleteRequest,
   RemoteAgentExecuteRequest,
   RemoteAgentExecutionCallOptions,
@@ -265,6 +266,7 @@ export function createDesktopAgentExecutionCoordinator(
       const client = remoteClient(target.peerId, operationId);
       const handle = await client.retryTurn({
         conversationId: request.provenance.conversationId,
+        modelConfig: request.modelConfig,
         definitionId: request.provenance.definitionId,
         newTurnId: request.provenance.turnId,
         requestId: request.provenance.requestId,
@@ -301,12 +303,16 @@ export function createDesktopAgentExecutionCoordinator(
     return { runId: handle.runId };
   };
 
-  const continueRemote = async (request: RemoteAgentDeleteRequest, callOptions: RemoteAgentExecutionCallOptions): Promise<RemoteAgentExecutionResult> => {
+  const continueRemote = async (request: RemoteAgentContinueRequest, callOptions: RemoteAgentExecutionCallOptions): Promise<RemoteAgentExecutionResult> => {
     if (request.target.kind !== 'remote') throw new RemoteAgentExecutionError('INVALID_TARGET', false);
     const target = request.target;
     return withRemoteOperation(services, createId, callOptions.signal, async operationId => {
       const client = remoteClient(target.peerId, operationId);
-      const handle = await client.continueConversation({ conversationId: request.provenance.conversationId, requestId: request.provenance.requestId });
+      const handle = await client.continueConversation({
+        conversationId: request.provenance.conversationId,
+        requestId: request.provenance.requestId,
+        modelConfig: request.modelConfig,
+      });
       assertRunHandleCorrelation(handle, request.provenance);
       await waitForAcceptedRun({
         activeRuns,
@@ -605,6 +611,18 @@ async function waitForTerminalCancellation(
     if (!status || status.state === 'completed' || status.state === 'failed' || status.state === 'cancelled') return;
     await abortableDelay(pollIntervalMs, signal);
   }
+}
+
+export function listDesktopExecutionModels(peerId: string, conversationId: string, definitionId: string, signal: AbortSignal) {
+  const services = browserServices();
+  return withRemoteOperation(services, createSecureBrowserUuid, signal, async operationId => {
+    const client = createAgentDeviceRpcClient({
+      peerId,
+      createRequestId: createSecureBrowserUuid,
+      sendRpc: (target, method, parameters) => services.deviceNetwork.sendRpc(target, method, parameters, { operationId }),
+    });
+    return (await client.listExecutionModels({ conversationId, definitionId })).accounts;
+  });
 }
 
 async function withRemoteOperation<Result>(

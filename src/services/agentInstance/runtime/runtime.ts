@@ -32,14 +32,15 @@ import {
   resolveAgentModelRoute,
   ToolApprovalBroker,
 } from 'memeloop';
+import { resolvePeerModelRoute } from 'memeloop/device-network';
 import { initialConversationTitle } from '../conversationTitle';
 
 import { disabledDesktopAgentToolIds, mergeDesktopAgentToolsIntoFrameworkConfig, removeRetiredTools } from '@services/agentDefinition/frameworkConfig';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
-import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
+import type { HostDeviceNetworkRuntimeOptions, IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import { resolveProviderCatalogModel } from '@services/externalAPI/callProviderAPI';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
-import { hasUsableProviderCredentialReference } from '@services/externalAPI/providerCredentials';
+import { hasUsableProviderCredential, hasUsableProviderCredentialReference } from '@services/externalAPI/providerCredentials';
 import { logger } from '@services/libs/log';
 import type { IPreferences } from '@services/preferences/interface';
 import type { DataSource } from 'typeorm';
@@ -280,6 +281,7 @@ export class MemeLoopDesktopRuntime {
       storage: this.storage,
       imageTools: createDesktopImageToolHost(this.options),
       llmProvider: modelBindings.fallbackProvider,
+      resolvePeerModelRoute: selection => resolvePeerModelRoute(this.options.deviceNetworkService, selection),
       resolveModelBindings: async () => {
         const { registry: modelProviderRegistry, defaultModelConfig } = await this.createModelBindings();
         return { modelProviderRegistry, defaultModelConfig };
@@ -352,6 +354,27 @@ export interface DesktopModelBindings {
   smallModelConfig?: AgentModelConfig;
 }
 
+/** Never consult a peer directory when serving inference for another device. */
+export function createDesktopModelSource(externalAPIService: IExternalAPIService): NonNullable<HostDeviceNetworkRuntimeOptions['modelSource']> {
+  const available = async () => {
+    const accounts = (await externalAPIService.getProviderAccounts()).filter(account =>
+      account.enabled !== false && account.models.length > 0 && hasUsableProviderCredentialReference(account)
+    );
+    const usable = await Promise.all(
+      accounts.map(async account => hasUsableProviderCredential(account, account.secretRef ? await externalAPIService.getProviderApiKey(account.providerId) : undefined)),
+    );
+    return accounts.filter((_, index) => usable[index]);
+  };
+  return {
+    listAccounts: available,
+    resolveLocal: async selection => {
+      if (selection.ownerPeerId !== undefined) throw new Error('device_model_not_local');
+      const { registry } = await createDesktopModelBindings(externalAPIService, await available());
+      return resolveAgentModelRoute(registry, selection);
+    },
+  };
+}
+
 export async function resolveDesktopSmallModelRoute(externalAPIService: IExternalAPIService) {
   const { registry, smallModelConfig, defaultModelConfig } = await createDesktopModelBindings(externalAPIService);
   const config = smallModelConfig ?? defaultModelConfig;
@@ -362,9 +385,10 @@ export async function resolveDesktopSmallModelRoute(externalAPIService: IExterna
 /** Build one immutable model-route snapshot for an execution context. */
 export async function createDesktopModelBindings(
   externalAPIService: IExternalAPIService,
+  localAccounts?: Awaited<ReturnType<IExternalAPIService['getProviderAccounts']>>,
 ): Promise<DesktopModelBindings> {
   const [accounts, globalConfig] = await Promise.all([
-    externalAPIService.getProviderAccounts(),
+    localAccounts ?? externalAPIService.getProviderAccounts(),
     externalAPIService.getAIConfig(),
   ]);
   const registry = new ProviderRegistry();
@@ -377,6 +401,7 @@ export async function createDesktopModelBindings(
     const adapter = new MemeLoopDesktopLLMProvider({
       providerId: account.providerId,
       externalAPIService,
+      sharedInference: localAccounts !== undefined,
     });
     registry.register(
       { ownerId: 'tidgi-desktop', kind: 'host' },

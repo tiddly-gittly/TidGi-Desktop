@@ -1,5 +1,6 @@
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
+import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import {
   type AgentModelConfig,
@@ -8,9 +9,11 @@ import {
   type ConversationModelParametersHost,
   type ModelCatalogModel,
   resolveAgentModelConfig,
+  sameModelSelection,
 } from 'memeloop';
 
 interface Options {
+  deviceNetworkService: Pick<IDeviceNetworkService, 'getLocalIdentity' | 'listSharedModelAccounts'>;
   agentInstanceService: Pick<IAgentInstanceService, 'getAgentMetadata' | 'updateAgent'>;
   agentDefinitionService: Pick<IAgentDefinitionService, 'getAgentDef'>;
   externalAPIService: Pick<IExternalAPIService, 'getAIConfig' | 'getProviderAccounts'>;
@@ -39,7 +42,7 @@ function publicModel(model?: ModelCatalogModel): ModelCatalogModel | undefined {
 
 function assertParameterChange(current: ConversationModelParameters, selection: AgentModelConfig): void {
   assertAgentModelConfig(selection);
-  if (selection.providerId !== current.selection.providerId || selection.modelId !== current.selection.modelId) {
+  if (!sameModelSelection(selection, current.selection)) {
     throw new Error('conversation_model_changed');
   }
   const parameters = selection.parameters ?? {};
@@ -63,17 +66,19 @@ export function createDesktopConversationModelParameters(options: Options): Conv
   const get = async (conversationId: string): Promise<ConversationModelParameters> => {
     const agent = await options.agentInstanceService.getAgentMetadata(conversationId);
     if (!agent) throw new Error('conversation_not_found');
-    const [definition, assignments, accounts] = await Promise.all([
+    const [definition, assignments] = await Promise.all([
       options.agentDefinitionService.getAgentDef(agent.agentDefId),
       options.externalAPIService.getAIConfig(),
-      options.externalAPIService.getProviderAccounts(),
     ]);
     const selection = resolveAgentModelConfig({
       definition: definition ?? {},
       instanceDelta: { modelConfig: agent.modelConfig },
       hostDefault: assignments.default,
     });
-    const account = accounts.find(item => item.enabled !== false && item.providerId === selection.providerId);
+    const remote = selection.ownerPeerId !== undefined && selection.ownerPeerId !== (await options.deviceNetworkService.getLocalIdentity()).peerId;
+    const account = remote
+      ? (await options.deviceNetworkService.listSharedModelAccounts()).find(item => item.ownerPeerId === selection.ownerPeerId && item.providerId === selection.providerId)
+      : (await options.externalAPIService.getProviderAccounts()).find(item => item.enabled !== false && item.providerId === selection.providerId);
     const route = account?.models.find(route => route.modelId === selection.modelId);
     const defaults = route?.requestDefaults;
     selection.parameters = {

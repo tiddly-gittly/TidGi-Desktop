@@ -1,14 +1,20 @@
-import type { AgentModelConfig, AgentModelParameters, ModelAssignments, ProviderAccountConfig } from 'memeloop';
-import { useCallback, useEffect, useRef, useState } from 'react';
-
-interface UseAIConfigManagementProps {
-  agentDefId?: string;
-  agentId?: string;
-}
+import { listDesktopExecutionModels } from '@/pages/Agent/adapters/DesktopAgentExecutionCoordinator';
+import { hasUsableProviderCredentialReference } from '@/services/externalAPI/providerCredentials';
+import { type AgentModelConfig, type AgentModelParameters, type ModelAssignments, type ProviderAccountConfig, sameModelSelection } from 'memeloop';
+import type { SharedModelAccount } from 'memeloop/device-network';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type ScopedAIConfigManagementProps =
-  | { agentId: string; agentDefId?: string }
-  | { agentDefId: string; agentId?: string };
+  | { agentId: string; agentDefId: string; snapshotModel?: AgentModelConfig; executionPeerId?: string }
+  | { agentId: string; agentDefId?: string; snapshotModel?: AgentModelConfig; executionPeerId?: undefined }
+  | { agentDefId: string; agentId?: undefined; snapshotModel?: undefined; executionPeerId?: undefined };
+
+type UseAIConfigManagementProps = ScopedAIConfigManagementProps | {
+  agentDefId?: undefined;
+  agentId?: undefined;
+  snapshotModel?: undefined;
+  executionPeerId?: undefined;
+};
 
 export type AIConfigOperation = 'load' | 'update' | 'clear';
 
@@ -42,29 +48,97 @@ interface GlobalAIConfigManagementResult extends AIConfigManagementBase {
 
 /** The renderer API for a definition or instance model override. */
 export interface ScopedAIConfigManagementResult extends AIConfigManagementBase {
+  accounts: SharedModelAccount[];
+  directoryLoading: boolean;
+  refreshSharedAccounts: () => void;
   config: AgentModelConfig | null;
   handleModelChange: (selection: AgentModelConfig) => Promise<void>;
+}
+
+export function selectedAccount(accounts: SharedModelAccount[], config: AgentModelConfig | null) {
+  return accounts.find(account => account.ownerPeerId === config?.ownerPeerId && account.providerId === config?.providerId);
+}
+
+export function catalogModel(account: ProviderAccountConfig | undefined, modelId: string | undefined) {
+  const route = account?.models.find(route => route.modelId === modelId);
+  return account?.catalogProvider?.models.find(model => model.id === modelId) ??
+    account?.catalogProvider?.models.find(model => model.id === route?.wireModelId);
 }
 
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+async function loadScopedModel(agentId?: string, definitionId?: string) {
+  if (agentId) {
+    const agent = await window.service.agentInstance.getAgentMetadata(agentId);
+    if (agent?.modelConfig) return agent.modelConfig;
+    definitionId = agent?.agentDefId;
+  }
+  return definitionId ? (await window.service.agentDefinition.getAgentDef(definitionId))?.modelConfig : undefined;
+}
+
 export function useAIConfigManagement(): GlobalAIConfigManagementResult;
 export function useAIConfigManagement(props: ScopedAIConfigManagementProps): ScopedAIConfigManagementResult;
 export function useAIConfigManagement(props: UseAIConfigManagementProps): GlobalAIConfigManagementResult | ScopedAIConfigManagementResult;
-export function useAIConfigManagement({ agentDefId, agentId }: UseAIConfigManagementProps = {}): GlobalAIConfigManagementResult | ScopedAIConfigManagementResult {
+export function useAIConfigManagement(
+  { agentDefId, agentId, snapshotModel, executionPeerId }: UseAIConfigManagementProps = {},
+): GlobalAIConfigManagementResult | ScopedAIConfigManagementResult {
   const isScoped = agentId !== undefined || agentDefId !== undefined;
   const [loading, setLoading] = useState(true);
   const [globalConfig, setGlobalConfig] = useState<ModelAssignments | null>(null);
   const [scopedConfig, setScopedConfig] = useState<AgentModelConfig | null>(null);
   const [accounts, setAccounts] = useState<ProviderAccountConfig[]>([]);
+  const [localOwner, setLocalOwner] = useState<Pick<SharedModelAccount, 'ownerPeerId' | 'ownerDisplayName'>>();
+  const [directory, setDirectory] = useState<{ key: string; accounts: readonly SharedModelAccount[] }>();
+  const directoryKey = JSON.stringify([executionPeerId, agentId, agentDefId]);
+  const modelAccounts = useMemo(() => [
+    ...(!executionPeerId && localOwner ? accounts.filter(hasUsableProviderCredentialReference).map(account => ({ ...account, ...localOwner })) : []),
+    ...(directory?.key === directoryKey ? directory.accounts : []),
+  ], [accounts, localOwner, executionPeerId, directory, directoryKey]);
+  const [refreshId, setRefreshId] = useState(0);
+  const refreshSharedAccounts = useCallback(() => {
+    setRefreshId(id => id + 1);
+  }, []);
+  useEffect(() => {
+    if (!isScoped) return;
+    const controller = new AbortController();
+    const request = executionPeerId
+      ? listDesktopExecutionModels(executionPeerId, agentId, agentDefId, controller.signal)
+      : window.service.deviceNetwork.listSharedModelAccounts();
+    void request.catch(() => []).then(accounts => {
+      if (!controller.signal.aborted) setDirectory({ key: directoryKey, accounts });
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [isScoped, executionPeerId, agentId, agentDefId, directoryKey, refreshId]);
   const [error, setError] = useState<AIConfigFailure>();
   const [saving, setSaving] = useState(false);
   const scopeKey = `${agentId ?? ''}:${agentDefId ?? ''}`;
   const currentScope = useRef(scopeKey);
   currentScope.current = scopeKey;
   const mutation = useRef(0);
+  const snapshotKey = JSON.stringify(snapshotModel);
+  const loadedSnapshot = useRef(snapshotKey);
+
+  // An open tab can receive a new model while a local edit is pending. Re-read
+  // the committed override after that edit settles, including on rollback.
+  useEffect(() => {
+    if (!agentId || loading || saving || loadedSnapshot.current === snapshotKey) return;
+    let cancelled = false;
+    const operation = mutation.current;
+    void loadScopedModel(agentId).then(model => {
+      if (cancelled || mutation.current !== operation) return;
+      loadedSnapshot.current = snapshotKey;
+      setScopedConfig(model ?? null);
+    }, (error: unknown) => {
+      if (!cancelled) setError({ operation: 'load', error: toError(error) });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId, loading, saving, snapshotKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,33 +151,14 @@ export function useAIConfigManagement({ agentDefId, agentId }: UseAIConfigManage
       try {
         setLoading(true);
         setError(undefined);
-        let agentModelConfig: AgentModelConfig | undefined;
-
-        // Three-tier configuration hierarchy: global < definition < instance
-        // Load global config as base
-        const globalConfig = await window.service.externalAPI.getAIConfig();
-
-        if (agentId) {
-          // Get instance config first
-          const agentInstance = await window.service.agentInstance.getAgentMetadata(agentId);
-          if (agentInstance?.modelConfig) {
-            agentModelConfig = agentInstance.modelConfig;
-          } else if (agentInstance?.agentDefId) {
-            // Auto-resolve agentDefId from agentId and get definition config
-            const agentDefinition = await window.service.agentDefinition.getAgentDef(agentInstance.agentDefId);
-            agentModelConfig = agentDefinition?.modelConfig;
-          }
-        } else if (agentDefId) {
-          // Get definition config
-          const agentDefinition = await window.service.agentDefinition.getAgentDef(agentDefId);
-          agentModelConfig = agentDefinition?.modelConfig;
-        }
-
-        // Definitions and instances persist only one AgentModelConfig. Do not
-        // merge auxiliary global assignments into this scoped view: doing so
-        // makes the UI look editable while updates can only save `default`.
-        const providerAccounts = await window.service.externalAPI.getProviderAccounts();
+        const [globalConfig, agentModelConfig, providerAccounts, device] = await Promise.all([
+          window.service.externalAPI.getAIConfig(),
+          loadScopedModel(agentId, agentDefId),
+          window.service.externalAPI.getProviderAccounts(),
+          isScoped ? window.service.deviceNetwork.getLocalIdentity() : undefined,
+        ]);
         if (cancelled) return;
+        if (device) setLocalOwner({ ownerPeerId: device.peerId, ownerDisplayName: device.deviceName });
         setScopedConfig(agentModelConfig ?? null);
         if (!receivedGlobalUpdate) setGlobalConfig(globalConfig);
         if (!receivedAccountsUpdate) setAccounts(providerAccounts);
@@ -186,16 +241,20 @@ export function useAIConfigManagement({ agentDefId, agentId }: UseAIConfigManage
         : { parameters: globalConfig.default.parameters }),
     });
   }, [globalConfig?.default?.parameters, updateGlobalSelection]);
+  const inheritedConfig = scopedConfig ?? globalConfig?.default;
+  const effectiveConfig = inheritedConfig && !inheritedConfig.ownerPeerId
+    ? { ...inheritedConfig, ownerPeerId: localOwner?.ownerPeerId }
+    : inheritedConfig;
   const handleScopedModelChange = useCallback(async (selection: AgentModelConfig) => {
     const operation = ++mutation.current;
     const previousConfig = scopedConfig;
     const updatedConfig: AgentModelConfig = {
       ...selection,
-      parameters: selection.parameters ?? (scopedConfig ?? globalConfig?.default)?.parameters,
+      ownerPeerId: selection.ownerPeerId ?? localOwner?.ownerPeerId,
+      parameters: selection.parameters ?? effectiveConfig?.parameters,
     };
-    const model = accounts.find(account => account.providerId === selection.providerId)?.catalogProvider?.models.find(model => model.id === selection.modelId);
-    const previousSelection = scopedConfig ?? globalConfig?.default;
-    const modelChanged = previousSelection?.providerId !== selection.providerId || previousSelection?.modelId !== selection.modelId;
+    const model = catalogModel(selectedAccount(modelAccounts, updatedConfig), updatedConfig.modelId);
+    const modelChanged = !sameModelSelection(effectiveConfig, updatedConfig);
     if (modelChanged && updatedConfig.parameters?.reasoningEffort && model && !model.reasoningEfforts?.includes(updatedConfig.parameters.reasoningEffort)) {
       updatedConfig.parameters = { ...updatedConfig.parameters };
       delete updatedConfig.parameters.reasoningEffort;
@@ -226,7 +285,7 @@ export function useAIConfigManagement({ agentDefId, agentId }: UseAIConfigManage
     } finally {
       if (currentScope.current === scopeKey && mutation.current === operation) setSaving(false);
     }
-  }, [scopedConfig, globalConfig?.default, accounts, scopeKey, updateScopedConfig]);
+  }, [scopedConfig, effectiveConfig, localOwner, modelAccounts, scopeKey, updateScopedConfig]);
   const handleParametersChange = useCallback(async (parameters: AgentModelParameters) => {
     const config = isScoped ? scopedConfig ?? globalConfig?.default : globalConfig?.default;
     if (!config) return;
@@ -314,7 +373,10 @@ export function useAIConfigManagement({ agentDefId, agentId }: UseAIConfigManage
   if (isScoped) {
     return {
       ...baseResult,
-      config: scopedConfig ?? globalConfig?.default ?? null,
+      accounts: modelAccounts,
+      directoryLoading: directory?.key !== directoryKey,
+      refreshSharedAccounts,
+      config: effectiveConfig ?? null,
       handleModelChange: handleScopedModelChange,
     };
   }

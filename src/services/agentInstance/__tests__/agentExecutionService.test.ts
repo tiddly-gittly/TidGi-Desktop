@@ -274,11 +274,49 @@ describe('AgentInstanceService durable execution IPC', () => {
       dataSource: { getRepository: () => ({ findOne: async () => null }) },
       getDurableAgentRuntime,
     });
-    const request = await service.prepareAgentDeviceRpcRunTurn({ target: { kind: 'remote', peerId: 'MWC' }, provenance, message: 'continue here' });
-    expect(request).toMatchObject({ ...provenance, message: 'continue here', userMessage: { content: 'continue here' } });
+    const modelConfig = { ownerPeerId: 'provider-host', providerId: 'shared', modelId: 'test' };
+    const request = await service.prepareAgentDeviceRpcRunTurn({ target: { kind: 'remote', peerId: 'MWC' }, provenance, message: 'continue here', modelConfig });
+    expect(request).toMatchObject({ ...provenance, modelConfig, message: 'continue here', userMessage: { content: 'continue here' } });
     expect(getAgentDef).not.toHaveBeenCalled();
     await expect(service.executeAgentRun(request)).rejects.toThrow('agent definition not found');
     expect(getDurableAgentRuntime).not.toHaveBeenCalled();
+  });
+
+  it('pins a local default to the controller and never substitutes it for a selected remote owner', async () => {
+    const service = Object.create(AgentInstanceService.prototype) as AgentInstanceService;
+    const selection = { providerId: 'shared', modelId: 'model' };
+    const getAgentMetadata = vi.fn().mockResolvedValue({ agentDefId: 'definition' });
+    const getAIConfig = vi.fn().mockResolvedValue({ default: selection });
+    const updateAgent = vi.fn();
+    Object.assign(service, {
+      getAgentMetadata,
+      updateAgent,
+      agentDefinitionService: { getAgentDef: vi.fn().mockResolvedValue(undefined) },
+      externalAPIService: { getAIConfig },
+      deviceNetworkService: { getLocalIdentity: vi.fn().mockResolvedValue({ peerId: 'controller' }) },
+    });
+    const pinned = { ...selection, ownerPeerId: 'controller' };
+    expect(await service.pinConversationModelConfig('chat')).toEqual(pinned);
+    expect(updateAgent).toHaveBeenCalledWith('chat', { modelConfig: pinned });
+    const remote = { ...selection, ownerPeerId: 'owner', parameters: { temperature: 0.3 } };
+    getAgentMetadata.mockResolvedValue({ agentDefId: 'definition', modelConfig: remote });
+    expect(await service.pinConversationModelConfig('chat')).toEqual(remote);
+    expect(updateAgent).toHaveBeenCalledOnce();
+    expect(getAIConfig).toHaveBeenCalledOnce();
+  });
+
+  it('admits a pinned peer model with no local model configuration', async () => {
+    const service = Object.create(AgentInstanceService.prototype) as AgentInstanceService;
+    const modelConfig = { ownerPeerId: 'owner', providerId: 'shared', modelId: 'model' };
+    const sendMessage = vi.fn().mockResolvedValue({ runId: 'run' });
+    Object.assign(service, {
+      getAgentMetadata: vi.fn().mockResolvedValue({ agentDefId: 'definition' }),
+      agentDefinitionService: { getAgentDef: vi.fn().mockResolvedValue({ id: 'definition' }) },
+      deviceNetworkService: { getLocalIdentity: vi.fn().mockResolvedValue({ peerId: 'execution-host' }) },
+      getDurableAgentRuntime: vi.fn().mockResolvedValue({ sendMessage }),
+    });
+    await service.executeAgentRun({ conversationId: 'chat', definitionId: 'definition', requestId: 'request', turnId: 'turn', message: 'test', modelConfig });
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ modelConfig }));
   });
 
   it('rejects a renderer run whose conversation definition does not match', async () => {

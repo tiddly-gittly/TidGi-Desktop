@@ -1,11 +1,33 @@
 import { AGENT_RUN_ERROR_MESSAGE_KEYS, createAgentRunError, extractAgentRunError, type SyncResult } from 'memeloop';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createDesktopAgentExecutionCoordinator, type DesktopAgentExecutionCoordinatorServices } from '../DesktopAgentExecutionCoordinator';
+import { createDesktopAgentExecutionCoordinator, type DesktopAgentExecutionCoordinatorServices, listDesktopExecutionModels } from '../DesktopAgentExecutionCoordinator';
+
+const modelConfig = { ownerPeerId: 'peer-windows', providerId: 'work', modelId: 'fast', parameters: { temperature: 0.2 } };
 
 describe('DesktopAgentExecutionCoordinator', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('queries a remote-only definition with the conversation scope and cancels its IPC operation', async () => {
+    const network = window.service.deviceNetwork;
+    const response = Promise.withResolvers<{ accounts: [] }>();
+    const send = vi.mocked(network.sendRpc).mockReturnValueOnce(response.promise);
+    const controller = new AbortController();
+    const directory = listDesktopExecutionModels('peer-mwc', 'synced-chat', 'mwc-only', controller.signal);
+    await vi.waitFor(() => {
+      expect(send).toHaveBeenCalledWith('peer-mwc', 'memeloop.agent.listExecutionModels', {
+        conversationId: 'synced-chat',
+        definitionId: 'mwc-only',
+      }, { operationId: expect.any(String) });
+    });
+    const operationId = send.mock.calls.at(-1)?.[3]?.operationId;
+    controller.abort();
+    expect(network.abortOperation).toHaveBeenCalledWith(operationId);
+    response.resolve({ accounts: [] });
+    await expect(directory).resolves.toEqual([]);
+    expect(network.finishOperation).toHaveBeenCalledWith(operationId);
   });
 
   it('admits the next draft while polling and stops only the running turn', async () => {
@@ -48,6 +70,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
     const coordinator = createDesktopAgentExecutionCoordinator('peer-local', { createId: sequentialIds(), pollIntervalMs: 1, services });
     const result = await coordinator.continueConversation({
       target: kind === 'local' ? { kind: 'local' } : { kind: 'remote', peerId: 'peer-remote' },
+      modelConfig,
       provenance: provenanceOf('turn-1', 'request-1'),
     });
     expect(result.runId).toBe(kind === 'local' ? 'run-1' : 'remote-run');
@@ -59,6 +82,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
       expect(services.agentInstance.continueAgentConversation).not.toHaveBeenCalled();
       expect(services.deviceNetwork.sendRpc).toHaveBeenCalledWith('peer-remote', 'memeloop.agent.continueConversation', {
         conversationId: 'conversation-1',
+        modelConfig,
         requestId: 'request-1',
       }, expect.anything());
     }
@@ -506,6 +530,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
     });
     await expect(coordinator.retry({
       target: { kind: 'remote', peerId: 'peer-remote' },
+      modelConfig,
       provenance: provenanceOf('replacement-turn', 'retry-request'),
       sourceTurnId: 'source-turn',
     })).resolves.toEqual({ runId: 'remote-run', synchronization: 'degraded' });
@@ -521,6 +546,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
     const calls = vi.mocked(services.deviceNetwork.sendRpc).mock.calls;
     expect(calls.find(call => call[1] === 'memeloop.chat.retryTurn')?.[2]).toEqual({
       conversationId: 'conversation-1',
+      modelConfig,
       definitionId: 'definition-1',
       newTurnId: 'replacement-turn',
       requestId: 'retry-request',

@@ -166,6 +166,7 @@
   },
   "DeviceNetwork": {
     "AcceptPairing": "Accepter",
+    "ShareModels": "Partager les modèles de cet appareil",
     "CloudAccessToken": "Jeton d’accès au cloud",
     "CloudConfigured": "Connecté à {{cloudUrl}}. Le jeton enregistré est chiffré par le système d’exploitation.",
     "CloudConnect": "Connecter",

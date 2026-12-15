@@ -523,7 +523,7 @@ export class ExternalAPIService implements IExternalAPIService {
 
   async *generatePortableLlm(
     request: PortableLlmRequest,
-    options?: { agentInstanceId?: string; awaitLogs?: boolean; requestTimeoutMs?: number },
+    options?: { agentInstanceId?: string; awaitLogs?: boolean; omitLogs?: boolean; requestTimeoutMs?: number },
   ): AsyncGenerator<PortableLlmStreamPart, void, unknown> {
     assertPortableLlmRequest(request);
     const { requestId, controller } = this.prepareAIRequest();
@@ -556,7 +556,7 @@ export class ExternalAPIService implements IExternalAPIService {
         apiMode: request.apiMode,
         messageCount: request.messages.length,
       };
-      const logStart = this.logAPICall(requestId, 'streaming', 'start', {
+      const logStart = options?.omitLogs ? undefined : this.logAPICall(requestId, 'streaming', 'start', {
         agentInstanceId: options?.agentInstanceId,
         requestMetadata: {
           providerId: request.providerId,
@@ -566,7 +566,7 @@ export class ExternalAPIService implements IExternalAPIService {
         },
         requestPayload: loggedRequest,
       });
-      loggingStarted = true;
+      loggingStarted = !options?.omitLogs;
       if (options?.awaitLogs) await logStart;
       else void logStart;
 
@@ -579,9 +579,10 @@ export class ExternalAPIService implements IExternalAPIService {
       for await (const part of result) {
         signal.throwIfAborted();
         assertPortableLlmStreamPart(part);
-        if (part.type === 'text-delta') responseText += part.text;
+        if (loggingStarted && part.type === 'text-delta') responseText += part.text;
         yield part;
       }
+      if (!loggingStarted) return;
       const logDone = this.logAPICall(requestId, 'streaming', 'done', {
         responseContent: responseText,
       });

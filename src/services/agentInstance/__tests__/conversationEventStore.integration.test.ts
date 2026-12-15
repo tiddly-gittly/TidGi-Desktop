@@ -1249,7 +1249,44 @@ describe('Desktop canonical conversation event store', () => {
     expect((await dataSource.getRepository(AgentInstanceEntity).findOneByOrFail({ id: 'conversation' })).name).toBe('high');
   });
 
+  it('materializes a remote send default once and keeps unrelated instance settings through a rebuild', async () => {
+    const { AgentInstanceService } = await import('../index');
+    const service = Object.create(AgentInstanceService.prototype) as InstanceType<typeof AgentInstanceService>;
+    const selection = { providerId: 'preset', modelId: 'logical', parameters: { temperature: 0.2 } };
+    const getAIConfig = vi.fn().mockResolvedValue({ default: selection });
+    Object.assign(service, {
+      dataSource,
+      agentInstanceRepository: dataSource.getRepository(AgentInstanceEntity),
+      agentMessageRepository: dataSource.getRepository(AgentInstanceMessageEntity),
+      attachmentUploadStore: {},
+      deviceNetworkService: { getLocalIdentity: async () => ({ peerId: 'desktop' }) },
+      agentDefinitionService: { getAgentDef: async () => undefined },
+      externalAPIService: { getAIConfig },
+      agentBrowserService: { tabs$: { observed: false } },
+      notifyAgentUpdate: vi.fn(),
+    });
+    await appendLocalConversationEvent(dataSource, {
+      kind: 'metadataPatch',
+      eventId: 'metadata:unrelated',
+      conversationId: 'conversation',
+      originNodeId: 'desktop',
+      timestamp: 2,
+      patch: { instanceDelta: { unrelatedSetting: true } },
+    });
+    expect((await service.getAgentMetadata('conversation'))?.modelConfig).toBeUndefined();
+    const modelConfig = { ...selection, ownerPeerId: 'desktop' };
+    expect(await service.pinConversationModelConfig('conversation')).toEqual(modelConfig);
+    await rebuildConversationEventProjection(dataSource, 'conversation');
+    expect(await getConversationMeta(dataSource, 'mobile', 'conversation')).toMatchObject({ instanceDelta: { modelConfig, unrelatedSetting: true } });
+    getAIConfig.mockResolvedValue({ default: { ...selection, providerId: 'changed' } });
+    expect(await service.pinConversationModelConfig('conversation')).toEqual(modelConfig);
+    expect(getAIConfig).toHaveBeenCalledOnce();
+    expect(await dataSource.getRepository(ConversationEventEntity).count()).toBe(3);
+  });
+
   it('projects and replays MWC-only conversations without installing a local profile', async () => {
+    const modelConfig = { ownerPeerId: 'peer-model', providerId: 'shared', modelId: 'model', parameters: { temperature: 0.2 } };
+    const instanceDelta = { modelConfig, unrelatedSetting: true };
     const metadata: ConversationEvent = {
       kind: 'metadataPatch',
       eventId: 'remote-metadata',
@@ -1258,7 +1295,7 @@ describe('Desktop canonical conversation event store', () => {
       originSequence: 1,
       lamportClock: 1,
       timestamp: 1,
-      patch: { definitionId: 'personal-mjs', executionPeerId: 'MWC', title: 'Remote chat' },
+      patch: { definitionId: 'personal-mjs', executionPeerId: 'MWC', title: 'Remote chat', instanceDelta },
     };
     await insertConversationEventsIfAbsent(dataSource, [
       metadata,
@@ -1271,7 +1308,7 @@ describe('Desktop canonical conversation event store', () => {
       }),
     ]);
     const conversationId = metadata.conversationId;
-    const expected = { conversationId, definitionId: 'personal-mjs', executionPeerId: 'MWC', title: 'Remote chat', messageCount: 1 };
+    const expected = { conversationId, definitionId: 'personal-mjs', executionPeerId: 'MWC', title: 'Remote chat', messageCount: 1, instanceDelta };
     for (const rebuild of [false, true]) {
       if (rebuild) await rebuildConversationEventProjection(dataSource, conversationId);
       expect(await getConversationMeta(dataSource, 'desktop', conversationId)).toMatchObject(expected);
@@ -1279,6 +1316,7 @@ describe('Desktop canonical conversation event store', () => {
         .toMatchObject({ items: [expected] });
       const instance = await dataSource.getRepository(AgentInstanceEntity).findOneOrFail({ where: { id: conversationId }, relations: { agentDefinition: true } });
       expect(instance.agentDefId).toBe('personal-mjs');
+      expect(instance.modelConfig).toEqual(modelConfig);
       expect(instance.agentDefinition).toBeNull();
       expect(await getMessage(dataSource.getRepository(AgentInstanceMessageEntity), 'remote-user')).toMatchObject({ conversationId, content: 'remote-user' });
       expect(await dataSource.getRepository(AgentDefinitionEntity).count()).toBe(1);

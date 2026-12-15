@@ -243,7 +243,7 @@ export interface IExternalAPIService {
    */
   generatePortableLlm(
     request: PortableLlmRequest,
-    options?: { agentInstanceId?: string; awaitLogs?: boolean; requestTimeoutMs?: number },
+    options?: { agentInstanceId?: string; awaitLogs?: boolean; omitLogs?: boolean; requestTimeoutMs?: number },
   ): AsyncIterable<PortableLlmStreamPart>;
 
   /**

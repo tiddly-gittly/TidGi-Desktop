@@ -1,9 +1,12 @@
+import { listDesktopExecutionModels } from '@/pages/Agent/adapters/DesktopAgentExecutionCoordinator';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { AgentModelConfig, ModelAssignments, ProviderAccountConfig } from 'memeloop';
 import { BehaviorSubject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAIConfigManagement } from '../useAIConfigManagement';
+
+vi.mock('@/pages/Agent/adapters/DesktopAgentExecutionCoordinator', () => ({ listDesktopExecutionModels: vi.fn() }));
 
 const assignments: ModelAssignments = {
   default: {
@@ -176,6 +179,7 @@ describe('useAIConfigManagement', () => {
     await act(async () => result.current.handleModelChange({ providerId: 'openai-main', modelId: 'fast' }));
     expect(updateAgent).toHaveBeenCalledWith('conversation-1', {
       modelConfig: {
+        ownerPeerId: 'test-peer-id',
         providerId: 'openai-main',
         modelId: 'fast',
         parameters: { temperature: 0.3, reasoningEffort: 'medium' },
@@ -188,6 +192,7 @@ describe('useAIConfigManagement', () => {
       expect(reloaded.result.current.loading).toBe(false);
     });
     expect(reloaded.result.current.config).toEqual({
+      ownerPeerId: 'test-peer-id',
       providerId: 'openai-main',
       modelId: 'fast',
       parameters: { temperature: 0.3, reasoningEffort: 'medium' },
@@ -216,6 +221,44 @@ describe('useAIConfigManagement', () => {
     expect(result.current.config?.modelId).toBe('reasoning');
   });
 
+  it.each(['resolve', 'reject'] as const)('refreshes a synced override after a concurrent local save (%s)', async outcome => {
+    const initial = { ...assignments.default!, ownerPeerId: 'mac' };
+    let persisted = initial;
+    const save = Promise.withResolvers<undefined>();
+    const getAgentMetadata = vi.fn(async () => ({ modelConfig: persisted }));
+    Object.defineProperty(window.service, 'agentInstance', {
+      value: { getAgentMetadata, updateAgent: vi.fn(() => save.promise) },
+      writable: true,
+    });
+    const { result, rerender } = renderHook((snapshotModel: AgentModelConfig) => useAIConfigManagement({ agentId: 'chat', snapshotModel }), {
+      initialProps: initial,
+    });
+    await waitFor(() => {
+      expect(result.current.config).toEqual(initial);
+    });
+    persisted = { ...initial, ownerPeerId: 'windows' };
+    rerender(persisted);
+    await waitFor(() => {
+      expect(result.current.config).toEqual(persisted);
+    });
+    let completion!: Promise<void>;
+    act(() => {
+      completion = result.current.handleParametersChange({ temperature: 0.1 }).catch(() => undefined);
+    });
+    persisted = { ...persisted, parameters: { temperature: 0.5 } };
+    rerender(persisted);
+    expect(result.current.config?.parameters?.temperature).toBe(0.1);
+    await act(async () => {
+      if (outcome === 'reject') save.reject(new Error('failed'));
+      else save.resolve(undefined);
+      await completion;
+    });
+    await waitFor(() => {
+      expect(result.current.config).toEqual(persisted);
+    });
+    expect(result.current.saving).toBe(false);
+  });
+
   it('follows inherited defaults until parameters are saved to the current conversation', async () => {
     let persisted: AgentModelConfig | undefined;
     const updateAgent = vi.fn(async (_id: string, update: { modelConfig: AgentModelConfig }) => {
@@ -240,7 +283,7 @@ describe('useAIConfigManagement', () => {
       })
     );
     expect(updateAgent).toHaveBeenCalledWith('conversation-1', {
-      modelConfig: { ...assignments.default, modelId: 'fast', parameters: { ...assignments.default?.parameters, reasoningEffort: 'low' } },
+      modelConfig: { ...assignments.default, ownerPeerId: 'test-peer-id', modelId: 'fast', parameters: { ...assignments.default?.parameters, reasoningEffort: 'low' } },
     });
     expect(updateDefaultAIConfig).not.toHaveBeenCalled();
     act(() => {
@@ -274,7 +317,7 @@ describe('useAIConfigManagement', () => {
     await act(async () => {
       resolveFirst({ modelConfig: assignments.default! });
     });
-    expect(result.current.config).toEqual(secondConfig);
+    expect(result.current.config).toEqual({ ...secondConfig, ownerPeerId: 'test-peer-id' });
   });
 
   it('drops incompatible settings on model change while preserving unrelated parameters', async () => {
@@ -308,8 +351,78 @@ describe('useAIConfigManagement', () => {
     });
     await act(async () => result.current.handleModelChange({ providerId: 'openai-main', modelId: 'fast' }));
     expect(updateAgent).toHaveBeenCalledWith('conversation-1', {
-      modelConfig: { providerId: 'openai-main', modelId: 'fast', parameters: { topP: 0.95 } },
+      modelConfig: { ownerPeerId: 'test-peer-id', providerId: 'openai-main', modelId: 'fast', parameters: { topP: 0.95 } },
     });
+  });
+
+  it('uses only the selected device’s parameter limits and retains the owner when editing', async () => {
+    const remote = {
+      ...accounts[0],
+      secretRef: undefined,
+      ownerPeerId: 'windows',
+      ownerDisplayName: 'Windows',
+      catalogProvider: {
+        id: 'custom',
+        name: 'Custom',
+        env: [],
+        models: [{ id: 'gpt-5.6', name: 'Reasoning', attachment: false, reasoning: true, toolCall: true, temperature: false }],
+      },
+    };
+    vi.mocked(window.service.deviceNetwork.listSharedModelAccounts).mockResolvedValueOnce([remote]);
+    const updateAgent = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.service, 'agentInstance', {
+      value: { getAgentMetadata: vi.fn().mockResolvedValue({ modelConfig: assignments.default }), updateAgent },
+      writable: true,
+    });
+    const { result } = renderHook(() => useAIConfigManagement({ agentId: 'conversation-1' }));
+    await waitFor(() => {
+      expect(result.current.accounts.map(account => account.ownerPeerId)).toEqual(['test-peer-id', 'windows']);
+    });
+    const selection = { providerId: 'openai-main', modelId: 'reasoning', ownerPeerId: 'windows' };
+    await act(async () => result.current.handleModelChange(selection));
+    expect(result.current.config?.parameters?.temperature).toBeUndefined();
+    await act(async () => result.current.handleParametersChange({ maxOutputTokens: 512 }));
+    expect(updateAgent).toHaveBeenLastCalledWith('conversation-1', { modelConfig: { ...selection, parameters: { maxOutputTokens: 512 } } });
+  });
+
+  it('shows only the execution host’s directory and cancels earlier targets without replacing the local default', async () => {
+    const remote = { ...accounts[0], secretRef: undefined, ownerPeerId: 'windows', ownerDisplayName: 'Windows' };
+    const first = Promise.withResolvers<typeof remote[]>();
+    const list = vi.mocked(listDesktopExecutionModels);
+    list.mockReturnValueOnce(first.promise).mockResolvedValueOnce([remote]).mockRejectedValueOnce(new Error('offline'));
+    Object.defineProperty(window.service, 'agentInstance', {
+      value: { getAgentMetadata: vi.fn().mockResolvedValue({ id: 'chat' }) },
+      writable: true,
+    });
+    const { result, rerender } = renderHook((executionPeerId: string | undefined) => useAIConfigManagement({ agentId: 'chat', agentDefId: 'definition', executionPeerId }), {
+      initialProps: 'old-host',
+    });
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+    expect(result.current.accounts).toEqual([]);
+    expect(list).toHaveBeenCalledWith('old-host', 'chat', 'definition', expect.any(AbortSignal));
+    rerender('mwc');
+    expect(list.mock.calls[0][3].aborted).toBe(true);
+    await waitFor(() => {
+      expect(result.current.accounts).toEqual([remote]);
+    });
+    await act(async () => {
+      first.resolve([]);
+    });
+    expect(result.current.accounts).toEqual([remote]);
+    expect(result.current.config?.ownerPeerId).toBe('test-peer-id');
+    rerender('offline');
+    expect(result.current.accounts).toEqual([]);
+    await waitFor(() => {
+      expect(result.current.directoryLoading).toBe(false);
+    });
+    expect(result.current.accounts).toEqual([]);
+    rerender(undefined);
+    await waitFor(() => {
+      expect(result.current.directoryLoading).toBe(false);
+    });
+    expect(result.current.accounts.map(account => account.ownerPeerId)).toEqual(['test-peer-id']);
   });
 
   it('does not roll back another conversation when an earlier save fails', async () => {

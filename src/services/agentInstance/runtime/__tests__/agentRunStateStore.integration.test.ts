@@ -384,6 +384,15 @@ describe('DesktopAgentRunStateStore atomic retry', () => {
     ).toMatchObject({ turnId: input.candidateRun.turnId });
   });
 
+  it('retains the pinned model on atomic retry after reopening the store', async () => {
+    const source = await appendSourceUserMessage(dataSource);
+    const input = createAtomicRetryInput(source);
+    const pendingSend = { message: source.content, order: 1, modelConfig: { ownerPeerId: 'owner', providerId: 'shared', modelId: 'model' } };
+    await store.retryTurnAtomic({ ...input, candidateRun: { ...input.candidateRun, pendingSend } });
+    const recovered = await new DesktopAgentRunStateStore(dataSource).get(input.candidateRun.runId);
+    expect(recovered?.pendingSend).toEqual(pendingSend);
+  });
+
   it('rejects source drift before creating the durable run or retry events', async () => {
     const source = await appendSourceUserMessage(dataSource);
     const input = createAtomicRetryInput(source);

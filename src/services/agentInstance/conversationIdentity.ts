@@ -6,8 +6,8 @@ export function changedConversationIdentities(events: readonly ConversationEvent
   const ids = new Set<string>();
   for (const event of events) {
     if (event.kind !== 'metadataPatch') continue;
-    const { title, shortName, avatar, definitionId, executionPeerId } = event.patch;
-    if ([title, shortName, avatar, definitionId, executionPeerId].some(value => value !== undefined)) ids.add(event.conversationId);
+    const { title, shortName, avatar, definitionId, executionPeerId, instanceDelta } = event.patch;
+    if ([title, shortName, avatar, definitionId, executionPeerId, instanceDelta].some(value => value !== undefined)) ids.add(event.conversationId);
   }
   return [...ids];
 }

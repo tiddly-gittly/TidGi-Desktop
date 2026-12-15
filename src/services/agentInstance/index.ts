@@ -54,9 +54,11 @@ import {
   type AgentInstanceMetadataUpdate,
   type AgentInstanceState,
   type AgentManagementCallOptions,
+  type AgentModelConfig,
   type AgentRunError,
   AgentRunFailure,
   type AgentRuntimeView,
+  assertAgentModelConfig,
   type AttachmentReference,
   type ChatMessage,
   type CompactionCandidatePage,
@@ -1035,6 +1037,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         patch: {
           title: agent.name ?? agent.agentDefId,
           executionPeerId: originNodeId,
+          ...(agent.modelConfig && { instanceDelta: { modelConfig: agent.modelConfig } }),
           definitionId: agent.agentDefId,
           isUserInitiated: options?.isUserInitiated ?? !agent.volatile,
         },
@@ -1067,6 +1070,19 @@ export class AgentInstanceService implements IAgentInstanceService {
       timestamp: Date.now(),
       patch: { executionPeerId },
     });
+  }
+
+  /** Only remote sends materialize an inherited default, before the coordinator syncs metadata. */
+  public async pinConversationModelConfig(conversationId: string): Promise<AgentModelConfig | undefined> {
+    const agent = await this.getAgentMetadata(conversationId);
+    if (!agent) throw new Error('conversation_not_found');
+    const selection = agent.modelConfig ?? (await this.agentDefinitionService.getAgentDef(agent.agentDefId))?.modelConfig ??
+      (await this.externalAPIService.getAIConfig()).default;
+    if (!selection) return undefined;
+    assertAgentModelConfig(selection);
+    const modelConfig = { ...selection, ownerPeerId: selection.ownerPeerId ?? await this.getLocalNodeId() };
+    if (!agent.modelConfig?.ownerPeerId) await this.updateAgent(conversationId, { modelConfig });
+    return modelConfig;
   }
 
   public async getAgentMessagePage(
@@ -1419,7 +1435,7 @@ export class AgentInstanceService implements IAgentInstanceService {
       const { name, avatarUrl, ...changes } = data;
       if (avatarUrl !== undefined) await this.uploadAgentAvatar(agentId, avatarUrl);
       let updatedAgent: AgentRuntimeView;
-      if (name === undefined) {
+      if (name === undefined && changes.modelConfig === undefined) {
         updatedAgent = await withAgentTransaction(
           this.dataSource!,
           manager => repo.updateAgent(manager.getRepository(AgentInstanceEntity), manager.getRepository(AgentInstanceMessageEntity), agentId, changes),
@@ -1429,7 +1445,20 @@ export class AgentInstanceService implements IAgentInstanceService {
         updatedAgent = await withAgentTransaction(this.dataSource!, async manager => {
           const agents = manager.getRepository(AgentInstanceEntity);
           await repo.updateAgent(agents, manager.getRepository(AgentInstanceMessageEntity), agentId, changes);
-          await writeConversationTitle(manager, agentId, originNodeId, name);
+          if (name !== undefined) await writeConversationTitle(manager, agentId, originNodeId, name);
+          if (changes.modelConfig !== undefined) {
+            assertAgentModelConfig(changes.modelConfig);
+            const current = await manager.findOneBy(ConversationMetadataFieldEntity, { conversationId: agentId, field: 'instanceDelta' });
+            const delta = current ? JSON.parse(current.valueJson) as Record<string, unknown> : {};
+            await conversationEventStore.appendLocalConversationEventsInTransaction(manager, [{
+              kind: 'metadataPatch',
+              eventId: `metadata:model:${crypto.randomUUID()}`,
+              conversationId: agentId,
+              originNodeId,
+              timestamp: Date.now(),
+              patch: { instanceDelta: { ...delta, modelConfig: changes.modelConfig } },
+            }]);
+          }
           return (await repo.getAgentMetadata(agents, agentId))!;
         });
         if (this.agentBrowserService.tabs$.observed) await this.agentBrowserService.updateTabsObservable();
@@ -1800,7 +1829,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     }
     const definition = await this.agentDefinitionService.getAgentDef(request.definitionId);
     if (!definition) throw new Error('agent definition not found');
-    const instanceModel = agent.modelConfig;
+    const instanceModel = request.modelConfig ?? agent.modelConfig;
     if (instanceModel === undefined && definition.modelConfig === undefined) {
       const globalModel = (await this.externalAPIService.getAIConfig()).default;
       if (!globalModel?.providerId || !globalModel.modelId) {
@@ -1855,7 +1884,9 @@ export class AgentInstanceService implements IAgentInstanceService {
     if (request.attachment?.kind === 'committed') {
       await this.assertAgentAttachmentAuthorized(provenance.conversationId, request.attachment.reference, false);
     }
-    return this.createAgentDeviceRpcRunTurn(request);
+    const modelConfig = request.modelConfig ?? (request.target.kind === 'remote' ? await this.pinConversationModelConfig(provenance.conversationId) : undefined);
+    if (modelConfig) assertAgentModelConfig(modelConfig);
+    return { ...await this.createAgentDeviceRpcRunTurn(request), ...(modelConfig && { modelConfig }) };
   }
 
   public async prepareAgentDeviceRpcRunTurnForRenderer(

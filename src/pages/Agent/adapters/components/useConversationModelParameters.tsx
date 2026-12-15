@@ -1,11 +1,10 @@
-import type { ScopedAIConfigManagementResult } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
+import { catalogModel, type ScopedAIConfigManagementResult, selectedAccount } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
 import { type ComposerAction, getModelParameterFields, getReasoningEffortLabels, ModelParameterFields } from '@memeloop/react-ui/agent';
 import TuneIcon from '@mui/icons-material/Tune';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import type { AgentModelParameters } from 'memeloop';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { catalogModel } from './CompactModelSelector';
 
 export function useConversationModelParameters(
   configManagement: ScopedAIConfigManagementResult,
@@ -16,10 +15,10 @@ export function useConversationModelParameters(
   const [parameters, setParameters] = useState<AgentModelParameters>({});
   const { accounts, config } = configManagement;
   const busy = disabled || configManagement.loading || configManagement.saving;
-  const account = accounts.find(account => account.providerId === config?.providerId);
+  const account = selectedAccount(accounts, config);
   const provider = account?.catalogProvider;
   const selectedCatalogModel = catalogModel(account, config?.modelId);
-  const parameterContext = JSON.stringify([config?.providerId, config?.modelId]);
+  const parameterContext = JSON.stringify([config?.ownerPeerId, config?.providerId, config?.modelId]);
   const currentParameterContext = useRef(parameterContext);
   currentParameterContext.current = parameterContext;
   useEffect(() => {

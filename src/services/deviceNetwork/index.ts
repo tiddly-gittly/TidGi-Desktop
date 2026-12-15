@@ -23,22 +23,27 @@ import {
   signDeviceIdentityPayload,
 } from '@memeloop/libp2p';
 import {
+  AGENT_DEVICE_RPC_METHODS,
   assertDeviceRpcRequest,
   buildDeviceHeartbeatMessage,
   type CloudDeviceClient,
   CloudDeviceFetchClient,
   type CloudDeviceRecord,
   cloudRecordToDevice,
+  createDeviceModelStreamHandler,
   type Device,
+  DEVICE_MODEL_PROTOCOL,
   type DeviceCapabilities,
   type DeviceCloudCommitFence,
   DeviceCloudConnectionCoordinator,
   type DeviceCloudConnectionSnapshot,
   type DeviceConnectionGrant,
   type DeviceConnectionGrantStringScope,
+  type DeviceModelStreamHandler,
   type DeviceRpcHandler,
   type DeviceTrustStore,
   encodeDevicePairingInvite,
+  listSharedModelAccounts,
   type LocalDeviceIdentity,
   type LocalPairingRequestOptions,
   LocalTrustDeviceAuthorizer,
@@ -46,6 +51,8 @@ import {
   type MemeLoopProtocol,
   MutableDeviceAuthorizer,
   type PairingSession,
+  type PublicDeviceIdentity,
+  type SharedModelAccount,
   StandardDeviceCloudConnectionAdapter,
   type SyncResult,
   type TrustedDeviceRecord,
@@ -152,6 +159,7 @@ function isTrustedDeviceRecord(value: unknown): value is TrustedDeviceRecord {
 
 function clonePersistedSettings(settings: DeviceNetworkPersistedSettings | undefined): DeviceNetworkPersistedSettings {
   const cloudUrl = settings?.cloudConfigurationV1?.cloudUrl;
+  const sharing = settings?.modelSharingV1;
   return {
     // Deliberately reconstruct the known settings shape. This drops legacy
     // credential and identity records rather than carrying secrets
@@ -160,7 +168,15 @@ function clonePersistedSettings(settings: DeviceNetworkPersistedSettings | undef
     listenPortsV1: settings?.listenPortsV1 && { ...settings.listenPortsV1 },
     cloudTrustSnapshotV1: settings?.cloudTrustSnapshotV1 && { ...settings.cloudTrustSnapshotV1 },
     trustedDevicesV1: settings?.trustedDevicesV1?.map(record => ({ ...record })),
+    ...(sharing && Array.isArray(sharing.peers) && {
+      modelSharingV1: { ownerPeerId: sharing.ownerPeerId, peers: sharing.peers.filter(peer => typeof peer === 'string') },
+    }),
   };
+}
+
+function clearModelGrant(settings: DeviceNetworkPersistedSettings, peerId: string): void {
+  const sharing = settings.modelSharingV1;
+  if (sharing) sharing.peers = sharing.peers.filter(peer => peer !== peerId);
 }
 
 /** Serializes changes to the shared settings snapshot so independent sync/trust/cloud writes cannot clobber each other. */
@@ -177,12 +193,24 @@ export class DeviceNetworkSettingsStore {
   public async update(
     mutate: (settings: DeviceNetworkPersistedSettings) => void,
     flushImmediately = false,
+    onFlushFailure?: (settings: DeviceNetworkPersistedSettings) => void,
   ): Promise<void> {
     const operation = this.pending.then(async () => {
       const next = clonePersistedSettings(this.databaseService.getSetting('deviceNetwork'));
       mutate(next);
       this.databaseService.setSetting('deviceNetwork', next);
-      if (flushImmediately) await this.databaseService.immediatelyStoreSettingsToFile();
+      if (flushImmediately) {
+        try {
+          await this.databaseService.immediatelyStoreSettingsToFile();
+        } catch (error) {
+          if (onFlushFailure) {
+            const failed = clonePersistedSettings(next);
+            onFlushFailure(failed);
+            this.databaseService.setSetting('deviceNetwork', failed);
+          }
+          throw error;
+        }
+      }
     });
     this.pending = operation.catch(() => undefined);
     await operation;
@@ -202,6 +230,11 @@ class DatabaseSettingsDeviceTrustStore implements DeviceTrustStore {
   public async saveTrustedDevice(record: TrustedDeviceRecord): Promise<void> {
     await this.settingsStore.update(settings => {
       const records = (settings.trustedDevicesV1 ?? []).filter(isTrustedDeviceRecord);
+      const previous = records.find(current => current.peerId === record.peerId);
+      if (
+        record.trustMode !== 'local-pairing' || record.revokedAt !== undefined || record.locallyUnpaired ||
+        previous?.trustMode !== 'local-pairing' || previous.revokedAt !== undefined || previous.createdAt !== record.createdAt
+      ) clearModelGrant(settings, record.peerId);
       const next = records.filter((current) => current.peerId !== record.peerId);
       next.push(record);
       settings.trustedDevicesV1 = next;
@@ -210,6 +243,7 @@ class DatabaseSettingsDeviceTrustStore implements DeviceTrustStore {
 
   public async removeTrustedDevice(peerId: string): Promise<void> {
     await this.settingsStore.update(settings => {
+      clearModelGrant(settings, peerId);
       settings.trustedDevicesV1 = (settings.trustedDevicesV1 ?? [])
         .filter(isTrustedDeviceRecord)
         .filter(record => record.peerId !== peerId);
@@ -308,6 +342,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   private cloudStatus: DeviceCloudConnectionStatus = createInitialDeviceCloudConnectionStatus();
   public cloudStatus$ = new BehaviorSubject<DeviceCloudConnectionStatus>(this.cloudStatus);
   private runtimeOptions: HostDeviceNetworkRuntimeOptions = {};
+  private modelHandler?: DeviceModelStreamHandler;
   public devices$ = new BehaviorSubject<Device[]>([]);
   public pairingSessions$ = new BehaviorSubject<PairingSession[]>([]);
   private deviceNetworkUnsubscribers: Array<() => void> = [];
@@ -325,9 +360,10 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     this.runtimeOptions = options;
   }
 
-  public async getLocalIdentity(): Promise<LocalDeviceIdentity> {
+  public async getLocalIdentity(): Promise<PublicDeviceIdentity> {
     await this.ensureIdentity();
-    return this.identity!;
+    const { peerId, publicKeyMultibase, createdAt, deviceName, platform } = this.identity!;
+    return { peerId, publicKeyMultibase, createdAt, deviceName, platform };
   }
 
   public async authorizeAgentRpc(request: Pick<Parameters<DeviceRpcHandler>[0], 'remotePeerId' | 'presentedGrant'>): Promise<boolean> {
@@ -350,6 +386,11 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     const capabilities = await this.buildCapabilities();
     const settings = await this.settingsStore.read();
     const listenPorts = readListenPorts(settings.listenPortsV1);
+    const source = this.runtimeOptions.modelSource;
+    this.modelHandler = source && createDeviceModelStreamHandler({
+      ...source,
+      isSharedWith: async peerId => (await this.listModelSharingPeers()).includes(peerId),
+    });
     this.core = new Libp2pDeviceNetworkService({
       identity: this.identity!,
       capabilities,
@@ -361,6 +402,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
       listen: { addresses: listenAddresses(listenPorts) },
       syncStorage: this.runtimeOptions.syncStorage,
       rpcHandler: this.runtimeOptions.rpcHandler,
+      modelHandler: this.modelHandler,
     });
     try {
       await this.core.start();
@@ -590,6 +632,44 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     return this.core!.listDevices();
   }
 
+  public async listSharedModelAccounts(): Promise<SharedModelAccount[]> {
+    return this.started ? await listSharedModelAccounts(this) : [];
+  }
+
+  private canShareModels(peerId: string): boolean {
+    const record = locallyPairedRecord(this.core?.getTrustedDevice(peerId));
+    return !!record && !record.locallyUnpaired && record.revokedAt === undefined && peerId !== this.identity?.peerId;
+  }
+
+  public async listModelSharingPeers(): Promise<string[]> {
+    const sharing = (await this.settingsStore.read()).modelSharingV1;
+    return sharing && sharing.ownerPeerId === this.identity?.peerId ? sharing.peers.filter(peer => this.canShareModels(peer)) : [];
+  }
+
+  public async setModelSharing(peerId: string, enabled: boolean): Promise<void> {
+    if (typeof enabled !== 'boolean' || typeof peerId !== 'string' || !peerId) throw new TypeError('invalid_model_grant');
+    if (!enabled) this.modelHandler?.revoke(peerId);
+    await this.settingsStore.update(
+      settings => {
+        if (!enabled) {
+          clearModelGrant(settings, peerId);
+          return;
+        }
+        const ownerPeerId = this.identity?.peerId;
+        if (!ownerPeerId || !this.canShareModels(peerId)) throw new Error('model_sharing_requires_local_pairing');
+        const previous = settings.modelSharingV1;
+        const peers = previous?.ownerPeerId === ownerPeerId ? previous.peers : [];
+        settings.modelSharingV1 = { ownerPeerId, peers: [...new Set([...peers, peerId])] };
+      },
+      true,
+      settings => {
+        // Authorization reads wait for this entire operation, including rollback.
+        clearModelGrant(settings, peerId);
+        this.modelHandler?.revoke(peerId);
+      },
+    );
+  }
+
   public observeDevices(listener: (devices: Device[]) => void): () => void {
     return this.core!.observeDevices(listener);
   }
@@ -627,6 +707,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   }
 
   public async removeTrustedDevice(peerId: string): Promise<void> {
+    await this.setModelSharing(peerId, false);
     return this.core!.removeTrustedDevice(peerId);
   }
 
@@ -635,6 +716,9 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     protocol: MemeLoopProtocol,
     options: DesktopDeviceConnectionOptions = {},
   ): Promise<MemeLoopDuplexStream> {
+    if (protocol === DEVICE_MODEL_PROTOCOL && (options.presentedGrant || !this.canShareModels(peerId))) {
+      throw new Error('model_sharing_requires_local_pairing');
+    }
     const grant = options.presentedGrant ?? await this.resolveOutboundGrant(peerId, {
       conversationScope: { mode: 'none' },
       definitionScope: { mode: 'none' },
@@ -663,6 +747,9 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     };
     return await this.trustedPeerRequests.run(peerId, isTrusted, async () => {
       signal?.throwIfAborted();
+      if (method === AGENT_DEVICE_RPC_METHODS.listExecutionModels && (options.presentedGrant || !this.canShareModels(peerId))) {
+        throw new Error('model_sharing_requires_local_pairing');
+      }
       const parameterRecord = parameters !== null && typeof parameters === 'object' && !Array.isArray(parameters)
         ? parameters as Record<string, unknown>
         : undefined;
@@ -930,7 +1017,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
         privateKeyRef: 'libp2p-raw-seed',
         privateKeyRawSeedBase64Url: stored.privateKeyRawSeedBase64Url,
         createdAt: stored.createdAt,
-        deviceName: stored.deviceName,
+        deviceName: this.desktopName(stored.deviceName),
         platform: 'desktop',
       };
     } catch (error) {
@@ -939,8 +1026,15 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     }
   }
 
+  private desktopName(storedName?: string): string {
+    const appName = app.getName?.() ?? app.name;
+    if (storedName && storedName !== appName) return storedName;
+    const platform = process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'Mac' : 'Linux';
+    return `${appName} · ${platform}`;
+  }
+
   private async createIdentity(): Promise<RawSeedDeviceIdentity> {
-    return createDeviceIdentity('desktop', app.getName?.() ?? app.name);
+    return createDeviceIdentity('desktop', this.desktopName());
   }
 
   private saveIdentity(identity: RawSeedDeviceIdentity): void {

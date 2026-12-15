@@ -166,6 +166,7 @@
   },
   "DeviceNetwork": {
     "AcceptPairing": "Accept",
+    "ShareModels": "Share this device’s models",
     "CloudAccessToken": "Cloud access token",
     "CloudConfigured": "Configured for {{cloudUrl}}. The saved token is encrypted by the operating system.",
     "CloudConnect": "Connect",

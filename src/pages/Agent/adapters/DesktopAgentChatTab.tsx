@@ -392,9 +392,14 @@ function DesktopAgentChatView({
     [i18n.language],
   );
   const activeAgentDefinitionId = snapshot.agent?.agentDefId ?? tab.agentDefId ?? tab.agentId;
-  const modelConfig = useAIConfigManagement({ agentId: tab.agentId, agentDefId: activeAgentDefinitionId });
-  const modelParameters = useConversationModelParameters(modelConfig, adapter.isRunning);
   const peerId = targets.activeExecutionTarget.kind === 'remote' ? targets.activeExecutionTarget.peerId : undefined;
+  const modelConfig = useAIConfigManagement({
+    agentId: tab.agentId,
+    agentDefId: activeAgentDefinitionId,
+    snapshotModel: snapshot.agent?.modelConfig,
+    executionPeerId: peerId,
+  });
+  const modelParameters = useConversationModelParameters(modelConfig, adapter.isRunning);
   const workflow = useDesktopWorkflowActions(tab.agentId, activeAgentDefinitionId, resolveErrorPresentation, peerId);
   const capabilities = workflow.workflow;
   const chatAdapter = useMemo((): WebMemeLoopChatAdapter => ({

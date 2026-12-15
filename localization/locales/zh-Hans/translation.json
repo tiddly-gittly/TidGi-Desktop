@@ -166,6 +166,7 @@
   },
   "DeviceNetwork": {
     "AcceptPairing": "接受",
+    "ShareModels": "共享本机模型",
     "CloudAccessToken": "云端访问令牌",
     "CloudConfigured": "已连接到 {{cloudUrl}}，保存的令牌由操作系统加密保护。",
     "CloudConnect": "连接",

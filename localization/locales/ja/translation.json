@@ -166,6 +166,7 @@
   },
   "DeviceNetwork": {
     "AcceptPairing": "承認",
+    "ShareModels": "このデバイスのモデルを共有",
     "CloudAccessToken": "クラウドアクセストークン",
     "CloudConfigured": "{{cloudUrl}} に接続しました。保存されたトークンはオペレーティングシステムによって暗号化されています。",
     "CloudConnect": "接続",
