@@ -19,6 +19,7 @@ import type {
   RemoteAgentRetryRequest,
 } from 'memeloop';
 import {
+  AGENT_DEVICE_RPC_METHODS,
   AgentRunFailure,
   ATTACHMENT_UPLOAD_LIMITS,
   buildAttachmentUploadChunkRequest,
@@ -124,7 +125,9 @@ export function createDesktopAgentExecutionCoordinator(
     createAgentDeviceRpcClient({
       peerId,
       createRequestId: createId,
-      sendRpc: (targetPeerId, method, parameters) => services.deviceNetwork.sendRpc(targetPeerId, method, parameters, { operationId }),
+      // Once submitted, keep the admission reply so a late handle can be cancelled by runId.
+      sendRpc: (targetPeerId, method, parameters) =>
+        services.deviceNetwork.sendRpc(targetPeerId, method, parameters, method === AGENT_DEVICE_RPC_METHODS.runTurn ? undefined : { operationId }),
     });
 
   const runLocal = async (
@@ -142,12 +145,14 @@ export function createDesktopAgentExecutionCoordinator(
       callOptions.signal.throwIfAborted();
       const handle = unwrapRendererAgentRunResult(await services.agentInstance.executeAgentRunForRenderer(runTurnRequest));
       assertRunHandleCorrelation(handle, request.provenance);
-      callOptions.onRunAccepted?.();
-      await notifyRunAccepted(options, request.provenance, handle, services);
       await waitForAcceptedRun({
         activeRuns,
         conversationId: request.provenance.conversationId,
         handle,
+        onAccepted: () => {
+          callOptions.onRunAccepted?.();
+          return notifyRunAccepted(options, request.provenance, handle, services);
+        },
         load: () => services.agentInstance.getAgentRunStatus(handle.runId),
         pollIntervalMs,
         signal: callOptions.signal,
@@ -193,12 +198,14 @@ export function createDesktopAgentExecutionCoordinator(
         callOptions.signal.throwIfAborted();
         const handle = await client.runTurn(runTurnRequest);
         assertRunHandleCorrelation(handle, request.provenance);
-        callOptions.onRunAccepted?.();
-        await notifyRunAccepted(options, request.provenance, handle, services);
         await waitForAcceptedRun({
           activeRuns,
           conversationId: request.provenance.conversationId,
           handle,
+          onAccepted: () => {
+            callOptions.onRunAccepted?.();
+            return notifyRunAccepted(options, request.provenance, handle, services);
+          },
           load: async () => (await client.getRunStatus({ runId: handle.runId })).status ?? undefined,
           pollIntervalMs,
           signal: callOptions.signal,
@@ -508,6 +515,7 @@ async function waitForAcceptedRun(options: {
   conversationId: string;
   handle: MemeLoopRunHandle;
   load: () => Promise<MemeLoopRunStatus | AgentDeviceRpcRunStatus | undefined>;
+  onAccepted?: () => Promise<void>;
   pollIntervalMs: number;
   signal: AbortSignal;
   target: RemoteAgentExecutionTarget;
@@ -521,6 +529,7 @@ async function waitForAcceptedRun(options: {
   // Admission can finish after target switching has already aborted this signal.
   if (options.signal.aborted) abortListener();
   try {
+    if (!options.signal.aborted && options.onAccepted) await options.onAccepted();
     for (;;) {
       options.signal.throwIfAborted();
       const status = await options.load();

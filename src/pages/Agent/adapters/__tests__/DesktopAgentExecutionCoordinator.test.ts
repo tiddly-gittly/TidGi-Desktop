@@ -121,7 +121,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
     await coordinator.dispose();
   });
 
-  it('does not dispatch a local run after cancellation during preparation', async () => {
+  it.each(['switch', 'local', 'remote'] as const)('does not dispatch after cancellation during preparation (%s)', async kind => {
     const services = createServices();
     const prepare = services.agentInstance.prepareAgentDeviceRpcRunTurnForRenderer;
     let finishPreparation!: () => void;
@@ -137,18 +137,45 @@ describe('DesktopAgentExecutionCoordinator', () => {
       pollIntervalMs: 1,
       services,
     });
-    const running = coordinator.execute({
-      target: { kind: 'local' },
-      provenance: provenanceOf('turn-late', 'request-late'),
-      message: 'hello',
-    }).catch((error: unknown) => error);
+    const target = kind === 'remote' ? { kind: 'remote' as const, peerId: 'peer-remote' } : { kind: 'local' as const };
+    const provenance = provenanceOf('turn-late', 'request-late');
+    const running = coordinator.execute({ target, provenance, message: 'hello' });
     await vi.waitFor(() => {
       expect(finishPreparation).toBeTypeOf('function');
     });
-    coordinator.switchTarget('conversation-1', { kind: 'remote', peerId: 'peer-remote' });
+    if (kind === 'switch') coordinator.switchTarget('conversation-1', { kind: 'remote', peerId: 'peer-remote' });
+    else await coordinator.cancel({ target, provenance });
     finishPreparation();
-    await running;
+    await expect(running).rejects.toMatchObject({ code: kind === 'switch' ? 'STALE_OPERATION' : 'CANCELLED' });
     expect(services.agentInstance.executeAgentRunForRenderer).not.toHaveBeenCalled();
+    expect(services.deviceNetwork.sendRpc).not.toHaveBeenCalled();
+    await coordinator.dispose();
+  });
+
+  it('cancels a late remote admission by run ID without acknowledging the draft', async () => {
+    const services = createServices();
+    const send = services.deviceNetwork.sendRpc;
+    const admission = Promise.withResolvers<undefined>();
+    const submitted = Promise.withResolvers<undefined>();
+    services.deviceNetwork.sendRpc = vi.fn(async (...args: Parameters<typeof send>) => {
+      if (args[1] === 'memeloop.agent.runTurn') {
+        submitted.resolve(undefined);
+        await admission.promise;
+      }
+      return send(...args);
+    });
+    const onRunAccepted = vi.fn();
+    const coordinator = createDesktopAgentExecutionCoordinator('peer-local', { createId: sequentialIds(), services, onRunAccepted });
+    const target = { kind: 'remote', peerId: 'peer-remote' } as const;
+    const provenance = provenanceOf('turn-late', 'request-late');
+    const running = coordinator.execute({ target, provenance, message: 'hello' });
+    await submitted.promise;
+    await coordinator.cancel({ target, provenance });
+    admission.resolve(undefined);
+    await expect(running).rejects.toMatchObject({ code: 'CANCELLED' });
+    expect(onRunAccepted).not.toHaveBeenCalled();
+    expect(services.deviceNetwork.sendRpc).toHaveBeenCalledWith('peer-remote', 'memeloop.agent.runTurn', expect.any(Object), undefined);
+    expect(services.deviceNetwork.sendRpc).toHaveBeenCalledWith('peer-remote', 'memeloop.agent.cancel', expect.objectContaining({ runId: 'remote-run' }), expect.any(Object));
     await coordinator.dispose();
   });
 

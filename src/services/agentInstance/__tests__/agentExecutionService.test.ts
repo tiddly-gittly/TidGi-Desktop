@@ -263,6 +263,24 @@ describe('AgentInstanceService durable execution IPC', () => {
     expect(JSON.parse(JSON.stringify(durableInput))).toStrictEqual(durableInput);
   });
 
+  it('prepares a remote-only profile for MWC without resolving or running it locally', async () => {
+    const service = Object.create(AgentInstanceService.prototype) as AgentInstanceService;
+    const getAgentDef = vi.fn().mockResolvedValue(undefined);
+    const getDurableAgentRuntime = vi.fn();
+    const provenance = { conversationId: 'synced', definitionId: 'personal-mjs', requestId: 'continue', turnId: 'next' };
+    Object.assign(service, {
+      getAgentMetadata: vi.fn().mockResolvedValue({ id: 'synced', agentDefId: 'personal-mjs', executionPeerId: 'MWC' }),
+      agentDefinitionService: { getAgentDef },
+      dataSource: { getRepository: () => ({ findOne: async () => null }) },
+      getDurableAgentRuntime,
+    });
+    const request = await service.prepareAgentDeviceRpcRunTurn({ target: { kind: 'remote', peerId: 'MWC' }, provenance, message: 'continue here' });
+    expect(request).toMatchObject({ ...provenance, message: 'continue here', userMessage: { content: 'continue here' } });
+    expect(getAgentDef).not.toHaveBeenCalled();
+    await expect(service.executeAgentRun(request)).rejects.toThrow('agent definition not found');
+    expect(getDurableAgentRuntime).not.toHaveBeenCalled();
+  });
+
   it('rejects a renderer run whose conversation definition does not match', async () => {
     const service = Object.create(AgentInstanceService.prototype) as AgentInstanceService;
     const mutable = service as unknown as Record<string, unknown>;
