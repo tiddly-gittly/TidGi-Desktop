@@ -45,9 +45,10 @@ export function ModelSelector({ testId, selectedModel, modelOptions, onChange, o
       }}
       options={filteredModelOptions}
       groupBy={([account]) => account.catalogProvider?.name ?? account.providerId}
+      getOptionKey={([account, route]) => JSON.stringify([account.providerId, route.modelId])}
       getOptionLabel={([, route, model]) => model?.name ?? route.modelId}
-      renderOption={({ key: _key, ...props }, [, route, model]) => (
-        <li {...props}>
+      renderOption={({ key, ...props }, [, route, model]) => (
+        <li key={key} {...props}>
           <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
             <Typography variant='body1'>{model?.name ?? route.modelId}</Typography>
             {model && (
