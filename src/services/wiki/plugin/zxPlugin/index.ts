@@ -5,7 +5,7 @@ import AnsiToHtml from 'ansi-to-html';
 import { fork } from 'child_process';
 import { writeFile } from 'fs-extra';
 import _ from 'lodash';
-import type { Subscriber } from 'rxjs';
+import type { Observer } from 'rxjs';
 import type { ITiddlyWiki } from 'tiddlywiki';
 import vm, { Context } from 'vm';
 import { IZxWorkerMessage, ZxWorkerControlActions } from '../../interface';
@@ -21,20 +21,22 @@ import {
 
 export * from './passVariableBetweenContext';
 
+type ScriptPaths = { filePathToExecute: string; zxPath: string; signal?: AbortSignal };
+
 export async function executeScriptInZxScriptContext(
-  paths: { filePathToExecute: string; zxPath: string },
-  observer: Subscriber<IZxWorkerMessage>,
+  paths: ScriptPaths,
+  observer: Observer<IZxWorkerMessage>,
   content: string,
   variableContextList: IVariableContextList,
   index: number,
 ): Promise<void>;
 export async function executeScriptInZxScriptContext(
-  paths: { filePathToExecute: string; zxPath: string },
-  observer: Subscriber<IZxWorkerMessage>,
+  paths: ScriptPaths,
+  observer: Observer<IZxWorkerMessage>,
 ): Promise<void>;
 export async function executeScriptInZxScriptContext(
-  paths: { filePathToExecute: string; zxPath: string },
-  observer: Subscriber<IZxWorkerMessage>,
+  paths: ScriptPaths,
+  observer: Observer<IZxWorkerMessage>,
   content?: string,
   variableContextList?: IVariableContextList,
   index?: number,
@@ -47,10 +49,15 @@ export async function executeScriptInZxScriptContext(
       contextWithVariableExtraction = addVariableIOToContentLogVersion(content, previousVariableContext);
       await writeFile(filePathToExecute, fixZxPath(contextWithVariableExtraction));
     }
-    const execution = fork(zxPath, [filePathToExecute], { silent: true });
+    paths.signal?.throwIfAborted();
+    const execution = fork(zxPath, [filePathToExecute], { silent: true, signal: paths.signal });
     const ansiConverter = new AnsiToHtml();
     await new Promise<void>((resolve, reject) => {
       execution.on('close', function(code) {
+        if (code !== 0) {
+          reject(new Error(`zx child process exited with code ${String(code)}`));
+          return;
+        }
         observer.next({ type: 'control', actions: ZxWorkerControlActions.ended, message: `child process exited with code ${String(code)}` });
         resolve();
       });
@@ -80,7 +87,7 @@ export async function executeScriptInZxScriptContext(
     });
   } catch (error) {
     const message = `zx script's executeZxScriptIIFE() failed with error ${(error as Error).message} ${(error as Error).stack ?? ''}`;
-    observer.next({ type: 'control', actions: ZxWorkerControlActions.error, message });
+    throw new Error(message, { cause: error });
   }
 }
 
@@ -92,14 +99,14 @@ export async function executeScriptInZxScriptContext(
  */
 export function executeScriptInTWContext(
   scriptContent: string,
-  observer: Subscriber<IZxWorkerMessage>,
+  observer: Observer<IZxWorkerMessage>,
   wikiInstance: ITiddlyWiki,
   variableContextList: IVariableContextList,
   index: number,
 ): void {
   // execute code in the $tw context
   const vmContext = getTWVmContext(observer, wikiInstance, variableContextList);
-  let scriptContentWithVariable = '';
+  let scriptContentWithVariable: string;
   try {
     // prevent user add custom "return" statement that will break the script.
     const scriptContentWithoutReturn = scriptContent.split('\n').filter((line) => !line.trim().startsWith('return')).join('\n');
@@ -111,7 +118,7 @@ export function executeScriptInTWContext(
     scriptContentWithVariable = addVariableIOToContentAPIVersion(scriptContentWithoutReturn, previousVariableContext);
   } catch (error) {
     const message = `TW Script init error: ${(error as Error).name}: ${(error as Error).message} ${(error as Error).stack ?? ''}`;
-    observer.next({ type: 'stderr', message });
+    throw new Error(message, { cause: error });
   }
   try {
     vm.runInContext(scriptContentWithVariable, vmContext, { timeout: 1000 * 60 * 5 });
@@ -119,7 +126,7 @@ export function executeScriptInTWContext(
     const message = `${(error as Error).name}: ${(error as Error).message} ${(error as Error).stack ?? ''}
     SourceCode:
     ${scriptContentWithVariable}`;
-    observer.next({ type: 'stderr', message });
+    throw new Error(message, { cause: error });
   }
 }
 
@@ -155,7 +162,7 @@ export interface ITWVMContext {
  * @returns
  */
 export function getTWVmContext(
-  observer: Subscriber<IZxWorkerMessage>,
+  observer: Observer<IZxWorkerMessage>,
   wikiInstance: ITiddlyWiki,
   variableContextList: IVariableContextList,
 ): vm.Context {

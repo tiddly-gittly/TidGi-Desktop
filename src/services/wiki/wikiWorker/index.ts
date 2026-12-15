@@ -9,7 +9,7 @@ import { uninstall } from '@/helpers/installV8Cache';
 
 import { net } from 'electron';
 import { handleUtilityProcessMessages } from 'electron-ipc-cat/host';
-import { mkdtemp } from 'fs-extra';
+import { mkdtemp, remove } from 'fs-extra';
 import { tmpdir } from 'os';
 import path from 'path';
 import { Observable } from 'rxjs';
@@ -84,17 +84,25 @@ export interface IStartNodeJSWikiConfigs {
 }
 
 export type IZxFileInput = { fileContent: string; fileName: string } | { filePath: string };
-function executeZxScript(file: IZxFileInput, zxPath: string): Observable<IZxWorkerMessage> {
+const activeScripts = new Map<string, AbortController>();
+async function cancelZxScript(executionId: string): Promise<void> {
+  activeScripts.get(executionId)?.abort();
+}
+
+function executeZxScript(file: IZxFileInput, zxPath: string, executionId?: string): Observable<IZxWorkerMessage> {
   /** this will be observed in src/services/native/index.ts */
   return new Observable<IZxWorkerMessage>((observer) => {
     observer.next({ type: 'control', actions: ZxWorkerControlActions.start });
 
     let filePathToExecute: string;
+    let temporaryDirectory: string | undefined;
+    const controller = new AbortController();
+    if (executionId) activeScripts.set(executionId, controller);
     void (async function executeZxScriptIIFE() {
       try {
         if ('fileName' in file) {
           // codeblock mode, eval a string that might have different contexts separated by TW_SCRIPT_SEPARATOR
-          const temporaryDirectory = await mkdtemp(`${tmpdir()}${path.sep}`);
+          temporaryDirectory = await mkdtemp(path.join(tmpdir(), 'tidgi-zx-'));
           filePathToExecute = path.join(temporaryDirectory, file.fileName);
           const scriptsInDifferentContext = extractTWContextScripts(file.fileContent);
           /**
@@ -103,16 +111,16 @@ function executeZxScript(file: IZxFileInput, zxPath: string): Observable<IZxWork
            */
           const variableContextList: IVariableContextList = [];
           for (const [index, scriptInContext] of scriptsInDifferentContext.entries()) {
+            controller.signal.throwIfAborted();
             switch (scriptInContext.context) {
               case 'zx': {
-                await executeScriptInZxScriptContext({ zxPath, filePathToExecute }, observer, scriptInContext.content, variableContextList, index);
+                await executeScriptInZxScriptContext({ zxPath, filePathToExecute, signal: controller.signal }, observer, scriptInContext.content, variableContextList, index);
                 break;
               }
               case 'tw-server': {
                 const wikiInstance = getWikiInstance();
                 if (wikiInstance === undefined) {
-                  observer.next({ type: 'stderr', message: `Error in executeZxScript(): $tw is undefined` });
-                  break;
+                  throw new Error('Error in executeZxScript(): $tw is undefined');
                 }
                 executeScriptInTWContext(scriptInContext.content, observer, wikiInstance, variableContextList, index);
                 break;
@@ -122,11 +130,20 @@ function executeZxScript(file: IZxFileInput, zxPath: string): Observable<IZxWork
         } else if ('filePath' in file) {
           // simple mode, only execute a designated file
           filePathToExecute = file.filePath;
-          await executeScriptInZxScriptContext({ zxPath, filePathToExecute }, observer);
+          await executeScriptInZxScriptContext({ zxPath, filePathToExecute, signal: controller.signal }, observer);
         }
       } catch (error) {
         const message = `zx script's executeZxScriptIIFE() failed with error ${(error as Error).message} ${(error as Error).stack ?? ''}`;
         observer.next({ type: 'control', actions: ZxWorkerControlActions.error, message });
+      } finally {
+        if (executionId) activeScripts.delete(executionId);
+        if (temporaryDirectory) {
+          await remove(temporaryDirectory).catch((error: unknown) => {
+            console.warn('Failed to clean up temporary zx script', error);
+          });
+        }
+        // A single script can contain multiple zx subprocesses and synchronous wiki blocks.
+        observer.complete();
       }
     })();
   });
@@ -158,6 +175,7 @@ const wikiWorker = {
   getTiddlerFileMetadata: async (tiddlerTitle: string) => getWikiInstance()?.boot.files[tiddlerTitle],
   getTiddlerRoutingInfo,
   executeZxScript,
+  cancelZxScript,
   extractWikiHTML,
   packetHTMLFromWikiFolder,
   beforeExit,

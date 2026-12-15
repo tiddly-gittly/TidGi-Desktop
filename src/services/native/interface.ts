@@ -68,7 +68,7 @@ export interface INativeService {
    * @param zxWorkerArguments
    * @param workspaceID Each wiki has its own worker, we use wiki's workspaceID to determine which worker to use. If not provided, will use current active workspace's ID
    */
-  executeZxScript$(zxWorkerArguments: IZxFileInput, workspaceID?: string): Observable<string>;
+  executeZxScript$(zxWorkerArguments: IZxFileInput, workspaceID?: string, options?: { mode: 'tool' | 'display' }): Observable<string>;
   /**
    * Handles in-app assets loading. This should be called after `app.whenReady()` is resolved.
    * This handles file:// protocol when webview load image content, not handling file external link clicking.

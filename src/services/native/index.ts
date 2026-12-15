@@ -262,52 +262,66 @@ export class NativeService implements INativeService {
     }
   }
 
-  public executeZxScript$(zxWorkerArguments: IZxFileInput, workspaceID?: string): Observable<string> {
+  public executeZxScript$(zxWorkerArguments: IZxFileInput, workspaceID?: string, options?: { mode: 'tool' | 'display' }): Observable<string> {
+    const toolMode = options?.mode === 'tool';
     const zxWorker = this.wikiService.getWorker(workspaceID ?? this.workspaceService.getActiveWorkspaceSync()?.id ?? '');
     if (zxWorker === undefined) {
       const error = new ZxNotInitializedError();
       return new Observable<string>((observer) => {
-        logger.error(error.message, zxWorkerArguments);
+        logger.error(error.message, { workspaceID });
+        if (toolMode) {
+          observer.error(error);
+          return;
+        }
         observer.next(`${error.message}\n`);
+        observer.complete();
       });
     }
-    logger.info('zxWorker execute', { zxWorkerArguments, ZX_FOLDER });
-    const observable = zxWorker.executeZxScript(zxWorkerArguments, ZX_FOLDER);
+    logger.info('zxWorker execute', { workspaceID, ZX_FOLDER });
     return new Observable((observer) => {
-      observable.subscribe((message) => {
-        switch (message.type) {
-          case 'control': {
-            switch (message.actions) {
-              case ZxWorkerControlActions.start: {
-                if (message.message !== undefined) {
-                  observer.next(message.message);
-                  logger.debug(`zxWorker execute start with message`, { message: message.message });
+      const executionId = toolMode ? randomBytes(16).toString('hex') : undefined;
+      const observable = zxWorker.executeZxScript(zxWorkerArguments, ZX_FOLDER, executionId);
+      let stderr = '';
+      let finished = false;
+      const subscription = observable.subscribe({
+        next: (message) => {
+          switch (message.type) {
+            case 'control': {
+              switch (message.actions) {
+                case ZxWorkerControlActions.start: {
+                  if (message.message !== undefined) {
+                    observer.next(message.message);
+                    logger.debug(`zxWorker execute start with message`, { message: message.message });
+                  }
+                  break;
                 }
-                break;
+                case ZxWorkerControlActions.error: {
+                  finished = true;
+                  const errorMessage = message.message ?? 'get ZxWorkerControlActions.error without message';
+                  logger.error(`zxWorker execute failed with error ${errorMessage}`, { message });
+                  if (toolMode) observer.error(new Error([stderr.trim(), errorMessage].filter(Boolean).join('\n')));
+                  else observer.next(errorMessage);
+                  break;
+                }
+                case ZxWorkerControlActions.ended: {
+                  const endedMessage = message.message ?? 'get ZxWorkerControlActions.ended without message';
+                  logger.info(`zxWorker execute ended with message`, { message: endedMessage });
+                  break;
+                }
               }
-              case ZxWorkerControlActions.error: {
-                const errorMessage = message.message ?? 'get ZxWorkerControlActions.error without message';
-                logger.error(`zxWorker execute failed with error ${errorMessage}`, { message });
-                observer.next(errorMessage);
-                break;
-              }
-              case ZxWorkerControlActions.ended: {
-                const endedMessage = message.message ?? 'get ZxWorkerControlActions.ended without message';
-                logger.info(`zxWorker execute ended with message`, { message: endedMessage });
-                break;
-              }
-            }
 
-            break;
-          }
-          case 'stderr':
-          case 'stdout': {
-            observer.next(message.message);
-            logger.debug(`zxWorker execute has stdout/stderr`, { message: message.message });
-            break;
-          }
-          case 'execution': {
-            observer.next(`${i18next.t('Scripting.ExecutingScript')}
+              break;
+            }
+            case 'stderr':
+            case 'stdout': {
+              if (message.type === 'stderr' && toolMode) stderr = (stderr + message.message).slice(-8192);
+              observer.next(message.message);
+              logger.debug(`zxWorker execute has stdout/stderr`, { message: message.message });
+              break;
+            }
+            case 'execution': {
+              if (toolMode) break;
+              observer.next(`${i18next.t('Scripting.ExecutingScript')}
 
 \`\`\`js
 ${message.message}
@@ -315,11 +329,27 @@ ${message.message}
 
 `);
 
-            break;
+              break;
+            }
+              // No default
           }
-            // No default
-        }
+        },
+        error: (error: unknown) => {
+          finished = true;
+          observer.error(error);
+        },
+        complete: () => {
+          finished = true;
+          observer.complete();
+        },
       });
+      return () => {
+        // The worker proxy only detaches the local listener on unsubscribe.
+        if (executionId && !finished) {
+          void zxWorker.cancelZxScript(executionId).catch((error: unknown) => logger.warn('Failed to cancel zx script', { error }));
+        }
+        subscription.unsubscribe();
+      };
     });
   }
 
