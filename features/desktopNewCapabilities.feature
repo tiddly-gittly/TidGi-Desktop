@@ -7,6 +7,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
     And I wait for the page to load completely
     Given isolated Desktop capability conversations exist
     And I click on a "agent workspace" element with selector "[data-testid='workspace-agent']"
+    Then I should see a "default conversation" element with selector "text='通用助手'"
     When I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
     And I click on a "source conversation" element with selector "[data-tab-id='e2e-capability-source']"
     Then I should see a "message input" element with selector "[data-testid='agent-message-input']"
@@ -32,6 +33,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
     And I launch the TidGi application
     And I wait for the page to load completely
     And I click on a "agent workspace" element with selector "[data-testid='workspace-agent']"
+    Then I should see a "default conversation" element with selector "text='通用助手'"
     And I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
     And I click on a "persisted source tab" element with selector "[data-tab-id='e2e-capability-source']"
     Then I should see "SCRIPT_FINAL_ANSWER" text in "[data-testid='message-bubble']" or its frames
