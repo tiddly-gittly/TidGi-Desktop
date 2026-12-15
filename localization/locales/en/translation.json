@@ -197,6 +197,7 @@
     "InvitePayload": "Signed invitation payload",
     "InviteQrAlt": "Signed MemeLoop device pairing QR code",
     "InviteTitle": "Pair another device",
+    "IntroducedBy": "Found through {{device}}",
     "NoDevices": "No nearby or trusted devices yet.",
     "NoPendingPairing": "No pairing requests waiting for confirmation.",
     "Pair": "Pair",

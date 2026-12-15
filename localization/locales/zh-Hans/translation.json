@@ -197,6 +197,7 @@
     "InvitePayload": "签名邀请内容",
     "InviteQrAlt": "MemeLoop 设备签名配对二维码",
     "InviteTitle": "配对另一台设备",
+    "IntroducedBy": "通过「{{device}}」发现",
     "NoDevices": "还没有附近设备或已信任设备。",
     "NoPendingPairing": "暂无等待确认的配对请求。",
     "Pair": "配对",

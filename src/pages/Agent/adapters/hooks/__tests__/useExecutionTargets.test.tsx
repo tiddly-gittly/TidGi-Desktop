@@ -2,6 +2,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createDesktopAgentInstanceClient } from '../../DesktopAgentInstanceClient';
+
 const coordinatorHarness = vi.hoisted(() => {
   let listener: ((snapshot: Record<string, unknown>) => void) | undefined;
   const snapshots = new Map<string, Record<string, unknown>>();
@@ -94,6 +96,8 @@ describe('useExecutionTargets', () => {
   const mutableService = window.service as unknown as Record<string, unknown>;
   const mutableObservables = window.observables as unknown as Record<string, unknown>;
   let originalDeviceNetworkService: unknown;
+  let originalAgentInstance: unknown;
+  const persistPeer = vi.fn().mockResolvedValue(undefined);
   let originalDeviceNetworkObservable: unknown;
   let devices$: BehaviorSubject<unknown[]>;
   let useExecutionTargets: typeof import('../useExecutionTargets').useExecutionTargets;
@@ -103,6 +107,9 @@ describe('useExecutionTargets', () => {
     ({ useExecutionTargets } = await import('../useExecutionTargets'));
     coordinatorHarness.reset();
     originalDeviceNetworkService = mutableService.deviceNetwork;
+    originalAgentInstance = mutableService.agentInstance;
+    persistPeer.mockClear();
+    mutableService.agentInstance = { setConversationExecutionPeer: persistPeer };
     originalDeviceNetworkObservable = mutableObservables.deviceNetwork;
     devices$ = new BehaviorSubject<unknown[]>([remoteDevice()]);
     mutableService.deviceNetwork = {
@@ -113,8 +120,45 @@ describe('useExecutionTargets', () => {
 
   afterEach(() => {
     mutableService.deviceNetwork = originalDeviceNetworkService;
+    mutableService.agentInstance = originalAgentInstance;
     mutableObservables.deviceNetwork = originalDeviceNetworkObservable;
     vi.restoreAllMocks();
+  });
+
+  it('restores an offline execution host and only persists explicit changes using the local peer identity', async () => {
+    devices$.next([]);
+    const { result } = renderHook(() => useExecutionTargets(agent('offline-desktop')));
+    await waitFor(() => {
+      expect(result.current.activeExecutionTarget).toEqual({ kind: 'remote', peerId: 'offline-desktop' });
+    });
+    expect(persistPeer).not.toHaveBeenCalled();
+    await act(async () => result.current.setExecutionTarget({ kind: 'local' }));
+    expect(persistPeer).toHaveBeenCalledWith('agent-1', 'peer-local');
+    expect(result.current.activeExecutionTarget).toEqual({ kind: 'local' });
+  });
+
+  it('reopens a synced conversation with a remote-only definition before device discovery and sends to its original host', async () => {
+    devices$.next([]);
+    mutableService.agentInstance = {
+      getAgentMetadata: vi.fn().mockResolvedValue({ id: 'synced-chat', agentDefId: 'mwc-only', executionPeerId: 'peer-remote' }),
+      setConversationExecutionPeer: persistPeer,
+    };
+    const restored = await createDesktopAgentInstanceClient().fetchAgent('synced-chat');
+    const { result } = renderHook(() => useExecutionTargets(restored));
+    await waitFor(() => {
+      expect(result.current.isReady).toBe(true);
+    });
+    expect(result.current.activeExecutionTarget).toEqual({ kind: 'remote', peerId: 'peer-remote' });
+    act(() => {
+      devices$.next([remoteDevice()]);
+    });
+    await act(async () => result.current.sendMessage('follow-up'));
+    expect(coordinatorHarness.coordinator.execute).toHaveBeenCalledWith({
+      target: { kind: 'remote', peerId: 'peer-remote' },
+      provenance: expect.objectContaining({ conversationId: 'synced-chat', definitionId: 'mwc-only' }),
+      message: 'follow-up',
+    });
+    expect(persistPeer).not.toHaveBeenCalled();
   });
 
   it('discovers targets and submits exact provenance plus portable attachment to Core', async () => {
@@ -130,6 +174,7 @@ describe('useExecutionTargets', () => {
     expect(remoteTarget).toEqual({ kind: 'remote', peerId: 'peer-remote' });
     if (!remoteTarget) throw new Error('remote target not discovered');
     await act(async () => result.current.setExecutionTarget(remoteTarget));
+    expect(persistPeer).toHaveBeenCalledWith('agent-1', 'peer-remote');
     const attachment = {
       kind: 'source' as const,
       filename: 'note.txt',
@@ -285,8 +330,8 @@ describe('useExecutionTargets', () => {
   });
 });
 
-function agent() {
-  return { agentDefId: 'definition-1', id: 'agent-1', name: 'Agent' } as never;
+function agent(executionPeerId?: string) {
+  return { agentDefId: 'definition-1', id: 'agent-1', name: 'Agent', executionPeerId } as never;
 }
 
 function remoteDevice() {

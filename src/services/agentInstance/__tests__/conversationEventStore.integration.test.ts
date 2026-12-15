@@ -29,6 +29,7 @@ import {
   insertConversationEventsIfAbsent,
   rebuildConversationEventProjection,
 } from '../conversationEventStore';
+import { getConversationListPage, getConversationMeta } from '../conversationListQueries';
 import {
   getFullContentMessagePage,
   getMaxLamportClock,
@@ -1248,7 +1249,7 @@ describe('Desktop canonical conversation event store', () => {
     expect((await dataSource.getRepository(AgentInstanceEntity).findOneByOrFail({ id: 'conversation' })).name).toBe('high');
   });
 
-  it('rejects remote messages with a missing definition without creating definition or event rows', async () => {
+  it('projects and replays MWC-only conversations without installing a local profile', async () => {
     const metadata: ConversationEvent = {
       kind: 'metadataPatch',
       eventId: 'remote-metadata',
@@ -1257,9 +1258,9 @@ describe('Desktop canonical conversation event store', () => {
       originSequence: 1,
       lamportClock: 1,
       timestamp: 1,
-      patch: { definitionId: 'remote-custom-profile', title: 'Remote chat' },
+      patch: { definitionId: 'personal-mjs', executionPeerId: 'MWC', title: 'Remote chat' },
     };
-    await expect(insertConversationEventsIfAbsent(dataSource, [
+    await insertConversationEventsIfAbsent(dataSource, [
       metadata,
       messageEvent({
         eventId: 'remote-user',
@@ -1268,9 +1269,28 @@ describe('Desktop canonical conversation event store', () => {
         originSequence: 2,
         lamportClock: 2,
       }),
+    ]);
+    const conversationId = metadata.conversationId;
+    const expected = { conversationId, definitionId: 'personal-mjs', executionPeerId: 'MWC', title: 'Remote chat', messageCount: 1 };
+    for (const rebuild of [false, true]) {
+      if (rebuild) await rebuildConversationEventProjection(dataSource, conversationId);
+      expect(await getConversationMeta(dataSource, 'desktop', conversationId)).toMatchObject(expected);
+      expect(await getConversationListPage(dataSource, 'desktop', { limit: 10, maxBytes: 65_536, query: { definitionId: 'personal-mjs' } }))
+        .toMatchObject({ items: [expected] });
+      const instance = await dataSource.getRepository(AgentInstanceEntity).findOneOrFail({ where: { id: conversationId }, relations: { agentDefinition: true } });
+      expect(instance.agentDefId).toBe('personal-mjs');
+      expect(instance.agentDefinition).toBeNull();
+      expect(await getMessage(dataSource.getRepository(AgentInstanceMessageEntity), 'remote-user')).toMatchObject({ conversationId, content: 'remote-user' });
+      expect(await dataSource.getRepository(AgentDefinitionEntity).count()).toBe(1);
+      expect(await dataSource.query('PRAGMA foreign_key_check')).toEqual([]);
+    }
+  });
+
+  it('still rejects messages that have no conversation metadata', async () => {
+    await expect(insertConversationEventsIfAbsent(dataSource, [
+      messageEvent({ eventId: 'orphan', conversationId: 'missing', originNodeId: 'remote', originSequence: 1, lamportClock: 1 }),
     ])).rejects.toThrow(/metadata must arrive before messages/);
-    expect(await dataSource.getRepository(AgentDefinitionEntity).findOneBy({ id: 'remote-custom-profile' })).toBeNull();
-    expect(await dataSource.getRepository(ConversationEventEntity).countBy({ conversationId: 'remote-conversation' })).toBe(0);
+    expect(await dataSource.getRepository(ConversationEventEntity).countBy({ conversationId: 'missing' })).toBe(0);
   });
   it('reads final turn conclusions outside the selected Desktop timeline page', async () => {
     const drafts: ConversationEventDraft[] = Array.from({ length: 6 }, (_, index) => ({

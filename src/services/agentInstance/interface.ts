@@ -212,6 +212,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
    */
   /** Metadata-only agent read for renderer views. */
   getAgentMetadata(agentId: string): Promise<AgentRuntimeView | undefined>;
+  setConversationExecutionPeer(conversationId: string, executionPeerId: string): Promise<void>;
 
   /** Exact renderer/management projection with opaque Core-owned cursors. */
   getAgentMessagePage(agentId: string, options: AgentConversationMessagePageOptions): Promise<AgentConversationMessagePage>;
@@ -443,6 +444,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     discardVolatileAgentPreview: ProxyPropertyType.Function,
     commitAgentAttachmentUpload: ProxyPropertyType.Function,
     getAgentMetadata: ProxyPropertyType.Function,
+    setConversationExecutionPeer: ProxyPropertyType.Function,
     regenerateConversationTitle: ProxyPropertyType.Function,
     getAgentRunStatus: ProxyPropertyType.Function,
     getAgentMessagePage: ProxyPropertyType.Function,

@@ -307,7 +307,9 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
                 slotProps={{ secondary: { component: 'div' } }}
                 secondary={
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, mt: 0.5 }}>
-                    <Typography variant='body2' component='span'>{shortPeerId(device.peerId)}</Typography>
+                    <Typography variant='body2' component='span' title={device.peerId}>
+                      {device.introducedBy ? t('DeviceNetwork.IntroducedBy', { device: device.introducedBy.displayName }) : shortPeerId(device.peerId)}
+                    </Typography>
                     <Box sx={{ display: 'flex', flexDirection: 'row', gap: 0.75, flexWrap: 'wrap' }}>
                       <Chip size='small' label={device.platform} />
                       <Chip size='small' label={t(`DeviceNetwork.Reachability.${device.reachability.state}`)} />

@@ -22,7 +22,9 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
   const [observedSnapshot, setObservedSnapshot] = useState<RemoteAgentExecutionSnapshot>();
   const [initializationError, setInitializationError] = useState<Error>();
   const agentId = agent?.id;
+  const executionPeerId = agent?.executionPeerId;
   const executionSnapshot = observedSnapshot?.conversationId === agentId ? observedSnapshot : undefined;
+  const running = isExecutionInProgress(executionSnapshot);
   const activeExecutionTarget = executionSnapshot?.target ?? LOCAL_EXECUTION_TARGET;
 
   useEffect(() => {
@@ -49,11 +51,16 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
 
   useEffect(() => {
     if (!runtime || !agentId) return;
+    const snapshot = runtime.coordinator.getSnapshot(agentId);
+    if (executionPeerId && !running && !isExecutionInProgress(snapshot)) {
+      const target: RemoteAgentExecutionTarget = executionPeerId === runtime.peerId ? LOCAL_EXECUTION_TARGET : { kind: 'remote', peerId: executionPeerId };
+      if (!executionTargetsEqual(target, snapshot.target ?? LOCAL_EXECUTION_TARGET)) runtime.coordinator.switchTarget(agentId, target);
+    }
     setObservedSnapshot(runtime.coordinator.getSnapshot(agentId));
     return runtime.coordinator.subscribe(snapshot => {
       if (snapshot.conversationId === agentId) setObservedSnapshot(snapshot);
     });
-  }, [agentId, runtime]);
+  }, [agentId, executionPeerId, running, runtime]);
 
   const executionTargets = useMemo<AgentExecutionTarget[]>(() => [
     {
@@ -85,6 +92,10 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
     options?: SendExecutionMessageOptions,
   ) => {
     const context = requireExecutionContext();
+    if (!context.agent.executionPeerId) {
+      const target = context.snapshot.target;
+      await window.service.agentInstance.setConversationExecutionPeer(context.agent.id, target?.kind === 'remote' ? target.peerId : context.peerId);
+    }
     const provenance = context.coordinator.prepareProvenance({
       conversationId: context.agent.id,
       definitionId: context.agent.agentDefId,
@@ -161,7 +172,11 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
     const context = requireExecutionContext();
     const { snapshot } = context;
     if (!isExecutionInProgress(snapshot) && !executionTargetsEqual(target, snapshot.target ?? LOCAL_EXECUTION_TARGET)) {
-      context.coordinator.switchTarget(context.agent.id, target);
+      await window.service.agentInstance.setConversationExecutionPeer(context.agent.id, target.kind === 'remote' ? target.peerId : context.peerId);
+      const current = context.coordinator.getSnapshot(context.agent.id);
+      if (!isExecutionInProgress(current) && !executionTargetsEqual(target, current.target ?? LOCAL_EXECUTION_TARGET)) {
+        context.coordinator.switchTarget(context.agent.id, target);
+      }
     }
   }, [requireExecutionContext]);
 
@@ -173,7 +188,7 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
     error: executionSnapshot?.error ?? initializationError,
     executionSnapshot,
     executionTargets,
-    isRunning: isExecutionInProgress(executionSnapshot),
+    isRunning: running,
     isReady: executionSnapshot !== undefined && agent?.agentDefId !== undefined,
     provenance: executionSnapshot?.provenance,
     retryTurn,

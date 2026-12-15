@@ -90,6 +90,11 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
       | response | stream |
       | FIRST_MODEL_REPLY | false |
       | SWITCHED_MODEL_REPLY | false |
+    Then I should see a "selected model name" element with selector "[data-testid='model-selector-button'] input[value='test-model']"
+    When I click on a "current execution location" element with selector "[data-testid='conversation-execution-target-select'] input[value='此设备']"
+    Then I should see a "local execution option" element with selector "[role='option']:has-text('在此桌面端运行')"
+    And I capture the current window as "execution-location.png"
+    When I press "Escape" key
     When I type "Verify the first route" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see "FIRST_MODEL_REPLY" text in "[data-testid='message-bubble']" or its frames
@@ -108,6 +113,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then I should see a "selected default model" element with selector "[data-testid='default-model-selector'] input[value='Alternate test model']"
     When I close "preferences" window
     And I switch to "main" window
+    Then I should see a "new model name" element with selector "[data-testid='model-selector-button'] input[value='Alternate test model']"
     And I type "Verify the new route" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see "SWITCHED_MODEL_REPLY" text in "[data-testid='message-bubble']" or its frames

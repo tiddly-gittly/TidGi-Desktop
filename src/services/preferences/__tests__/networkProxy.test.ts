@@ -28,12 +28,17 @@ describe('network proxy resolution', () => {
     expect(resolveNetworkProxy(preferences, 'wikiBackend')).toBe('socks5://127.0.0.1:1080');
   });
 
-  it('removes inherited proxy variables for a direct target', () => {
+  it('keeps inherited proxy and command-scoped Git settings out of a direct wiki worker', () => {
     const environment = createNetworkProxyEnvironment(defaultPreferences, 'wikiBackend', {
       PATH: 'test-path',
       HTTP_PROXY: 'http://inherited.invalid:8080',
       https_proxy: 'http://inherited.invalid:8080',
       NODE_USE_ENV_PROXY: '1',
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'credential.helper',
+      GIT_CONFIG_VALUE_0: '',
+      GIT_CONFIG_KEY_1: 'credential.helper',
+      GIT_CONFIG_VALUE_1: 'inherited',
     });
 
     expect(environment).toEqual({ PATH: 'test-path' });

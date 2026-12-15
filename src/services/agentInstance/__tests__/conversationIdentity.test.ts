@@ -19,8 +19,8 @@ import type { PortableLlmRequest } from 'memeloop';
 import { DataSource } from 'typeorm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { appendLocalConversationEvent } from '../conversationEventStore';
+import { hydrateConversationIdentity } from '../conversationIdentity';
 import { getConversationMeta } from '../conversationListQueries';
-import { hydrateConversationShortName } from '../conversationShortName';
 import { generateConversationTitle } from '../conversationTitle';
 
 const entities = [
@@ -88,13 +88,35 @@ async function fixture() {
   return { db, external, generate, requests };
 }
 
+it('preserves the selected host independently of metadata author and later title changes', async () => {
+  const { db } = await fixture();
+  await appendLocalConversationEvent(db, {
+    kind: 'metadataPatch',
+    eventId: 'host',
+    conversationId: 'conversation',
+    originNodeId: 'phone',
+    timestamp: 3,
+    patch: { executionPeerId: 'mac' },
+  });
+  await appendLocalConversationEvent(db, {
+    kind: 'metadataPatch',
+    eventId: 'title',
+    conversationId: 'conversation',
+    originNodeId: 'relay',
+    timestamp: 4,
+    patch: { title: 'Updated' },
+  });
+  expect(await getConversationMeta(db, 'desktop', 'conversation')).toMatchObject({ title: 'Updated', executionPeerId: 'mac' });
+  expect(await hydrateConversationIdentity(db, 'conversation')).toEqual({ executionPeerId: 'mac' });
+});
+
 it('writes both fields from one request even if the title is unchanged', async () => {
   const f = await fixture();
   expect(await generateConversationTitle(f.db, f.external, 'conversation', 'desktop', 'initial')).toBe(true);
   expect(f.generate).toHaveBeenCalledTimes(1);
   expect(f.requests[0].messages[0].content).toContain('"shortName"');
   expect(await getConversationMeta(f.db, 'desktop', 'conversation')).toMatchObject({ title: 'Task', shortName: '小栈' });
-  expect(await hydrateConversationShortName(f.db, 'conversation')).toBe('小栈');
+  expect((await hydrateConversationIdentity(f.db, 'conversation')).shortName).toBe('小栈');
 });
 
 it('preserves a same-text manual title event while the identity request is pending', async () => {
@@ -112,5 +134,5 @@ it('preserves a same-text manual title event while the identity request is pendi
   });
   expect(await generateConversationTitle(f.db, f.external, 'conversation', 'desktop', 'initial')).toBe(false);
   expect(await getConversationMeta(f.db, 'desktop', 'conversation')).toMatchObject({ title: 'Task' });
-  expect(await hydrateConversationShortName(f.db, 'conversation')).toBeUndefined();
+  expect((await hydrateConversationIdentity(f.db, 'conversation')).shortName).toBeUndefined();
 });

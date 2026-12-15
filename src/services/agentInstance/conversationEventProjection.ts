@@ -63,11 +63,10 @@ async function ensureMetadataConversationProjection(
     if (typeof definitionId !== 'string' || definitionId.length === 0) return;
     const definitionRepository = manager.getRepository(AgentDefinitionEntity);
     const definition = await definitionRepository.findOne({ where: { id: definitionId } });
-    if (!definition) return;
     instance = instanceRepository.create({
       id: event.conversationId,
       agentDefId: definitionId,
-      name: typeof title === 'string' ? title : definition.name,
+      name: typeof title === 'string' ? title : definition?.name ?? definitionId,
       status: { state: 'completed', modified: new Date(event.timestamp) },
       created: new Date(event.timestamp),
       modified: new Date(event.timestamp),

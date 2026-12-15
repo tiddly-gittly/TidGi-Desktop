@@ -197,6 +197,7 @@
     "InvitePayload": "Contenu de l’invitation signée",
     "InviteQrAlt": "Code QR signé pour le jumelage d’un appareil MemeLoop",
     "InviteTitle": "Jumeler un autre appareil",
+    "IntroducedBy": "Détecté via {{device}}",
     "NoDevices": "Aucun appareil à proximité ou approuvé pour le moment.",
     "NoPendingPairing": "Aucune demande de jumelage en attente de confirmation.",
     "Pair": "Jumeler",
