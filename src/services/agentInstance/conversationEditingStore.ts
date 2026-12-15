@@ -21,6 +21,7 @@ import {
 import { createHash } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { appendLocalConversationEventsInTransaction } from './conversationEventStore';
+import { hydrateConversationIdentity } from './conversationIdentity';
 import { CANONICAL_MESSAGE_FIELDS } from './messageEntityProjection';
 
 function digest(value: unknown): string {
@@ -142,13 +143,14 @@ export async function forkConversation(database: DataSource, input: Conversation
       volatile: false,
       preview: false,
     }));
+    const { executionPeerId } = await hydrateConversationIdentity(manager, input.conversationId);
     await appendLocalConversationEventsInTransaction(manager, [{
       kind: 'metadataPatch',
       eventId: `fork:${input.requestId}:metadata`,
       conversationId: input.targetConversationId,
       originNodeId,
       timestamp: now,
-      patch: { definitionId: parent.agentDefId, title: parent.name ?? '' },
+      patch: { definitionId: parent.agentDefId, title: parent.name ?? '', executionPeerId: executionPeerId ?? originNodeId },
     }]);
     async function* prefix(): AsyncGenerator<ChatMessage> {
       let cursor: [number, number, string, string] | undefined;

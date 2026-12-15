@@ -16,6 +16,7 @@ import {
   createDeviceIdentity,
   createSignedDevicePairingInvite,
   Libp2pDeviceNetworkService,
+  pairedBootstrapAddresses,
   parseVerifiedDevicePairingInvite,
   type RawSeedDeviceIdentity,
   signDeviceBinding,
@@ -347,11 +348,13 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     this.mutableAuthorizer = new MutableDeviceAuthorizer(this.createLocalPairingAuthorizer());
 
     const capabilities = await this.buildCapabilities();
-    const listenPorts = readListenPorts((await this.settingsStore.read()).listenPortsV1);
+    const settings = await this.settingsStore.read();
+    const listenPorts = readListenPorts(settings.listenPortsV1);
     this.core = new Libp2pDeviceNetworkService({
       identity: this.identity!,
       capabilities,
       trustStore: this.trustStore,
+      bootstrapMultiaddrs: pairedBootstrapAddresses((settings.trustedDevicesV1 ?? []).filter(isTrustedDeviceRecord)),
       rpcMethods: WORKSPACE_IMPORT_RPC_REGISTRATIONS,
       authorizer: this.mutableAuthorizer,
       enableMdns: true,

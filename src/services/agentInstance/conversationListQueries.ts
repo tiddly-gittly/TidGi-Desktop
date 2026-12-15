@@ -12,6 +12,7 @@ interface ConversationListRow {
   title: string | null;
   avatarJson: string | null;
   shortNameJson: string | null;
+  executionPeerIdJson: string | null;
   lastMessagePreview: string | null;
   lastMessageTimestamp: number | null;
   messageCount: number | null;
@@ -38,6 +39,7 @@ function conversationMetaFromRow(row: ConversationListConcreteRow, localNodeId: 
     conversationId: row.conversationId,
     title: row.title,
     ...(row.shortNameJson ? { shortName: JSON.parse(row.shortNameJson) as string } : {}),
+    ...(row.executionPeerIdJson ? { executionPeerId: JSON.parse(row.executionPeerIdJson) as string } : {}),
     ...(row.avatarJson ? { avatar: JSON.parse(row.avatarJson) as ConversationMeta['avatar'] } : {}),
     lastMessagePreview: row.lastMessagePreview,
     lastMessageTimestamp: row.lastMessageTimestamp,
@@ -81,6 +83,8 @@ export async function getConversationMeta(
          WHERE avatar.conversationId = instance.id AND avatar.field = 'avatar') AS avatarJson,
        (SELECT identity.valueJson FROM conversation_metadata_fields AS identity
          WHERE identity.conversationId = instance.id AND identity.field = 'shortName') AS shortNameJson,
+       (SELECT host.valueJson FROM conversation_metadata_fields AS host
+         WHERE host.conversationId = instance.id AND host.field = 'executionPeerId') AS executionPeerIdJson,
        instance.agentDefId AS definitionId,
        instance.agentFrameworkConfig AS instanceDeltaJson,
        COALESCE((
@@ -222,6 +226,8 @@ export async function getConversationListPage(
          WHERE avatar.conversationId = filtered.id AND avatar.field = 'avatar') AS avatarJson,
        (SELECT identity.valueJson FROM conversation_metadata_fields AS identity
          WHERE identity.conversationId = filtered.id AND identity.field = 'shortName') AS shortNameJson,
+       (SELECT host.valueJson FROM conversation_metadata_fields AS host
+         WHERE host.conversationId = filtered.id AND host.field = 'executionPeerId') AS executionPeerIdJson,
        filtered.agentDefId AS definitionId,
        filtered.agentFrameworkConfig AS instanceDeltaJson,
        COALESCE((

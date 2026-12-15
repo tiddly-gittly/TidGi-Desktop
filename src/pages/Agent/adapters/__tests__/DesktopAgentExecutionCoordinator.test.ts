@@ -65,7 +65,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
     await coordinator.dispose();
   });
 
-  it('does not report a bounded incomplete remote sync as synchronized', async () => {
+  it('does not admit remote execution with incomplete conversation history', async () => {
     const services = createServices();
     services.deviceNetwork.syncWithDevice = vi.fn().mockResolvedValue(
       {
@@ -82,12 +82,12 @@ describe('DesktopAgentExecutionCoordinator', () => {
       pollIntervalMs: 1,
       services,
     });
-    const result = await coordinator.execute({
+    await expect(coordinator.execute({
       target: { kind: 'remote', peerId: 'peer-remote' },
       provenance: provenanceOf('turn-remote', 'request-remote'),
       message: 'hello',
-    });
-    expect(result.synchronization).toBe('degraded');
+    })).rejects.toMatchObject({ code: 'SYNC_FAILED', retryable: true });
+    expect(services.deviceNetwork.sendRpc).not.toHaveBeenCalled();
     await coordinator.dispose();
   });
 
@@ -268,7 +268,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
     await coordinator.dispose();
   });
 
-  it('uses the typed remote RPC client, polls to terminal, then synchronizes once', async () => {
+  it('synchronizes the original conversation before runTurn and fetches its terminal results', async () => {
     const services = createServices();
     const coordinator = createDesktopAgentExecutionCoordinator('peer-local', {
       createId: sequentialIds(),
@@ -302,9 +302,12 @@ describe('DesktopAgentExecutionCoordinator', () => {
       conversationIds: ['conversation-1'],
       operationId: expect.any(String),
     });
-    expect(vi.mocked(services.deviceNetwork.sendRpc).mock.invocationCallOrder.at(-1) ?? Number.MAX_SAFE_INTEGER)
-      .toBeLessThan(vi.mocked(services.deviceNetwork.syncWithDevice).mock.invocationCallOrder[0] ?? Number.MIN_SAFE_INTEGER);
-    expect(services.deviceNetwork.finishOperation).toHaveBeenCalledTimes(2);
+    const syncOrder = vi.mocked(services.deviceNetwork.syncWithDevice).mock.invocationCallOrder;
+    const rpcOrder = vi.mocked(services.deviceNetwork.sendRpc).mock.invocationCallOrder;
+    expect(syncOrder).toHaveLength(2);
+    expect(syncOrder[0]).toBeLessThan(rpcOrder[0]);
+    expect(syncOrder[1]).toBeGreaterThan(rpcOrder[1]);
+    expect(services.deviceNetwork.finishOperation).toHaveBeenCalledTimes(3);
     await coordinator.dispose();
   });
 
@@ -466,7 +469,9 @@ describe('DesktopAgentExecutionCoordinator', () => {
 
   it('routes retry and delete through exact remote identities and treats sync failure as degraded', async () => {
     const services = createServices();
-    services.deviceNetwork.syncWithDevice = vi.fn().mockRejectedValue(new Error('offline'));
+    const sync = services.deviceNetwork.syncWithDevice;
+    const forwardSync = (...args: Parameters<typeof sync>) => sync(...args);
+    services.deviceNetwork.syncWithDevice = vi.fn(forwardSync).mockImplementationOnce(forwardSync).mockRejectedValueOnce(new Error('offline'));
     const coordinator = createDesktopAgentExecutionCoordinator('peer-local', {
       createId: sequentialIds(),
       pollIntervalMs: 1,

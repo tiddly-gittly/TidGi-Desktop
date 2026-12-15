@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { createDeviceIdentity } from '@memeloop/libp2p';
+import { createDeviceIdentity, Libp2pDeviceNetworkService, pairedBootstrapAddresses } from '@memeloop/libp2p';
 import { Libp2pDeviceNetworkService as BrowserNetwork } from '@memeloop/libp2p/browser';
 import type { IAuthenticationService } from '@services/auth/interface';
 import type { IDatabaseService } from '@services/database/interface';
 import { AGENT_DEVICE_RPC_METHODS, type TrustedDeviceRecord } from 'memeloop/device-network';
 import { createServer } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceNetworkService } from '../index';
 import type { DeviceNetworkPersistedSettings } from '../interface';
@@ -31,6 +32,8 @@ vi.mock('@services/libs/authFileStore', () => ({
 }));
 
 const hosts: DeviceNetworkService[] = [];
+const hostsIPv4 = Object.values(networkInterfaces()).flat().filter(entry => entry?.family === 'IPv4' && !entry.internal);
+const directHost = hostsIPv4.find(entry => /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./u.test(entry!.address)) ?? hostsIPv4[0];
 const clients: BrowserNetwork[] = [];
 function host() {
   const database = {
@@ -63,6 +66,57 @@ afterEach(async () => {
 });
 
 describe('persistent local device-network endpoints', () => {
+  it('restores only peer-bound direct routes, including Tailnet TCP and WebSockets', async () => {
+    const { peerId, publicKeyMultibase, deviceName, platform, createdAt } = await createDeviceIdentity('cli', 'Remote CLI');
+    const tcp = `/ip4/100.64.1.2/tcp/3210/p2p/${peerId}`;
+    const ws = `/ip4/100.127.255.254/tcp/3211/ws/p2p/${peerId}`;
+    const record = {
+      peerId,
+      publicKeyMultibase,
+      deviceName,
+      platform,
+      createdAt,
+      trustMode: 'local-pairing' as const,
+      multiaddrs: [tcp, ws, tcp, `${tcp}/p2p-circuit/p2p/${peerId}`, `${ws}x`, tcp.replace('3210', '0'), tcp.replace('100.64.1.2', '0.0.0.0')],
+    };
+    expect(pairedBootstrapAddresses([record])).toEqual([tcp, ws]);
+    expect(pairedBootstrapAddresses([{ ...record, revokedAt: 2 }, { ...record, trustMode: 'cloud-account' }])).toEqual([]);
+  });
+
+  it.skipIf(!directHost)('actively reconnects a saved direct route without mDNS and retains it across settings writes', async () => {
+    const initial = host();
+    await initial.start();
+    const identity = await createDeviceIdentity('cli', 'Saved CLI');
+    const remote = new Libp2pDeviceNetworkService({
+      identity,
+      enableMdns: false,
+      enableCircuitRelay: false,
+      listen: { addresses: [`/ip4/${directHost!.address}/tcp/0/ws`] },
+      rpcHandler: async () => ({ conversationId: 'restored' }),
+    });
+    try {
+      await remote.start();
+      const { peerId } = identity;
+      const session = await initial.requestLocalPairing(peerId, { multiaddrs: remote.getMultiaddrs() });
+      await remote.acceptPairing(session.sessionId);
+      await initial.acceptPairing(session.sessionId);
+      await initial.stop();
+      const saved = (storage.settings.get('deviceNetwork') as DeviceNetworkPersistedSettings).trustedDevicesV1![0];
+      expect(pairedBootstrapAddresses([saved]).length).toBeGreaterThan(0);
+      const restarted = host();
+      await restarted.start();
+      await vi.waitFor(async () => {
+        expect((await restarted.listDevices()).find(device => device.peerId === peerId)?.reachability.state).toBe('online');
+      }, { timeout: 10_000 });
+      await expect(restarted.sendRpc(peerId, AGENT_DEVICE_RPC_METHODS.getMainConversation, {})).resolves.toEqual({ conversationId: 'restored' });
+      expect(storage.settings.get('deviceNetwork')).toMatchObject({ trustedDevicesV1: [saved] });
+      await restarted.removeTrustedDevice(peerId);
+      expect(storage.settings.get('deviceNetwork')).toMatchObject({ trustedDevicesV1: [{ peerId, revokedAt: expect.any(Number), multiaddrs: [] }] });
+    } finally {
+      await remote.stop();
+    }
+  }, 20_000);
+
   it('does not report startup success until ports are durable, even after repeated flush failures leave them in memory', async () => {
     storage.failPortWrites = 2;
     const service = host();
