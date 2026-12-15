@@ -246,8 +246,9 @@ export class AgentInstanceEntity implements AgentInstanceMetadata {
   @Column({ default: false })
   preview: boolean = false;
 
-  // Relation to AgentDefinition
-  @ManyToOne(() => AgentDefinitionEntity, definition => definition.instances)
+  // A synced conversation can reference a definition installed only on its
+  // execution peer. Keep the ID and optional local join, not a local-only FK.
+  @ManyToOne(() => AgentDefinitionEntity, definition => definition.instances, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'agentDefId' })
   agentDefinition?: AgentDefinitionEntity;
 
