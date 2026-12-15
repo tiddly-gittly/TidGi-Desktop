@@ -17,10 +17,18 @@ interface ModelOption {
   unavailable?: boolean;
 }
 
-function modelDisplayName(option: ModelOption): string {
+function modelName(option: ModelOption): string {
+  const { modelId } = option.value;
+  const model = catalogModel(option.account, modelId);
+  const name = model?.name?.trim();
+  if (name && name !== modelId && name !== model?.id) return name;
+  const path = name || modelId;
+  return path.split('/').at(-1) || path;
+}
+
+function modelDisplayName(option: ModelOption, name = catalogModel(option.account, option.value.modelId)?.name || option.value.modelId): string {
   const providerName = option.account?.catalogProvider?.name ?? option.value.providerId;
-  const modelName = catalogModel(option.account, option.value.modelId)?.name ?? option.value.modelId;
-  return `${providerName} - ${modelName}`;
+  return `${providerName} - ${name}`;
 }
 
 export function catalogModel(account: ProviderAccountConfig | undefined, modelId: string | undefined) {
@@ -58,7 +66,7 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManag
       options={modelOptions}
       value={selectedModel ?? null}
       getOptionKey={option => JSON.stringify([option.value.providerId, option.value.modelId])}
-      getOptionLabel={modelDisplayName}
+      getOptionLabel={modelName}
       getOptionDisabled={option => option.unavailable === true}
       isOptionEqualToValue={(option, value) => option.value.providerId === value.value.providerId && option.value.modelId === value.value.modelId}
       noOptionsText={t('Agent.Attachment.NoOptions')}
@@ -93,14 +101,14 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManag
           data-testid={`model-selector-option-${option.value.providerId}-${option.value.modelId}`}
           sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start !important' }}
         >
-          <Typography variant='body2'>{modelDisplayName(option)}</Typography>
+          <Typography variant='body2'>{modelDisplayName(option, modelName(option))}</Typography>
           <Typography variant='caption' sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
             {option.value.providerId} · {option.route?.wireModelId ?? option.value.modelId}
           </Typography>
         </Box>
       )}
       slotProps={{
-        popper: { sx: { minWidth: 320, maxWidth: 'calc(100vw - 32px)' } },
+        popper: { modifiers: [{ name: 'offset', options: { offset: [0, 10] } }], sx: { minWidth: 320, maxWidth: 'calc(100vw - 32px)' } },
         listbox: { sx: { maxHeight: 280 }, 'data-testid': 'model-selector-listbox' } as React.HTMLAttributes<HTMLUListElement>,
       }}
     />

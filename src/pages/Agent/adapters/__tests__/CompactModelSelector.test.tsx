@@ -35,15 +35,35 @@ function input() {
 }
 
 describe('CompactModelSelector outlined input', () => {
+  it.each([true, false])('shortens a qualified model ID while retaining the searchable path (catalog: %s)', async withCatalog => {
+    const modelId = 'lindongwu11/gpt-6.3-astra';
+    const account = {
+      ...accounts[0],
+      models: [{ ...accounts[0].models[0], modelId, wireModelId: modelId }],
+      catalogProvider: {
+        ...accounts[0].catalogProvider!,
+        name: '模因循环开发词元中心',
+        models: withCatalog ? [{ ...accounts[0].catalogProvider!.models[0], id: modelId, name: modelId }] : [],
+      },
+    };
+    const config = management({ accounts: [account], config: { providerId: account.providerId, modelId } });
+    render(<CompactModelSelector configManagement={config} />);
+    expect(input()).toHaveValue('gpt-6.3-astra');
+    expect(screen.getByTestId('model-selector-button')).toHaveAttribute('title', `模因循环开发词元中心 - ${modelId}`);
+    fireEvent.change(input(), { target: { value: 'lindongwu11/' } });
+    expect(await screen.findByRole('option')).toHaveTextContent(modelId);
+  });
+
   it('renders a single small outlined combobox with the catalog display name', () => {
     render(<CompactModelSelector configManagement={management()} />);
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
-    expect(input()).toHaveValue('Friendly provider - Reasoning model');
+    expect(input()).toHaveValue('Reasoning model');
+    expect(screen.getByTestId('model-selector-button')).toHaveAttribute('title', 'Friendly provider - Reasoning model');
     expect(input().closest('.MuiOutlinedInput-root')).not.toBeNull();
     expect(screen.queryByTestId('model-selector-dropdown')).toBeNull();
   });
 
-  it.each(['work', 'vendor/reasoning-v3', 'Friendly provider', 'Reasoning model'])('searches account, provider and actual service model names (%s)', async query => {
+  it.each(['work', 'vendor/reasoning-v3', 'Friendly provider', 'Reasoning'])('searches account, provider and actual service model names (%s)', async query => {
     render(<CompactModelSelector configManagement={management()} />);
     fireEvent.focus(input());
     fireEvent.change(input(), { target: { value: query } });
@@ -69,10 +89,10 @@ describe('CompactModelSelector outlined input', () => {
   it('keeps an unknown old model visible without silently changing it', async () => {
     const config = management({ config: { providerId: 'removed-account', modelId: 'old-model' } });
     render(<CompactModelSelector configManagement={config} />);
-    expect(input()).toHaveValue('removed-account - old-model');
+    expect(input()).toHaveValue('old-model');
     expect(config.handleModelChange).not.toHaveBeenCalled();
     fireEvent.focus(input());
-    fireEvent.change(input(), { target: { value: 'old-model' } });
+    fireEvent.change(input(), { target: { value: 'old' } });
     expect(await screen.findByTestId('model-selector-option-removed-account-old-model')).toHaveAttribute('aria-disabled', 'true');
   });
 
