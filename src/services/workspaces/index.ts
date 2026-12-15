@@ -354,6 +354,10 @@ export class Workspace implements IWorkspaceService {
       const persisted = { ...(databaseService.getSetting('workspaces') ?? {}) };
       for (const id of Object.keys(reconciled)) {
         if (Object.hasOwn(persisted, id) && !Object.hasOwn(this.getWorkspacesSync(), id)) {
+          // Older versions could save a lone hibernation flag under the portable ID.
+          // The complete local workspace carries the current state.
+          const entry = persisted[id];
+          if (isEqual(entry, { hibernated: true }) || isEqual(entry, { hibernated: false })) continue;
           throw new Error(`Portable workspace identity would replace an invalid settings entry: ${id}`);
         }
       }
@@ -656,9 +660,10 @@ export class Workspace implements IWorkspaceService {
     // update() is also used for runtime-only startup fields such as hibernated,
     // lastUrl and lastNodeJSArgv. Merge only that explicit patch into the raw
     // persisted shape so runtime updates do not rewrite unrelated fields.
-    currentSettingsWorkspaces[id] = persistedPatch === undefined
+    const persistedWorkspace = currentSettingsWorkspaces[id];
+    currentSettingsWorkspaces[id] = persistedPatch === undefined || persistedWorkspace === undefined
       ? workspaceToSave
-      : { ...(currentSettingsWorkspaces[id] ?? {}), ...persistedPatch };
+      : { ...persistedWorkspace, ...persistedPatch };
     databaseService.setSetting('workspaces', currentSettingsWorkspaces);
     if (immediate === true) {
       await databaseService.immediatelyStoreSettingsToFile();
