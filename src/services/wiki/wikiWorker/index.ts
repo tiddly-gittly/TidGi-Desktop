@@ -89,7 +89,7 @@ async function cancelZxScript(executionId: string): Promise<void> {
   activeScripts.get(executionId)?.abort();
 }
 
-function executeZxScript(file: IZxFileInput, zxPath: string, executionId?: string): Observable<IZxWorkerMessage> {
+function executeZxScript(file: IZxFileInput, zxPath: string, executionId?: string, deadlineAt?: number): Observable<IZxWorkerMessage> {
   /** this will be observed in src/services/native/index.ts */
   return new Observable<IZxWorkerMessage>((observer) => {
     observer.next({ type: 'control', actions: ZxWorkerControlActions.start });
@@ -112,6 +112,7 @@ function executeZxScript(file: IZxFileInput, zxPath: string, executionId?: strin
           const variableContextList: IVariableContextList = [];
           for (const [index, scriptInContext] of scriptsInDifferentContext.entries()) {
             controller.signal.throwIfAborted();
+            if (deadlineAt !== undefined && Date.now() >= deadlineAt) throw new Error('Script execution timed out');
             switch (scriptInContext.context) {
               case 'zx': {
                 await executeScriptInZxScriptContext({ zxPath, filePathToExecute, signal: controller.signal }, observer, scriptInContext.content, variableContextList, index);
@@ -122,7 +123,7 @@ function executeZxScript(file: IZxFileInput, zxPath: string, executionId?: strin
                 if (wikiInstance === undefined) {
                   throw new Error('Error in executeZxScript(): $tw is undefined');
                 }
-                executeScriptInTWContext(scriptInContext.content, observer, wikiInstance, variableContextList, index);
+                executeScriptInTWContext(scriptInContext.content, observer, wikiInstance, variableContextList, index, deadlineAt);
                 break;
               }
             }

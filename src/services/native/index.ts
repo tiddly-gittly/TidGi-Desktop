@@ -23,7 +23,7 @@ import { isWikiWorkspace } from '@services/workspaces/interface';
 import i18next from 'i18next';
 import { ZxNotInitializedError } from './error';
 import { findEditorOrDefault, findGitGUIAppOrDefault, launchExternalEditor } from './externalApp';
-import type { INativeService, IPickDirectoryOptions } from './interface';
+import type { INativeService, IPickDirectoryOptions, IZxScriptExecutionOptions } from './interface';
 import { getShortcutCallback, registerShortcutByKey } from './keyboardShortcutHelpers';
 import type { IProcessInfo } from './processInfo';
 import { reportErrorToGithubWithTemplates } from './reportError';
@@ -262,7 +262,7 @@ export class NativeService implements INativeService {
     }
   }
 
-  public executeZxScript$(zxWorkerArguments: IZxFileInput, workspaceID?: string, options?: { mode: 'tool' | 'display' }): Observable<string> {
+  public executeZxScript$(zxWorkerArguments: IZxFileInput, workspaceID?: string, options?: IZxScriptExecutionOptions): Observable<string> {
     const toolMode = options?.mode === 'tool';
     const zxWorker = this.wikiService.getWorker(workspaceID ?? this.workspaceService.getActiveWorkspaceSync()?.id ?? '');
     if (zxWorker === undefined) {
@@ -280,7 +280,7 @@ export class NativeService implements INativeService {
     logger.info('zxWorker execute', { workspaceID, ZX_FOLDER });
     return new Observable((observer) => {
       const executionId = toolMode ? randomBytes(16).toString('hex') : undefined;
-      const observable = zxWorker.executeZxScript(zxWorkerArguments, ZX_FOLDER, executionId);
+      const observable = zxWorker.executeZxScript(zxWorkerArguments, ZX_FOLDER, executionId, options?.deadlineAt);
       let stderr = '';
       let finished = false;
       const subscription = observable.subscribe({

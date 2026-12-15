@@ -56,8 +56,9 @@ async function executeZxScript(parameters: z.infer<typeof ZxScriptToolSchema>, s
 
   try {
     signal.throwIfAborted();
-    const output$ = nativeService.executeZxScript$({ fileContent: script, fileName }, target.id, { mode: 'tool' });
-    const outputLines = await firstValueFrom(output$.pipe(takeUntil(fromEvent(signal, 'abort')), toArray(), timeout({ first: timeoutMs })));
+    const deadlineAt = Date.now() + timeoutMs;
+    const output$ = nativeService.executeZxScript$({ fileContent: script, fileName }, target.id, { mode: 'tool', deadlineAt });
+    const outputLines = await firstValueFrom(output$.pipe(takeUntil(fromEvent(signal, 'abort')), toArray(), timeout({ first: new Date(deadlineAt) })));
     signal.throwIfAborted();
     const output = outputLines.join('\n').trim();
 

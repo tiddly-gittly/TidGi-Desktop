@@ -10,6 +10,11 @@ import { ProxyPropertyType } from 'electron-ipc-cat/common';
 import type { IProcessInfo } from './processInfo';
 export type { IProcessInfo, IRendererProcessInfo } from './processInfo';
 
+export interface IZxScriptExecutionOptions {
+  mode: 'tool' | 'display';
+  deadlineAt?: number;
+}
+
 export interface IPickDirectoryOptions {
   /**
    * Only works in MacOS, will use openDirectory as default on other platforms
@@ -68,7 +73,7 @@ export interface INativeService {
    * @param zxWorkerArguments
    * @param workspaceID Each wiki has its own worker, we use wiki's workspaceID to determine which worker to use. If not provided, will use current active workspace's ID
    */
-  executeZxScript$(zxWorkerArguments: IZxFileInput, workspaceID?: string, options?: { mode: 'tool' | 'display' }): Observable<string>;
+  executeZxScript$(zxWorkerArguments: IZxFileInput, workspaceID?: string, options?: IZxScriptExecutionOptions): Observable<string>;
   /**
    * Handles in-app assets loading. This should be called after `app.whenReady()` is resolved.
    * This handles file:// protocol when webview load image content, not handling file external link clicking.

@@ -103,6 +103,7 @@ export function executeScriptInTWContext(
   wikiInstance: ITiddlyWiki,
   variableContextList: IVariableContextList,
   index: number,
+  deadlineAt?: number,
 ): void {
   // execute code in the $tw context
   const vmContext = getTWVmContext(observer, wikiInstance, variableContextList);
@@ -121,7 +122,10 @@ export function executeScriptInTWContext(
     throw new Error(message, { cause: error });
   }
   try {
-    vm.runInContext(scriptContentWithVariable, vmContext, { timeout: 1000 * 60 * 5 });
+    // A synchronous VM cannot receive cancellation IPC. Count earlier blocks and worker startup against the same deadline.
+    const timeout = Math.min(300_000, deadlineAt === undefined ? Infinity : deadlineAt - Date.now());
+    if (timeout <= 0) throw new Error('Script execution timed out');
+    vm.runInContext(scriptContentWithVariable, vmContext, { timeout });
   } catch (error) {
     const message = `${(error as Error).name}: ${(error as Error).message} ${(error as Error).stack ?? ''}
     SourceCode:

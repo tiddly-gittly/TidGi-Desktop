@@ -4,12 +4,14 @@ import { NativeService } from '@services/native';
 import type { INativeService } from '@services/native/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
 import { type IZxWorkerMessage, ZxWorkerControlActions } from '@services/wiki/interface';
-import { executeScriptInZxScriptContext } from '@services/wiki/plugin/zxPlugin';
+import { executeScriptInTWContext, executeScriptInZxScriptContext } from '@services/wiki/plugin/zxPlugin';
+import type { WikiWorker } from '@services/wiki/wikiWorker';
 import { createHooksWithPlugins, defineTool, type PromptConcatTool } from 'memeloop';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NEVER, type Observable, of } from 'rxjs';
+import type { ITiddlyWiki } from 'tiddlywiki';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { zxScriptDefinition } from '../zxScript';
 
@@ -42,7 +44,7 @@ async function run(options: {
   const { hooks } = await createHooksWithPlugins(config, { pluginRegistry });
   const registerModelTool = vi.fn();
   const requestApproval = vi.fn().mockResolvedValue(options.decision ?? 'allow');
-  const executeZxScript = vi.fn(() => options.output ?? of({ type: 'stdout', message: 'ok' }));
+  const executeZxScript = vi.fn<WikiWorker['executeZxScript']>(() => options.output ?? of<IZxWorkerMessage[]>({ type: 'stdout', message: 'ok' }));
   const cancelZxScript = vi.fn().mockResolvedValue(undefined);
   const service = Object.assign(Object.create(NativeService.prototype) as NativeService, {
     wikiService: { getWorker: () => ({ executeZxScript, cancelZxScript }) },
@@ -78,6 +80,7 @@ describe('zx-script native tool', () => {
   });
 
   it('registers a metadata-only plugin, confirms by default and returns every block to the matching call', async () => {
+    const startedAt = Date.now();
     const { registerModelTool, requestApproval, executeZxScript, result } = await run({
       output: of<IZxWorkerMessage[]>({ type: 'execution', message: 'source' }, { type: 'stdout', message: 'one' }, { type: 'control', actions: ZxWorkerControlActions.ended }, {
         type: 'stdout',
@@ -86,7 +89,10 @@ describe('zx-script native tool', () => {
     });
     expect(registerModelTool).toHaveBeenCalledWith(expect.objectContaining({ name: 'zx-script', inputSchema: expect.any(Object) }));
     expect(requestApproval).toHaveBeenCalledOnce();
-    expect(executeZxScript).toHaveBeenCalledWith({ fileContent: 'console.log("ok")', fileName: 'agent-script.mjs' }, expect.any(String), expect.any(String));
+    expect(executeZxScript).toHaveBeenCalledWith({ fileContent: 'console.log("ok")', fileName: 'agent-script.mjs' }, expect.any(String), expect.any(String), expect.any(Number));
+    const deadlineAt = executeZxScript.mock.calls[0][3];
+    expect(deadlineAt).toBeGreaterThanOrEqual(startedAt + 30_000);
+    expect(deadlineAt).toBeLessThanOrEqual(Date.now() + 30_000);
     expect(result).toMatchObject({ role: 'tool', parts: [{ toolCallId: 'call-1', result: 'one\ntwo', isError: false }] });
   });
 
@@ -111,8 +117,23 @@ describe('zx-script native tool', () => {
   it('does not wait forever for a stalled worker', async () => {
     const { result, cancelZxScript, executeZxScript } = await run({ timeoutMs: 10, output: NEVER });
     expect(cancelZxScript).toHaveBeenCalledWith(expect.any(String));
-    expect(executeZxScript).toHaveBeenCalledWith(expect.any(Object), expect.any(String), cancelZxScript.mock.calls[0][0]);
+    expect(executeZxScript).toHaveBeenCalledWith(expect.any(Object), expect.any(String), cancelZxScript.mock.calls[0][0], expect.any(Number));
     expect(result).toMatchObject({ parts: [{ isError: true, result: expect.stringMatching(/timeout/i) }] });
+  });
+
+  it('interrupts synchronous wiki code and refuses to start another block after the deadline', () => {
+    const observer = { next: vi.fn(), error: vi.fn(), complete: vi.fn() };
+    const wiki = {} as ITiddlyWiki;
+    const deadlineAt = Date.now() + 100;
+    // Keep the loop finite even if the VM timeout regresses.
+    const script = 'const end = Date.now() + 500; while (Date.now() < end) {} console.log("too late");';
+    expect(() => {
+      executeScriptInTWContext(script, observer, wiki, [], 0, deadlineAt);
+    }).toThrow(/Script execution timed out after/u);
+    expect(() => {
+      executeScriptInTWContext('console.log("next")', observer, wiki, [], 1, Date.now() - 1);
+    }).toThrow(/Script execution timed out/u);
+    expect(observer.next).not.toHaveBeenCalled();
   });
 
   it('runs real MJS through the bundled zx CLI and rejects non-zero exit codes', async () => {
