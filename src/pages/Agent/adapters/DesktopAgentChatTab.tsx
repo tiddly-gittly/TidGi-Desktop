@@ -35,6 +35,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { defaultWorkflowSendMode } from '@services/agentInstance/workflowSettings';
 import { CompactModelSelector } from './components/CompactModelSelector';
+import { ExecutionTargetAutocomplete } from './components/ExecutionTargetAutocomplete';
 import { GenerateConversationTitleButton } from './components/GenerateConversationTitleButton';
 import { useConversationModelParameters } from './components/useConversationModelParameters';
 import { useDesktopWorkflowActions } from './components/useDesktopWorkflowActions';
@@ -312,9 +313,8 @@ function DesktopAgentChatView({
     composerDraft,
     onOpenToolConversation: openDesktopToolConversation,
     loadVisibleAttachments: visibleAttachmentLoader,
-    executionTargets: targets.executionTargets,
+    // The desktop toolbar owns target selection; don't also mount the shell's toggle group.
     activeExecutionTarget: targets.activeExecutionTarget,
-    setExecutionTarget: targets.setExecutionTarget,
     isRunning: targets.isRunning || baseAdapter.isRunning,
     runningStatus: targets.executionSnapshot?.status === 'queued'
       ? t('Chat.RunStatus.Queued')
@@ -506,6 +506,12 @@ function DesktopAgentChatView({
                   });
                 }}
                 renderInput={props => <TextField {...props} label={t('Chat.Workspace.Label')} />}
+              />
+              <ExecutionTargetAutocomplete
+                targets={targets.executionTargets}
+                active={targets.activeExecutionTarget}
+                disabled={!targets.isReady || adapter.isRunning}
+                onChange={targets.setExecutionTarget}
               />
             </>
           ),

@@ -44,7 +44,12 @@ export function mergeDesktopAgentToolsIntoFrameworkConfig(
     plugins: merged.plugins.map(plugin => {
       if (!isToolPlugin(plugin)) return plugin;
       const configured = configuredByToolId.get(plugin.toolId);
-      return configured === undefined ? plugin : { ...plugin, ...configured };
+      const effective = configured === undefined ? plugin : { ...plugin, ...configured };
+      // Only materialize a declared script tool. Core otherwise treats an absent policy as auto-approval.
+      if (effective.toolId === 'zxScript') {
+        return { ...effective, zxScriptParam: effective.zxScriptParam ?? {}, approval: effective.approval ?? { mode: 'confirm' as const } };
+      }
+      return effective;
     }),
   };
 }
