@@ -12,6 +12,7 @@ import {
 import { pick } from 'lodash';
 import type { ChatMessage, ConversationEvent } from 'memeloop';
 import {
+  assertAgentModelConfig,
   compareConversationLoopCheckpointEvents,
   conversationBranchIdentity,
   conversationEventAttachmentReferences,
@@ -77,6 +78,14 @@ async function ensureMetadataConversationProjection(
     if (typeof definitionId === 'string' && definitionId.length > 0) instance.agentDefId = definitionId;
     if (typeof title === 'string') instance.name = title;
     instance.modified = new Date(event.timestamp);
+  }
+  const deltaWinner = await winnerRepository.findOneBy({ conversationId: event.conversationId, field: 'instanceDelta' });
+  if (deltaWinner) {
+    const delta = JSON.parse(deltaWinner.valueJson) as Record<string, unknown>;
+    if (delta.modelConfig !== undefined) {
+      assertAgentModelConfig(delta.modelConfig);
+      instance.modelConfig = delta.modelConfig;
+    }
   }
   await instanceRepository.save(instance);
 }

@@ -166,6 +166,7 @@
   },
   "DeviceNetwork": {
     "AcceptPairing": "Принять",
+    "ShareModels": "Предоставить доступ к моделям этого устройства",
     "CloudAccessToken": "Токен доступа к облаку",
     "CloudConfigured": "Подключено к {{cloudUrl}}. Сохранённый токен зашифрован операционной системой.",
     "CloudConnect": "Подключить",

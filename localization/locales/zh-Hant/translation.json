@@ -166,6 +166,7 @@
   },
   "DeviceNetwork": {
     "AcceptPairing": "接受",
+    "ShareModels": "分享本機模型",
     "CloudAccessToken": "雲端存取權杖",
     "CloudConfigured": "已連線到 {{cloudUrl}}，儲存的權杖由作業系統加密保護。",
     "CloudConnect": "連線",

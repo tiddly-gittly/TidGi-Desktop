@@ -150,7 +150,12 @@ export async function forkConversation(database: DataSource, input: Conversation
       conversationId: input.targetConversationId,
       originNodeId,
       timestamp: now,
-      patch: { definitionId: parent.agentDefId, title: parent.name ?? '', executionPeerId: executionPeerId ?? originNodeId },
+      patch: {
+        definitionId: parent.agentDefId,
+        title: parent.name ?? '',
+        executionPeerId: executionPeerId ?? originNodeId,
+        ...(parent.modelConfig && { instanceDelta: { modelConfig: parent.modelConfig } }),
+      },
     }]);
     async function* prefix(): AsyncGenerator<ChatMessage> {
       let cursor: [number, number, string, string] | undefined;

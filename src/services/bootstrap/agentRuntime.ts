@@ -2,6 +2,7 @@ import { WikiChannel } from '@/constants/channels';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
 import { createDesktopImageToolHost } from '@services/agentInstance/runtime/imageTools';
+import { createDesktopModelSource } from '@services/agentInstance/runtime/runtime';
 import type { IAuthenticationService } from '@services/auth/interface';
 import { container } from '@services/container';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
@@ -12,6 +13,7 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWikiService } from '@services/wiki/interface';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
 import { createAgentRuntimeDeviceRpcHandler, type DeviceCapabilities } from 'memeloop';
+import { listExecutionModelAccounts } from 'memeloop/device-network';
 import { createDesktopConversationModelParameters } from './conversationModelParameters';
 import { createDesktopScheduledTaskRpcHandler } from './scheduledTaskRpcStore';
 import { getWorkspaceImportBaseUrl } from './workspaceImportAddress';
@@ -45,7 +47,13 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
   const durableRuntime = await agentInstanceService.getDurableAgentRuntime();
 
   const externalAPIService = container.get<IExternalAPIService>(serviceIdentifier.ExternalAPI);
+  const modelSource = createDesktopModelSource(externalAPIService);
   const agentRpcHandler = createAgentRuntimeDeviceRpcHandler({
+    listExecutionModels: (remotePeerId, signal) =>
+      listExecutionModelAccounts(deviceNetworkService, remotePeerId, {
+        listAccounts: modelSource.listAccounts,
+        isSharedWith: async peerId => (await deviceNetworkService.listModelSharingPeers()).includes(peerId),
+      }, signal),
     runtime: {
       createAgent: async input => {
         const materialized = await agentInstanceService.ensureAgentConversation(input.definitionId, input.conversationId);
@@ -77,6 +85,7 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
       },
     },
     conversationModelParameters: createDesktopConversationModelParameters({
+      deviceNetworkService,
       agentInstanceService,
       agentDefinitionService,
       externalAPIService,
@@ -98,6 +107,7 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
     authorize: request => deviceNetworkService.authorizeAgentRpc(request),
   });
   deviceNetworkService.configureRuntime({
+    modelSource,
     buildCapabilities: async () => buildDeviceNetworkCapabilities(workspaceService),
     syncStorage: agentInstanceService,
     rpcHandler: createDesktopWorkspaceImportRpcHandler({

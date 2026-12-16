@@ -23,6 +23,10 @@ function fixture() {
     override = update.modelConfig;
   });
   const options = {
+    deviceNetworkService: {
+      getLocalIdentity: vi.fn().mockResolvedValue({ peerId: 'desktop' }),
+      listSharedModelAccounts: vi.fn().mockResolvedValue([]),
+    },
     agentInstanceService: {
       getAgentMetadata: vi.fn(async () => ({ id: 'conversation', agentDefId: 'definition', modelConfig: override })),
       updateAgent,
@@ -36,6 +40,22 @@ function fixture() {
 }
 
 describe('Desktop conversation model parameter host', () => {
+  it('keeps the remote owner when editing parameters and rejects an identically named model on another owner', async () => {
+    const { host, options, updateAgent } = fixture();
+    const remote = { ...selection, ownerPeerId: 'remote' };
+    options.agentDefinitionService.getAgentDef.mockResolvedValue({ modelConfig: remote });
+    options.deviceNetworkService.listSharedModelAccounts.mockResolvedValue([{
+      ...accounts[0],
+      ownerPeerId: 'remote',
+      catalogProvider: { ...accounts[0].catalogProvider, models: [{ ...accounts[0].catalogProvider!.models[0], name: 'Remote model' }] },
+    }]);
+    expect((await host.get('conversation')).model?.name).toBe('Remote model');
+    await expect(host.set('conversation', { ...remote, ownerPeerId: 'desktop' })).rejects.toThrow('conversation_model_changed');
+    await host.set('conversation', remote);
+    expect(updateAgent).toHaveBeenCalledWith('conversation', { modelConfig: remote });
+    expect(options.externalAPIService.getProviderAccounts).not.toHaveBeenCalled();
+  });
+
   it('uses wire metadata for aliases and prefers explicit logical metadata regardless of catalog order', async () => {
     const { host, options, updateAgent } = fixture();
     const models = [...accounts[0].catalogProvider!.models];

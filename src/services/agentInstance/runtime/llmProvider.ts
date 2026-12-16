@@ -23,6 +23,7 @@ export class MemeLoopDesktopLLMProvider implements ILLMProvider {
     private readonly options: {
       providerId: string;
       externalAPIService: IExternalAPIService;
+      sharedInference?: boolean;
     },
   ) {
     this.name = options.providerId;
@@ -31,13 +32,13 @@ export class MemeLoopDesktopLLMProvider implements ILLMProvider {
   private async *chatImpl(request: PortableLlmRequest): AsyncGenerator<PortableLlmStreamPart, void, unknown> {
     assertPortableLlmRequest(request);
     const { conversationId } = request;
-    if (!conversationId) throw typedRuntimeError('INVALID_REQUEST', false, request);
+    if (!conversationId && !this.options.sharedInference) throw typedRuntimeError('INVALID_REQUEST', false, request);
     if (request.providerId !== this.name) throw typedRuntimeError('INVALID_REQUEST', false, request);
     let chunkCount = 0;
     try {
       for await (
         const part of this.options.externalAPIService.generatePortableLlm(request, {
-          agentInstanceId: conversationId,
+          ...(this.options.sharedInference ? { omitLogs: true } : { agentInstanceId: conversationId }),
           awaitLogs: true,
           requestTimeoutMs: 120_000,
         })

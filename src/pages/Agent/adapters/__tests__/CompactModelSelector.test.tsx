@@ -1,13 +1,15 @@
 import type { ScopedAIConfigManagementResult } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ProviderAccountConfig } from 'memeloop';
+import type { SharedModelAccount } from 'memeloop/device-network';
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CompactModelSelector } from '../components/CompactModelSelector';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-const accounts: ProviderAccountConfig[] = ['personal', 'work'].map(providerId => ({
+const accounts: SharedModelAccount[] = ['personal', 'work'].map(providerId => ({
+  ownerPeerId: 'mac',
+  ownerDisplayName: 'Mac',
   providerId,
   providerType: 'openai',
   models: [{ modelId: 'logical-model', wireModelId: 'vendor/reasoning-v3', apiMode: 'responses' }],
@@ -21,7 +23,9 @@ const accounts: ProviderAccountConfig[] = ['personal', 'work'].map(providerId =>
 function management(overrides: Partial<ScopedAIConfigManagementResult> = {}): ScopedAIConfigManagementResult {
   return {
     accounts,
-    config: { providerId: 'personal', modelId: 'logical-model' },
+    config: { ownerPeerId: 'mac', providerId: 'personal', modelId: 'logical-model' },
+    refreshSharedAccounts: vi.fn(),
+    directoryLoading: false,
     loading: false,
     saving: false,
     setAccounts: vi.fn(),
@@ -35,6 +39,16 @@ function input() {
 }
 
 describe('CompactModelSelector outlined input', () => {
+  beforeAll(() => {
+    // The global Algolia mock disables event delegation on MUI's portal container.
+    const { addEventListener, removeEventListener } = document.body;
+    document.body.addEventListener = HTMLElement.prototype.addEventListener;
+    document.body.removeEventListener = HTMLElement.prototype.removeEventListener;
+    return () => {
+      Object.assign(document.body, { addEventListener, removeEventListener });
+    };
+  });
+
   it.each([true, false])('shortens a qualified model ID while retaining the searchable path (catalog: %s)', async withCatalog => {
     const modelId = 'lindongwu11/gpt-6.3-astra';
     const account = {
@@ -46,19 +60,21 @@ describe('CompactModelSelector outlined input', () => {
         models: withCatalog ? [{ ...accounts[0].catalogProvider!.models[0], id: modelId, name: modelId }] : [],
       },
     };
-    const config = management({ accounts: [account], config: { providerId: account.providerId, modelId } });
+    const config = management({ accounts: [account], config: { ownerPeerId: 'mac', providerId: account.providerId, modelId } });
     render(<CompactModelSelector configManagement={config} />);
     expect(input()).toHaveValue('gpt-6.3-astra');
-    expect(screen.getByTestId('model-selector-button')).toHaveAttribute('title', `模因循环开发词元中心 - ${modelId}`);
+    expect(screen.getByTestId('model-selector-button')).toHaveAttribute('title', `模因循环开发词元中心 - ${modelId} · Mac`);
     fireEvent.change(input(), { target: { value: 'lindongwu11/' } });
-    expect(await screen.findByRole('option')).toHaveTextContent(modelId);
+    const option = await screen.findByRole('option');
+    expect(option).toHaveTextContent('gpt-6.3-astra');
+    expect(option).not.toHaveTextContent(modelId);
   });
 
   it('renders a single small outlined combobox with the catalog display name', () => {
     render(<CompactModelSelector configManagement={management()} />);
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
     expect(input()).toHaveValue('Reasoning model');
-    expect(screen.getByTestId('model-selector-button')).toHaveAttribute('title', 'Friendly provider - Reasoning model');
+    expect(screen.getByTestId('model-selector-button')).toHaveAttribute('title', 'Friendly provider - Reasoning model · Mac');
     expect(input().closest('.MuiOutlinedInput-root')).not.toBeNull();
     expect(screen.queryByTestId('model-selector-dropdown')).toBeNull();
   });
@@ -69,7 +85,8 @@ describe('CompactModelSelector outlined input', () => {
     fireEvent.change(input(), { target: { value: query } });
     const option = await screen.findByTestId('model-selector-option-work-logical-model');
     expect(option).toHaveTextContent('Friendly provider - Reasoning model');
-    expect(option).toHaveTextContent('work · vendor/reasoning-v3');
+    expect(option).toHaveTextContent('Mac · work');
+    expect(option).not.toHaveTextContent('vendor/reasoning-v3');
   });
 
   it('distinguishes same-named accounts and persists their canonical IDs', async () => {
@@ -82,18 +99,42 @@ describe('CompactModelSelector outlined input', () => {
     expect(await screen.findAllByRole('option')).toHaveLength(2);
     await user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => {
-      expect(config.handleModelChange).toHaveBeenCalledWith({ providerId: 'work', modelId: 'logical-model' });
+      expect(config.handleModelChange).toHaveBeenCalledWith({ ownerPeerId: 'mac', providerId: 'work', modelId: 'logical-model' });
     });
   });
 
+  it.each(['mouse', 'keyboard'])('selects another device with identical provider and model IDs by %s', async method => {
+    const windows = { ...accounts[0], ownerPeerId: 'win', ownerDisplayName: 'Windows' };
+    const config = management({ accounts: [accounts[0], windows] });
+    const view = render(<CompactModelSelector configManagement={config} />);
+    const user = userEvent.setup();
+    await user.click(input());
+    await user.clear(input());
+    await user.type(input(), 'Windows');
+    view.rerender(<CompactModelSelector configManagement={{ ...config, accounts: [accounts[0], { ...windows }] }} />);
+    expect(input()).toHaveValue('Windows');
+    const option = await screen.findByRole('option');
+    expect(option).toHaveTextContent('Windows');
+    expect(option).not.toHaveTextContent('personal');
+    expect(option).toHaveAttribute('aria-selected', 'false');
+    if (method === 'mouse') await user.click(option);
+    else await user.keyboard('{Enter}');
+    expect(config.handleModelChange).toHaveBeenCalledWith({ ownerPeerId: 'win', providerId: 'personal', modelId: 'logical-model' });
+  });
+
   it('keeps an unknown old model visible without silently changing it', async () => {
-    const config = management({ config: { providerId: 'removed-account', modelId: 'old-model' } });
+    const config = management({ config: { ownerPeerId: 'offline-peer-id', providerId: 'removed-account', modelId: 'old-model' } });
     render(<CompactModelSelector configManagement={config} />);
     expect(input()).toHaveValue('old-model');
+    expect(screen.getByTestId('model-selector-button')).toHaveAttribute('title', 'agent.run.error.modelNotFound');
+    expect(input()).toHaveAttribute('aria-invalid', 'true');
     expect(config.handleModelChange).not.toHaveBeenCalled();
     fireEvent.focus(input());
     fireEvent.change(input(), { target: { value: 'old' } });
-    expect(await screen.findByTestId('model-selector-option-removed-account-old-model')).toHaveAttribute('aria-disabled', 'true');
+    const missing = await screen.findByTestId('model-selector-option-removed-account-old-model');
+    expect(missing).toHaveAttribute('aria-disabled', 'true');
+    expect(missing).toHaveTextContent('translation:Unknown');
+    expect(missing).not.toHaveTextContent('offline-peer-id');
   });
 
   it('does not offer disabled accounts and blocks changes while saving', async () => {

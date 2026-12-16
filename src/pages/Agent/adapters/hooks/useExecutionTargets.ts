@@ -7,6 +7,13 @@ import { getDesktopExecutionRuntime } from '../desktopExecutionRuntime';
 
 const LOCAL_EXECUTION_TARGET = Object.freeze({ kind: 'local' } as const satisfies RemoteAgentExecutionTarget);
 
+// Snapshot the origin's choice before the coordinator synchronizes conversation metadata.
+function remoteModel(context: { snapshot: RemoteAgentExecutionSnapshot; agent: AgentRuntimeView }) {
+  return context.snapshot.target?.kind === 'remote'
+    ? window.service.agentInstance.pinConversationModelConfig(context.agent.id)
+    : undefined;
+}
+
 interface SendExecutionMessageOptions {
   sendMode?: string;
   requestId?: string;
@@ -112,6 +119,7 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
     try {
       const completion = context.coordinator.execute({
         target: context.snapshot.target ?? LOCAL_EXECUTION_TARGET,
+        modelConfig: await remoteModel(context),
         provenance,
         message,
         ...(options?.sendMode === undefined ? {} : { sendMode: options.sendMode }),
@@ -152,6 +160,7 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
     const context = requireExecutionContext();
     await context.coordinator.continueConversation({
       target: context.snapshot.target ?? LOCAL_EXECUTION_TARGET,
+      modelConfig: await remoteModel(context),
       provenance: context.coordinator.prepareProvenance({ conversationId: context.agent.id, definitionId: context.agent.agentDefId, turnId }),
     });
   }, [requireExecutionContext]);
@@ -160,6 +169,7 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
     const context = requireExecutionContext();
     await context.coordinator.retry({
       target: context.snapshot.target ?? LOCAL_EXECUTION_TARGET,
+      modelConfig: await remoteModel(context),
       provenance: context.coordinator.prepareProvenance({
         conversationId: context.agent.id,
         definitionId: context.agent.agentDefId,

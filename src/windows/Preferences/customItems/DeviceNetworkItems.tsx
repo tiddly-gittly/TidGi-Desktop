@@ -6,7 +6,7 @@ import LinkIcon from '@mui/icons-material/Link';
 import QrCode2Icon from '@mui/icons-material/QrCode2';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SyncIcon from '@mui/icons-material/Sync';
-import { Alert, Box, Button, Chip, Divider, IconButton, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Chip, Divider, FormControlLabel, IconButton, Switch, TextField, Tooltip, Typography } from '@mui/material';
 import { BrowserQRCodeSvgWriter } from '@zxing/browser';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +35,8 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
   const [localDevice, setLocalDevice] = useState<Device | undefined>();
   const [devices, setDevices] = useState<Device[]>([]);
   const [pairingSessions, setPairingSessions] = useState<PairingSession[]>([]);
+  const [shareOnAccept, setShareOnAccept] = useState<Record<string, boolean>>({});
+  const [sharingPeers, setSharingPeers] = useState<string[]>([]);
   const [busyAction, setBusyAction] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [cloudUrl, setCloudUrl] = useState('');
@@ -56,15 +58,17 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
 
   const refreshSnapshot = async () => {
     await window.service.deviceNetwork.start();
-    const [nextLocalDevice, nextDevices, nextPairingSessions, cloudStatus] = await Promise.all([
+    const [nextLocalDevice, nextDevices, nextPairingSessions, cloudStatus, nextSharingPeers] = await Promise.all([
       window.service.deviceNetwork.getLocalDevice(),
       window.service.deviceNetwork.listDevices(),
       window.service.deviceNetwork.listPairingSessions(),
       window.service.deviceNetwork.getCloudConnectionStatus(),
+      window.service.deviceNetwork.listModelSharingPeers(),
     ]);
     setLocalDevice(nextLocalDevice);
     setDevices(nextDevices);
     setPairingSessions(nextPairingSessions);
+    setSharingPeers(nextSharingPeers);
     setCloudStatus(cloudStatus);
     if (cloudStatus.cloudUrl) setCloudUrl(cloudStatus.cloudUrl);
   };
@@ -249,12 +253,22 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
           <ListItem key={session.sessionId} alignItems='flex-start'>
             <ListItemText
               primary={`${session.remoteDeviceName} · ${t(`DeviceNetwork.Direction.${session.direction}`)}`}
+              slotProps={{ secondary: { component: 'div' } }}
               secondary={
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, mt: 0.5 }}>
                   <Typography variant='body2' component='span'>{shortPeerId(session.remotePeerId)}</Typography>
                   <Typography variant='h6' component='span' sx={{ fontFamily: 'monospace', letterSpacing: 0 }}>
                     {formatConfirmCode(session.confirmCode)}
                   </Typography>
+                  <FormControlLabel
+                    label={t('DeviceNetwork.ShareModels')}
+                    disabled={busyAction !== undefined}
+                    control={<Checkbox size='small' />}
+                    checked={shareOnAccept[session.sessionId] ?? false}
+                    onChange={(_event, checked) => {
+                      setShareOnAccept(current => ({ ...current, [session.sessionId]: checked }));
+                    }}
+                  />
                 </Box>
               }
             />
@@ -266,6 +280,7 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
                 onClick={() => {
                   void runAction(`accept-${session.sessionId}`, async () => {
                     await window.service.deviceNetwork.acceptPairing(session.sessionId);
+                    if (shareOnAccept[session.sessionId]) await window.service.deviceNetwork.setModelSharing(session.remotePeerId, true);
                   });
                 }}
                 disabled={busyAction !== undefined}
@@ -316,6 +331,17 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
                       <Chip size='small' label={t(`DeviceNetwork.TrustMode.${device.trustMode}`)} color={device.trustMode === 'cloud-account' ? 'primary' : 'default'} />
                       {device.trusted === true && <Chip size='small' label={t('DeviceNetwork.Trusted')} color='success' />}
                     </Box>
+                    {device.trustMode === 'local-pairing' && device.trusted === true && (
+                      <FormControlLabel
+                        label={t('DeviceNetwork.ShareModels')}
+                        disabled={busyAction !== undefined}
+                        control={<Switch size='small' />}
+                        checked={sharingPeers.includes(device.peerId)}
+                        onChange={(_event, checked) => {
+                          void runAction(`models-${device.peerId}`, () => window.service.deviceNetwork.setModelSharing(device.peerId, checked));
+                        }}
+                      />
+                    )}
                   </Box>
                 }
               />

@@ -98,6 +98,7 @@ describe('useExecutionTargets', () => {
   let originalDeviceNetworkService: unknown;
   let originalAgentInstance: unknown;
   const persistPeer = vi.fn().mockResolvedValue(undefined);
+  const modelConfig = { ownerPeerId: 'peer-windows', providerId: 'work', modelId: 'fast' };
   let originalDeviceNetworkObservable: unknown;
   let devices$: BehaviorSubject<unknown[]>;
   let useExecutionTargets: typeof import('../useExecutionTargets').useExecutionTargets;
@@ -109,7 +110,7 @@ describe('useExecutionTargets', () => {
     originalDeviceNetworkService = mutableService.deviceNetwork;
     originalAgentInstance = mutableService.agentInstance;
     persistPeer.mockClear();
-    mutableService.agentInstance = { setConversationExecutionPeer: persistPeer };
+    mutableService.agentInstance = { setConversationExecutionPeer: persistPeer, pinConversationModelConfig: vi.fn().mockResolvedValue(modelConfig) };
     originalDeviceNetworkObservable = mutableObservables.deviceNetwork;
     devices$ = new BehaviorSubject<unknown[]>([remoteDevice()]);
     mutableService.deviceNetwork = {
@@ -141,6 +142,7 @@ describe('useExecutionTargets', () => {
     devices$.next([]);
     mutableService.agentInstance = {
       getAgentMetadata: vi.fn().mockResolvedValue({ id: 'synced-chat', agentDefId: 'mwc-only', executionPeerId: 'peer-remote' }),
+      pinConversationModelConfig: vi.fn().mockResolvedValue(undefined),
       setConversationExecutionPeer: persistPeer,
     };
     const restored = await createDesktopAgentInstanceClient().fetchAgent('synced-chat');
@@ -189,6 +191,7 @@ describe('useExecutionTargets', () => {
       target: { kind: 'remote', peerId: 'peer-remote' },
       provenance: expect.objectContaining({ conversationId: 'agent-1', definitionId: 'definition-1' }),
       message: 'hello',
+      modelConfig,
       attachment,
       wikiTiddlers: [{ workspaceName: 'Wiki', tiddlerTitle: 'One' }],
     });

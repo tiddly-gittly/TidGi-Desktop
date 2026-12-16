@@ -50,6 +50,18 @@ describe('MemeLoopDesktopLLMProvider', () => {
     });
   });
 
+  it('allows a sanitized request without a conversation ID only on the shared route and skips host API logs', async () => {
+    const generatePortableLlm = vi.fn(async function*() {
+      yield { type: 'finish' as const, finishReason: 'stop' as const };
+    });
+    const options = { providerId: 'test-provider', externalAPIService: { generatePortableLlm } as unknown as IExternalAPIService };
+    const sanitized = request({ conversationId: undefined });
+    await expect(new MemeLoopDesktopLLMProvider(options).chat(sanitized).next()).rejects.toMatchObject({ name: 'AgentRunFailure' });
+    const shared = new MemeLoopDesktopLLMProvider({ ...options, sharedInference: true });
+    await expect(shared.chat(sanitized).next()).resolves.toMatchObject({ value: { type: 'finish' } });
+    expect(generatePortableLlm).toHaveBeenCalledWith(sanitized, expect.objectContaining({ omitLogs: true }));
+  });
+
   it('rejects a request for a different registered provider before transport', async () => {
     const generatePortableLlm = vi.fn();
     const provider = new MemeLoopDesktopLLMProvider({

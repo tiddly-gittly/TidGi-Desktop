@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { container } from '@services/container';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
-import { createDesktopModelBindings, resolveDesktopSmallModelRoute } from '../runtime';
+import { createDesktopModelBindings, createDesktopModelSource, resolveDesktopSmallModelRoute } from '../runtime';
 
 describe('createDesktopModelBindings', () => {
   let externalAPIService: IExternalAPIService;
@@ -58,6 +58,31 @@ describe('createDesktopModelBindings', () => {
     expect(bindings.fallbackProvider.name).toBe('test-provider');
     expect(bindings.defaultModelConfig).not.toHaveProperty('apiKey');
     expect(bindings.defaultModelConfig).not.toHaveProperty('baseURL');
+  });
+
+  it('shares only usable local routes and rechecks credentials before inference', async () => {
+    const account: ProviderAccountConfig = {
+      providerId: 'configured',
+      providerType: 'openai-compatible',
+      baseUrl: 'https://models.example.test',
+      secretRef: 'ai-provider/configured',
+      models: [{ modelId: 'logical', wireModelId: 'wire', apiMode: 'chat-completions' }],
+    };
+    vi.spyOn(externalAPIService, 'getProviderAccounts').mockResolvedValue([
+      account,
+      { ...account, providerId: 'disabled', enabled: false },
+      { ...account, providerId: 'missing', secretRef: 'ai-provider/missing' },
+      { ...account, providerId: 'local', secretRef: undefined, baseUrl: 'http://localhost:8080' },
+    ]);
+    vi.spyOn(externalAPIService, 'getAIConfig').mockResolvedValue({});
+    const keys = vi.spyOn(externalAPIService, 'getProviderApiKey').mockImplementation(async id => id === 'configured' ? 'fixture' : '');
+    const source = createDesktopModelSource(externalAPIService);
+    expect((await source.listAccounts()).map(item => item.providerId)).toEqual(['configured', 'local']);
+    const selection = { providerId: 'configured', modelId: 'logical' };
+    await expect(source.resolveLocal(selection)).resolves.toMatchObject({ wireModelId: 'wire' });
+    await expect(source.resolveLocal({ ...selection, ownerPeerId: 'other' })).rejects.toThrow('device_model_not_local');
+    keys.mockResolvedValue('');
+    await expect(source.resolveLocal(selection)).rejects.toThrow();
   });
 
   it('returns an empty registry when every configured provider is disabled', async () => {

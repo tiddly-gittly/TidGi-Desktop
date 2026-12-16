@@ -91,6 +91,10 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
       | FIRST_MODEL_REPLY | false |
       | SWITCHED_MODEL_REPLY | false |
     Then I should see a "selected model name" element with selector "[data-testid='model-selector-button'] input[value='test-model']"
+    When I click on a "model picker" element with selector "[data-testid='model-selector-button'] input"
+    Then I should see a "device owning the model" element with selector "[role='option']:has-text('test-model') .MuiTypography-caption:not(:empty)"
+    And I capture the current window as "model-source.png"
+    When I press "Escape" key
     When I click on a "current execution location" element with selector "[data-testid='conversation-execution-target-select'] input[value='此设备']"
     Then I should see a "local execution option" element with selector "[role='option']:has-text('在此桌面端运行')"
     And I capture the current window as "execution-location.png"

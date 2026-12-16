@@ -10,8 +10,10 @@ import type {
   TrustedDeviceRecord,
 } from 'memeloop/device-network';
 import {
+  AGENT_DEVICE_RPC_METHODS,
   CloudDeviceFetchClient,
   CloudDeviceFetchError,
+  DEVICE_MODEL_PROTOCOL,
   DeviceCloudConnectionCoordinator,
   LocalTrustDeviceAuthorizer,
   MutableDeviceAuthorizer,
@@ -588,6 +590,8 @@ describe('DeviceNetwork Cloud configuration', () => {
     const serializedIdentity = authStore.secrets.get('device-network.identity.v1');
 
     expect(serializedIdentity).toBeTypeOf('string');
+    expect(Object.keys(created).sort()).toEqual(['createdAt', 'deviceName', 'peerId', 'platform', 'publicKeyMultibase']);
+    expect(created.deviceName).toMatch(/ · (Windows|Mac|Linux)$/);
     expect(persisted).toBeUndefined();
     expect(authStore.secrets.get('provider.unrelated')).toBe('provider-token');
 
@@ -1052,6 +1056,19 @@ describe('DeviceNetwork outbound Cloud grants', () => {
       presentedGrant: undefined,
       signal: undefined,
     });
+  });
+
+  it('never uses Cloud trust to list execution models or open a model stream', async () => {
+    const createConnectionGrant = vi.fn(async () => cloudGrant);
+    const { service, sendRpc } = createService(record('cloud-peer', 'cloud-account'), createConnectionGrant);
+    await expect(service.sendRpc('cloud-peer', AGENT_DEVICE_RPC_METHODS.listExecutionModels, {
+      conversationId: 'conversation-1',
+      definitionId: 'definition-1',
+    })).rejects.toThrow('model_sharing_requires_local_pairing');
+    await expect(service.openStream('cloud-peer', DEVICE_MODEL_PROTOCOL)).rejects.toThrow('model_sharing_requires_local_pairing');
+    await expect(service.setModelSharing('cloud-peer', true)).rejects.toThrow('model_sharing_requires_local_pairing');
+    expect(createConnectionGrant).not.toHaveBeenCalled();
+    expect(sendRpc).not.toHaveBeenCalled();
   });
 
   it('requests a least-privilege grant for the exact RPC method and resource identifiers', async () => {

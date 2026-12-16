@@ -3,12 +3,13 @@ import { createDeviceIdentity, Libp2pDeviceNetworkService, pairedBootstrapAddres
 import { Libp2pDeviceNetworkService as BrowserNetwork } from '@memeloop/libp2p/browser';
 import type { IAuthenticationService } from '@services/auth/interface';
 import type { IDatabaseService } from '@services/database/interface';
-import { AGENT_DEVICE_RPC_METHODS, type TrustedDeviceRecord } from 'memeloop/device-network';
+import { createAgentRuntimeDeviceRpcHandler, type PortableLlmStreamPart } from 'memeloop';
+import { AGENT_DEVICE_RPC_METHODS, createDeviceModelProvider, listDeviceModelAccounts, listExecutionModelAccounts, type TrustedDeviceRecord } from 'memeloop/device-network';
 import { createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceNetworkService } from '../index';
-import type { DeviceNetworkPersistedSettings } from '../interface';
+import type { DeviceNetworkPersistedSettings, HostDeviceNetworkRuntimeOptions } from '../interface';
 import { boundListenPorts, listenAddresses, readListenPorts } from '../listenPorts';
 
 const storage = vi.hoisted((): {
@@ -48,7 +49,51 @@ function host() {
     },
   } as unknown as IDatabaseService;
   const service = new DeviceNetworkService({} as IAuthenticationService, database);
-  service.configureRuntime({ rpcHandler: async request => ({ echo: request.parameters }) });
+  const modelSource: NonNullable<HostDeviceNetworkRuntimeOptions['modelSource']> = {
+    listAccounts: async () => [{
+      providerId: 'configured',
+      providerType: 'openai-compatible',
+      secretRef: 'ai-provider/configured',
+      baseUrl: 'https://private.example.test',
+      catalogProvider: {
+        id: 'configured',
+        name: 'Configured preset',
+        env: ['PRIVATE_PRESET_KEY'],
+        models: [{ id: 'logical', name: 'Logical', attachment: false, reasoning: false, toolCall: true }],
+      },
+      models: [{ modelId: 'logical', wireModelId: 'wire', apiMode: 'chat-completions' }],
+    }],
+    resolveLocal: async selection => ({
+      ...selection,
+      parameters: selection.parameters ?? {},
+      wireModelId: 'wire',
+      apiMode: 'chat-completions',
+      provider: {
+        name: 'configured',
+        async *chat(request) {
+          expect(request.conversationId).toBeUndefined();
+          expect(request.conversationCacheKey).toMatch(/^[a-f0-9]{64}$/u);
+          yield { type: 'text-delta', id: 'text', text: 'response' } as const;
+          yield { type: 'finish', finishReason: 'stop' } as const;
+        },
+      },
+    }),
+  };
+  const agentRpc = createAgentRuntimeDeviceRpcHandler({
+    runtime: {} as never,
+    scheduledTaskHandler: async () => undefined,
+    storage: { getConversationMeta: async () => undefined } as never,
+    authorize: request => service.authorizeAgentRpc(request),
+    listExecutionModels: (peerId, signal) =>
+      listExecutionModelAccounts(service, peerId, {
+        listAccounts: modelSource.listAccounts,
+        isSharedWith: async id => (await service.listModelSharingPeers()).includes(id),
+      }, signal),
+  });
+  service.configureRuntime({
+    rpcHandler: async request => request.method === AGENT_DEVICE_RPC_METHODS.listExecutionModels ? agentRpc(request) : { echo: request.parameters },
+    modelSource,
+  });
   hosts.push(service);
   return service;
 }
@@ -138,6 +183,7 @@ describe('persistent local device-network endpoints', () => {
     expect(storedPorts()).toEqual(ports);
     const address = `/ip4/127.0.0.1/tcp/${ports.webSocketPort}/ws/p2p/${identity.peerId}`;
     const browserIdentity = await createDeviceIdentity('mobile', 'restart browser');
+    await expect(first.setModelSharing(browserIdentity.peerId, true)).rejects.toThrow('model_sharing_requires_local_pairing');
     const records = new Map<string, TrustedDeviceRecord>();
     const createBrowser = () => {
       const client = new BrowserNetwork({
@@ -164,6 +210,40 @@ describe('persistent local device-network endpoints', () => {
     expect(inbound.confirmCode).toBe(outbound.confirmCode);
     await first.acceptPairing(inbound.sessionId);
     await client.acceptPairing(outbound.sessionId);
+    const directory = () =>
+      client.sendRpc(identity.peerId, AGENT_DEVICE_RPC_METHODS.listExecutionModels, {
+        conversationId: 'conversation',
+        definitionId: 'definition',
+      });
+    await expect(directory()).resolves.toEqual({ accounts: [] });
+    await expect(listDeviceModelAccounts(client, identity.peerId)).rejects.toThrow();
+    storage.failPortWrites = 1;
+    await expect(first.setModelSharing(browserIdentity.peerId, true)).rejects.toThrow('settings flush failed');
+    expect(await first.listModelSharingPeers()).toEqual([]);
+    await expect(listDeviceModelAccounts(client, identity.peerId)).rejects.toThrow();
+    await first.setModelSharing(browserIdentity.peerId, true);
+    await expect(directory()).resolves.toMatchObject({ accounts: [{ ownerPeerId: identity.peerId, providerId: 'configured' }] });
+    const provider = createDeviceModelProvider(client, identity.peerId, 'configured');
+    const response = await provider.chat({
+      providerId: 'configured',
+      logicalModelId: 'logical',
+      wireModelId: 'wire',
+      apiMode: 'chat-completions',
+      conversationId: 'private-id',
+      stream: true,
+      messages: [{ role: 'user', content: 'hello' }],
+    });
+    const parts = [];
+    for await (const part of response as AsyncIterable<PortableLlmStreamPart>) parts.push(part);
+    expect(parts).toEqual([{ type: 'text-delta', id: 'text', text: 'response' }, { type: 'finish', finishReason: 'stop' }]);
+    const accounts = await listDeviceModelAccounts(client, identity.peerId);
+    expect(accounts).toMatchObject([{
+      providerId: 'configured',
+      models: [{ modelId: 'logical' }],
+      catalogProvider: { id: 'configured', name: 'Configured preset', env: [], models: [{ id: 'logical' }] },
+    }]);
+    expect(accounts[0]).not.toHaveProperty('secretRef');
+    expect(accounts[0]).not.toHaveProperty('baseUrl');
     expect(await client.sendRpc(identity.peerId, AGENT_DEVICE_RPC_METHODS.getMainConversation, {})).toEqual({ echo: {} });
     await client.stop();
     await first.stop();
@@ -175,7 +255,14 @@ describe('persistent local device-network endpoints', () => {
     expect((await restarted.listDevices()).find(device => device.peerId === browserIdentity.peerId)?.trusted).toBe(true);
     const restoredBrowser = createBrowser();
     await restoredBrowser.start();
+    expect(await restarted.listModelSharingPeers()).toEqual([browserIdentity.peerId]);
+    await restarted.setModelSharing(browserIdentity.peerId, false);
+    await expect(listDeviceModelAccounts(restoredBrowser, identity.peerId)).rejects.toThrow();
     expect(await restoredBrowser.sendRpc(identity.peerId, AGENT_DEVICE_RPC_METHODS.getMainConversation, {}, { signal: AbortSignal.timeout(5_000) })).toEqual({ echo: {} });
+    await restarted.setModelSharing(browserIdentity.peerId, true);
+    await restarted.removeTrustedDevice(browserIdentity.peerId);
+    expect(await restarted.listModelSharingPeers()).toEqual([]);
+    expect((storage.settings.get('deviceNetwork') as DeviceNetworkPersistedSettings).modelSharingV1?.peers).toEqual([]);
   }, 30_000);
 
   it('reports a saved-port collision without replacing the endpoint and can retry after the port is released', async () => {

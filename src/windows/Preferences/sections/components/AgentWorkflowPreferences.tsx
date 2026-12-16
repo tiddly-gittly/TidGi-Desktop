@@ -1,6 +1,6 @@
 import { ListItemText } from '@/components/ListItem';
-import { catalogModel } from '@/pages/Agent/adapters/components/CompactModelSelector';
 import { desktopSendModes } from '@/pages/Agent/adapters/workflowLabels';
+import { catalogModel } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
