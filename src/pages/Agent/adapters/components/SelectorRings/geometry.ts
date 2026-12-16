@@ -1,25 +1,31 @@
-const minimumHalfSweep = 43 * Math.PI / 180;
-const maximumHalfSweep = 56 * Math.PI / 180;
+const halfSweep = 48 * Math.PI / 180;
+const labelMargin = 8;
+const closeButtonWidth = 32;
 
-/** The header is separate from the drawing surface. Every track shares a single pole and sweep. */
+/** All columns use the same circle translated horizontally, including the first, usually longest list. */
 export function pickerGeometry(count: number, viewportWidth: number, viewportHeight: number) {
-  const halfHeight = Math.max(100, Math.min(375, (viewportHeight - 148) / 2));
-  const maxPitch = (halfHeight - 20) / Math.sin(minimumHalfSweep) / (count - 0.4);
-  const pitch = Math.floor(Math.max(56, Math.min(180, (viewportWidth - 34) / (count + 1), maxPitch)));
-  const outerRadius = (count - 0.4) * pitch;
-  const angle = Math.asin(Math.min(Math.sin(maximumHalfSweep), (halfHeight - 20) / outerRadius));
-  const centerY = Math.ceil(outerRadius * Math.sin(angle)) + 20;
-  const centerX = pitch * 0.4;
-  const edge = pitch;
-  const width = (count - 1) * pitch + edge * 2;
-  return { pitch, centerX, centerY, width, height: 2 * centerY, angle, edge };
+  const available = viewportWidth - 34;
+  const maxHalfChord = Math.max(80, Math.min(340, (viewportHeight - 148) / 2 - 26));
+  // The arc bows left by the sagitta. Reserve that space only once, not once per column.
+  const maxBow = Math.max(38, Math.min(available * 0.22, available - count * 52 - labelMargin - closeButtonWidth));
+  const halfChord = Math.min(maxHalfChord, maxBow / Math.tan(halfSweep / 2));
+  const radius = halfChord / Math.sin(halfSweep);
+  const left = Math.ceil(radius * (1 - Math.cos(halfSweep))) + labelMargin;
+  const right = Math.min(left, Math.max(closeButtonWidth, Math.floor(available / 6) - 32));
+  const pitch = Math.max(52, Math.min(192, Math.floor((available - left - right) / count)));
+  const firstX = left + pitch / 2;
+  const lastX = firstX + (count - 1) * pitch;
+  const width = left + pitch * count + right;
+  const centerY = Math.ceil(halfChord) + 26;
+  const slots = Math.max(1, Math.floor(halfChord / 50));
+  return { pitch, firstX, lastX, centerY, width, height: 2 * centerY, radius, slots, angle: halfSweep };
 }
 
 export type PickerGeometry = ReturnType<typeof pickerGeometry>;
 
 export function arcGeometry(layout: PickerGeometry, column: number) {
-  const { pitch, centerX, centerY, angle } = layout;
-  const radius = pitch * (column + 0.6);
+  const { pitch, firstX, centerY, angle, radius, slots } = layout;
+  const centerX = firstX + pitch * column - radius;
   const point = (radians: number) => ({
     x: centerX + radius * Math.cos(radians),
     y: centerY + radius * Math.sin(radians),
@@ -27,7 +33,11 @@ export function arcGeometry(layout: PickerGeometry, column: number) {
   const start = point(-angle);
   const end = point(angle);
   const path = `M${start.x} ${start.y} A${radius} ${radius} 0 0 1 ${end.x} ${end.y}`;
-  const slots = Math.max(1, Math.floor(radius * Math.sin(angle) / 48));
+  // A thick stroke grows sideways at the tips and steals neighboring wheel gestures.
+  // Instead, translate both boundaries by the same x offset at every height.
+  const halfWidth = pitch / 2 - 2;
+  const hitArea = `M${start.x - halfWidth} ${start.y} A${radius} ${radius} 0 0 1 ${end.x - halfWidth} ${end.y}
+    h${halfWidth * 2} A${radius} ${radius} 0 0 0 ${start.x + halfWidth} ${start.y} Z`;
   const stride = angle / slots;
-  return { radius, path, point, slots, stride };
+  return { radius, path, hitArea, halfWidth, point, slots, stride };
 }

@@ -125,13 +125,13 @@ export function SelectorWheel<Option>({
         sx={{
           position: 'absolute',
           top: -45,
-          left: position.x - pitch / 2 + 3,
-          width: pitch - 6,
+          left: position.x - arc.halfWidth,
+          width: arc.halfWidth * 2,
           borderRadius: 1.5,
           bgcolor: 'action.hover',
-          pl: pitch < 88 ? 0.5 : 0.75,
+          pl: pitch < 60 ? 0.25 : pitch < 88 ? 0.5 : 0.75,
           gap: pitch < 88 ? 0 : 0.5,
-          fontSize: pitch < 88 ? '0.75rem' : '0.8125rem',
+          fontSize: pitch < 60 ? '0.6875rem' : pitch < 88 ? '0.75rem' : '0.8125rem',
           '& input': { minWidth: 0, textOverflow: 'ellipsis' },
           '&:not(:focus-within):not(:hover) .MuiIconButton-root': { display: pitch < 68 && !query ? 'none' : undefined },
           '&.Mui-focused': { outline: '1.5px solid var(--ring-color)' },
@@ -167,13 +167,14 @@ export function SelectorWheel<Option>({
         <svg width={width} height={height} aria-hidden fill='none' stroke='currentColor' style={{ display: 'block' }}>
           <path className='track' d={arc.path} strokeOpacity='0.46' strokeWidth='1.5' strokeLinecap='round' />
           <path d={arc.path} strokeOpacity='0.28' strokeWidth='7' strokeDasharray='1 8' />
-          <path className='hit-area' d={arc.path} stroke='transparent' strokeWidth={pitch * 0.85} />
+          <path className='hit-area' d={arc.hitArea} fill='transparent' stroke='none' />
         </svg>
         {Array.from({ length: Math.max(1, visible) }, (_, slot) => {
           const offset = slot > visible / 2 ? slot - visible : slot;
           const index = active < 0 ? slot - 1 : wrapIndex(active + offset, choices.length);
           const option = choices[index];
           const focused = slot === 0;
+          if (Math.abs(offset - (fraction ?? 0)) > arc.slots) return null;
           const angle = (offset - (fraction ?? 0)) * arc.stride;
           const { x, y } = arc.point(angle);
           const distance = Math.min(1, Math.abs(angle / layout.angle));

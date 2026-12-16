@@ -50,7 +50,7 @@ function PickerPanel({ stages, onClose }: { stages: ReactNode[]; onClose: () => 
         <CloseRoundedIcon fontSize='small' />
       </IconButton>
       <Box sx={{ position: 'relative', height: layout.height, borderTop: 1, borderColor: 'divider' }}>
-        <DataStream edge={100 * layout.edge / layout.width} />
+        <DataStream start={100 * layout.firstX / layout.width} end={100 * layout.lastX / layout.width} />
         {stages.map((stage, index) => (
           <Box
             key={React.isValidElement(stage) ? stage.key : index}

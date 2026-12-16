@@ -90,7 +90,7 @@ function Current({ id, jet = false }: { id: string; jet?: boolean }) {
   );
 }
 
-export const DataStream = memo(function DataStream({ edge }: { edge: number }) {
+export const DataStream = memo(function DataStream({ start, end }: { start: number; end: number }) {
   const id = useId();
   return (
     <Box
@@ -128,15 +128,15 @@ export const DataStream = memo(function DataStream({ edge }: { edge: number }) {
             <stop offset='1' stopColor='var(--jet)' stopOpacity='0.06' />
           </linearGradient>
         </defs>
-        <svg width={`${edge}%`} height='44'>
+        <svg width={`${start}%`} height='44'>
           <Inlet gradient={`${id}-in`} />
         </svg>
-        {edge < 50 && (
-          <svg x={`${edge}%`} width={`${100 - edge * 2}%`} height='44'>
+        {start < end && (
+          <svg x={`${start}%`} width={`${end - start}%`} height='44'>
             <Current id={`${id}-stream`} />
           </svg>
         )}
-        <svg x={`${100 - edge}%`} width={`${edge}%`} height='44'>
+        <svg x={`${end}%`} width={`${100 - end}%`} height='44'>
           <Current id={`${id}-out`} jet />
         </svg>
       </svg>
