@@ -27,7 +27,7 @@ export type PickerGeometry = ReturnType<typeof pickerGeometry>;
 
 export function arcGeometry(layout: PickerGeometry, column: number) {
   const { pitch, firstX, centerY, halfChord, slots, bowStep } = layout;
-  const bow = layout.bow - (layout.count - 1 - column) * bowStep;
+  const bow = layout.bow - column * bowStep;
   const angle = 2 * Math.atan(bow / halfChord);
   const radius = halfChord / Math.sin(angle);
   const centerX = firstX + pitch * column - radius;

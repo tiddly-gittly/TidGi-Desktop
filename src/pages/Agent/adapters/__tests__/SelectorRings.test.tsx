@@ -60,7 +60,7 @@ describe('Composer wheel picker', () => {
         expect(center.y).toBe(layout.centerY);
         expect(center.x).toBeCloseTo(layout.firstX + layout.pitch * index);
         if (index === count - 1) expect(center.x).toBeCloseTo(layout.lastX);
-        if (index) expect(arc.angle).toBeGreaterThan(arcs[index - 1].angle);
+        if (index) expect(arc.angle).toBeLessThan(arcs[index - 1].angle);
         expect(arc.slots).toBe(arcs[0].slots);
         expect(arc.point(arc.angle).x).toBeLessThan(center.x);
         for (let slot = -arc.slots; slot <= arc.slots; slot++) {

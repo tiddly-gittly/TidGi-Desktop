@@ -1,6 +1,7 @@
 import { Box } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import React, { memo, useId } from 'react';
+import type { PickerGeometry } from './geometry';
 
 const converge = keyframes`
   0%, 100% { transform: scaleY(1); }
@@ -57,20 +58,31 @@ function Inlet({ id }: { id: string }) {
   );
 }
 
-/** Unevenly spaced groups in user-space tiles keep packets square as the picker gains columns. */
-function Packets({ id }: { id: string }) {
+/** Progress runs from loose squares to tightly grouped bars with extrusion near the outlet. */
+function Packets({ id, progress }: { id: string; progress: number }) {
+  const count = Math.round(11 - 6 * progress);
+  const spacing = tileWidth / count;
+  const extrusion = Math.max(0, progress * 5 - 2.5);
   return (
     <>
       {[-2, -1, 0, 1, 2].map(lane => {
         const depth = Math.abs(lane);
         const tile = `${id}-${lane}`;
         return (
-          <g key={lane} opacity={0.88 - depth * 0.27}>
+          <g key={lane} opacity={0.92 - depth * (0.24 + progress * 0.18)}>
             <defs>
               <pattern id={tile} width={tileWidth} height='80' patternUnits='userSpaceOnUse'>
-                {[2, 12, 21, 34, 64, 72, 93, 127, 135, 145].map((x, index) => {
-                  const size = 5 - depth - index % 2;
-                  return <rect key={x} x={x} y={40 + lane * 7 - size / 2} width={size} height={size} rx='0.45' fill='currentColor' opacity={index % 3 ? 1 : 0.52} />;
+                {Array.from({ length: count }, (_, index) => {
+                  const height = 4.5 - depth - index % 2;
+                  const length = height + progress * (index % 3 === 0 ? 8 : 15);
+                  const x = index * spacing + (index * 5 % 7) * (1 - progress);
+                  const y = 40 + lane * (8 - progress) - height / 2;
+                  return (
+                    <g key={index} transform={`translate(${x} ${y})`} fill='currentColor' opacity={index % 3 ? 1 : 0.56}>
+                      <rect width={length} height={height} rx='0.45' />
+                      {extrusion > 0 && <path d={`M0 0 l${extrusion} ${-extrusion} h${length} v${height} l${-extrusion} ${extrusion} V0 Z`} opacity='0.48' />}
+                    </g>
+                  );
                 })}
               </pattern>
             </defs>
@@ -79,7 +91,11 @@ function Packets({ id }: { id: string }) {
               width={`calc(100% + ${tileWidth}px)`}
               height='80'
               fill={`url(#${tile})`}
-              style={{ animationDuration: `${2.4 + depth * 0.52}s`, animationDelay: `${-1.7 - lane * 0.47}s`, transform: `translateX(${-72 + lane * 31}px)` }}
+              style={{
+                animationDuration: `${2.8 - progress * 1.4 + depth * 0.42}s`,
+                animationDelay: `${-1.7 - lane * 0.47 - progress}s`,
+                transform: `translateX(${-72 + lane * 31}px)`,
+              }}
             />
           </g>
         );
@@ -124,8 +140,9 @@ function Jet({ id }: { id: string }) {
   );
 }
 
-export const DataStream = memo(function DataStream({ start, end }: { start: number; end: number }) {
+export const DataStream = memo(function DataStream({ layout }: { layout: PickerGeometry }) {
   const id = useId();
+  const { firstX, lastX, pitch, width, count } = layout;
   return (
     <Box
       aria-hidden
@@ -146,15 +163,15 @@ export const DataStream = memo(function DataStream({ start, end }: { start: numb
       }}
     >
       <svg width='100%' height='80'>
-        <svg width={`${start}%`} height='80'>
+        <svg width={firstX} height='80'>
           <Inlet id={`${id}-in`} />
         </svg>
-        {start < end && (
-          <svg x={`${start}%`} width={`${end - start}%`} height='80'>
-            <Packets id={`${id}-stream`} />
+        {Array.from({ length: count - 1 }, (_, index) => (
+          <svg key={index} x={firstX + index * pitch} width={pitch} height='80'>
+            <Packets id={`${id}-stream-${index}`} progress={index / Math.max(1, count - 2)} />
           </svg>
-        )}
-        <svg x={`${end}%`} width={`${100 - end}%`} height='80'>
+        ))}
+        <svg x={lastX} width={width - lastX} height='80'>
           <Jet id={`${id}-out`} />
         </svg>
       </svg>
