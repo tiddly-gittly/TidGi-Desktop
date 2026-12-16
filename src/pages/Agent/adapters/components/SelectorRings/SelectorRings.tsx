@@ -8,11 +8,6 @@ import { type PickerGeometry, pickerGeometry } from './geometry';
 
 export const RingLayoutContext = createContext<'summary' | { layout: PickerGeometry; column: number } | null>(null);
 
-function ringColor(position: number): string {
-  const endpoint = position < 0.5 ? 'var(--spring)' : 'var(--jet)';
-  return `color-mix(in oklab, var(--channel), ${endpoint} ${Math.abs(2 * position - 1) * 100}%)`;
-}
-
 function PickerPanel({ stages, onClose }: { stages: ReactNode[]; onClose: () => void }) {
   const { t } = useTranslation('agent');
   const measure = () => pickerGeometry(stages.length, window.innerWidth, window.innerHeight);
@@ -34,9 +29,7 @@ function PickerPanel({ stages, onClose }: { stages: ReactNode[]; onClose: () => 
         position: 'relative',
         width: layout.width,
         pt: '56px',
-        '--spring': theme.palette.mode === 'dark' ? '#4edccd' : '#00897f',
-        '--channel': theme.palette.mode === 'dark' ? '#83bdff' : theme.palette.primary.main,
-        '--jet': theme.palette.mode === 'dark' ? '#b6a1ff' : '#6852c5',
+        '--ring-color': theme.palette.mode === 'dark' ? '#e9edf2' : '#333940',
         '--ring-surface': theme.palette.background.paper,
       })}
     >
@@ -52,12 +45,9 @@ function PickerPanel({ stages, onClose }: { stages: ReactNode[]; onClose: () => 
       <Box sx={{ position: 'relative', height: layout.height, borderTop: 1, borderColor: 'divider' }}>
         <DataStream start={100 * layout.firstX / layout.width} end={100 * layout.lastX / layout.width} />
         {stages.map((stage, index) => (
-          <Box
-            key={React.isValidElement(stage) ? stage.key : index}
-            sx={{ '--ring-color': ringColor(index / Math.max(1, stages.length - 1)) }}
-          >
-            <RingLayoutContext.Provider value={{ layout, column: index }}>{stage}</RingLayoutContext.Provider>
-          </Box>
+          <RingLayoutContext.Provider key={React.isValidElement(stage) ? stage.key : index} value={{ layout, column: index }}>
+            {stage}
+          </RingLayoutContext.Provider>
         ))}
       </Box>
     </Box>

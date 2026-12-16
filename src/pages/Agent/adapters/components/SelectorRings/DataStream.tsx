@@ -2,91 +2,125 @@ import { Box } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import React, { memo, useId } from 'react';
 
-const ripple = keyframes`to { stroke-dashoffset: -54; }`;
-const packetWidth = 84;
-const advance = keyframes`from { transform: translateX(-${packetWidth}px); } to { transform: translateX(0); }`;
+const converge = keyframes`
+  0%, 100% { transform: scaleY(1); }
+  45% { transform: scaleY(.56); }
+`;
+const ripple = keyframes`from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; }`;
+const tileWidth = 156;
+const advance = keyframes`
+  from { transform: translateX(-${tileWidth}px); }
+  38% { transform: translateX(-${tileWidth * 0.77}px); }
+  74% { transform: translateX(-${tileWidth * 0.18}px); }
+  to { transform: translateX(0); }
+`;
+const launch = keyframes`
+  from { transform: translateX(-48px); opacity: .15; }
+  38% { opacity: 1; }
+  to { transform: translateX(244px); opacity: .65; }
+`;
 
-function Inlet({ gradient }: { gradient: string }) {
+function Inlet({ id }: { id: string }) {
   return (
-    <svg width='100%' height='44' viewBox='0 0 132 44' preserveAspectRatio='none' fill='none' stroke={`url(#${gradient})`} strokeLinecap='round'>
-      {Array.from({ length: 7 }, (_, index) => {
-        const offset = index - 3;
-        const swing = Math.sin(index * 1.5) * 10;
-        const path = `M0 ${22 + offset * 5} C38 ${22 - offset * 7 + swing} 52 ${22 + offset * 6 - swing} 79 ${22 + offset * 2} S113 22 132 22`;
-        return (
-          <g key={index}>
-            <path d={path} opacity='0.34' strokeWidth='1.1' />
-            <path
-              className='ripple'
-              d={path}
-              strokeWidth={index % 2 ? 1.8 : 1.2}
-              strokeDasharray='3 19 14 18'
-              pathLength={108}
-              style={{ animationDelay: `${-index * 0.47}s`, animationDuration: `${2.1 + (index % 3) * 0.55}s` }}
-            />
-          </g>
-        );
-      })}
+    <svg width='100%' height='80' viewBox='0 0 200 80' preserveAspectRatio='none' fill='none' stroke={`url(#${id})`} strokeLinecap='round'>
+      <defs>
+        <linearGradient id={id} gradientUnits='userSpaceOnUse' x2='200'>
+          <stop stopColor='currentColor' stopOpacity='0.06' />
+          <stop offset='0.4' stopColor='currentColor' stopOpacity='0.76' />
+          <stop offset='1' stopColor='currentColor' />
+        </linearGradient>
+      </defs>
+      {[-1, 0, 1].map(band => (
+        <g key={band} className='filaments' style={{ animationDelay: `${band * 1.6 - 2}s` }}>
+          {Array.from({ length: 6 }, (_, index) => {
+            const drift = (index - 2.5) * 3;
+            const path = `M0 ${40 + band * 22 + drift} C48 ${40 - band * 19 + drift} 62 ${40 + band * 30 - drift} 104 ${40 + band * 9}
+              S156 ${40 - band * 6 + drift} 200 ${40 + drift * 0.25}`;
+            return (
+              <g key={index}>
+                <path d={path} strokeWidth='0.7' opacity='0.34' />
+                <path
+                  d={path}
+                  className='ripple'
+                  pathLength='100'
+                  strokeWidth={index % 3 === 0 ? 1.45 : 0.8}
+                  strokeDasharray='1 6 4 33 16 40'
+                  strokeDashoffset={index * 13}
+                  style={{ animationDelay: `${-index * 0.28 + band * 0.42}s`, animationDuration: `${2.35 + (index % 3) * 0.32}s` }}
+                />
+              </g>
+            );
+          })}
+        </g>
+      ))}
     </svg>
   );
 }
 
-function Blocks() {
+/** Unevenly spaced groups in user-space tiles keep packets square as the picker gains columns. */
+function Packets({ id }: { id: string }) {
   return (
     <>
-      {Array.from({ length: 18 }, (_, index) => {
-        const lane = index % 3;
-        const size = lane === 1 ? 5 : 2 + (index % 4);
+      {[-2, -1, 0, 1, 2].map(lane => {
+        const depth = Math.abs(lane);
+        const tile = `${id}-${lane}`;
         return (
-          <rect
-            key={index}
-            x={Math.floor(index / 3) * 14 + ((index * 7) % 9)}
-            y={22 + (lane - 1) * 7 - size / 2}
-            width={size}
-            height={size}
-            rx={0.8}
-            opacity={lane === 1 ? 0.85 : 0.2 + (index % 5) * 0.1}
-          />
+          <g key={lane} opacity={0.88 - depth * 0.27}>
+            <defs>
+              <pattern id={tile} width={tileWidth} height='80' patternUnits='userSpaceOnUse'>
+                {[2, 12, 21, 34, 64, 72, 93, 127, 135, 145].map((x, index) => {
+                  const size = 5 - depth - index % 2;
+                  return <rect key={x} x={x} y={40 + lane * 7 - size / 2} width={size} height={size} rx='0.45' fill='currentColor' opacity={index % 3 ? 1 : 0.52} />;
+                })}
+              </pattern>
+            </defs>
+            <rect
+              className='packets'
+              width={`calc(100% + ${tileWidth}px)`}
+              height='80'
+              fill={`url(#${tile})`}
+              style={{ animationDuration: `${2.4 + depth * 0.52}s`, animationDelay: `${-1.7 - lane * 0.47}s`, transform: `translateX(${-72 + lane * 31}px)` }}
+            />
+          </g>
         );
       })}
     </>
   );
 }
 
-function Jet() {
+function Jet({ id }: { id: string }) {
   return (
-    <>
-      {[0, 1, 2].map(lane =>
-        [0, 1, 2].map(column => {
-          const length = 11 + ((column + lane) % 3) * 5;
-          return (
-            <g key={`${lane}-${column}`} transform={`translate(${column * 28 + (lane * 5) % 7} ${12 + lane * 10})`} opacity={lane === 1 ? 1 : 0.68}>
-              <rect y='-2' width={length} height='5' opacity='0.8' />
-              <path d={`M0 -2 l3 -2 h${length} l-3 2 Z`} opacity='0.45' />
-              <path d={`M${length} -2 l3 -2 v5 l-3 2 Z`} />
-            </g>
-          );
-        })
-      )}
-    </>
-  );
-}
-
-/** Repeating user-space tiles keep square packets square even in very wide split panes. */
-function Current({ id, jet = false }: { id: string; jet?: boolean }) {
-  return (
-    <>
+    <svg width='100%' height='80' viewBox='0 -40 180 80' preserveAspectRatio='none' fill='currentColor'>
       <defs>
-        <pattern id={`${id}-tile`} width={packetWidth} height='44' patternUnits='userSpaceOnUse'>
-          <g fill='white'>{jet ? <Jet /> : <Blocks />}</g>
-        </pattern>
-        <mask id={`${id}-mask`} x='0' y='0' width='100%' height='44' maskUnits='userSpaceOnUse'>
-          <rect className={jet ? 'jet' : 'blocks'} width={`calc(100% + ${packetWidth}px)`} height='44' fill={`url(#${id}-tile)`} />
-        </mask>
+        <linearGradient id={id}>
+          <stop stopColor='currentColor' stopOpacity='0' />
+          <stop offset='1' stopColor='currentColor' stopOpacity='0.65' />
+        </linearGradient>
       </defs>
-      <rect y='21.5' width='100%' height='1' fill={`url(#${id})`} opacity='0.2' />
-      <rect width='100%' height='44' fill={`url(#${id})`} mask={`url(#${id}-mask)`} />
-    </>
+      {[-3, -2, -1, 0, 1, 2, 3].map(lane => {
+        const depth = Math.abs(lane);
+        const length = 42 - depth * 7;
+        const height = 5 - depth * 0.8;
+        // Stagger each fan by thirds so its three heads never leave the viewport together.
+        const duration = lane < 0 ? 1.86 : lane > 0 ? 2.12 : 1.55;
+        const phase = lane === 0 ? 0.64 : depth / 3 + (lane < 0 ? 0.15 : 0.31);
+        return (
+          <g key={lane} transform={`translate(0 ${lane * 4}) rotate(${lane * 2.1})`} opacity={0.96 - depth * 0.16}>
+            <path d='M0 0 H180' stroke='currentColor' strokeWidth='0.7' opacity='0.3' />
+            <g
+              className='jet'
+              style={{ animationDuration: `${duration}s`, animationDelay: `${-duration * phase}s`, transform: `translateX(${74 + lane * 19}px)` }}
+            >
+              <path d={`M-115 0 L0 ${-height / 2} V${height} Z`} fill={`url(#${id})`} />
+              <path d={`M-82 -2 H${length * 0.5} M-44 ${height + 2} H${length}`} stroke='currentColor' strokeWidth='0.75' opacity='0.55' />
+              <rect width={length} height={height} opacity='0.82' />
+              <path d={`M0 0 l4 -2 h${length} l-4 2 Z`} opacity='0.46' />
+              <path d={`M${length} 0 l4 -2 v${height} l-4 2 Z`} />
+            </g>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 
@@ -102,42 +136,26 @@ export const DataStream = memo(function DataStream({ start, end }: { start: numb
         top: '50%',
         transform: 'translateY(-50%)',
         display: 'flex',
-        alignItems: 'center',
+        color: 'var(--ring-color)',
         '@media (prefers-reduced-motion: no-preference)': {
-          '& .ripple': { animation: `${ripple} 2s linear infinite` },
-          '& .blocks': { animation: `${advance} 2.8s linear infinite` },
-          '& .jet': { animation: `${advance} 1.4s linear infinite` },
+          '& .filaments': { transformOrigin: '0 50%', animation: `${converge} 4.8s ease-in-out infinite` },
+          '& .ripple': { animation: `${ripple} 2.4s cubic-bezier(.45,.07,.72,.75) infinite` },
+          '& .packets': { animation: `${advance} 2.8s linear infinite` },
+          '& .jet': { animation: `${launch} 2s cubic-bezier(.48,.05,.86,.55) infinite` },
         },
       }}
     >
-      <svg width='100%' height='44'>
-        <defs>
-          <linearGradient id={`${id}-in`}>
-            <stop stopColor='var(--spring)' stopOpacity='0' />
-            <stop offset='0.42' stopColor='var(--spring)' stopOpacity='0.8' />
-            <stop offset='1' stopColor='var(--spring)' />
-          </linearGradient>
-          <linearGradient id={`${id}-stream`}>
-            <stop stopColor='var(--spring)' />
-            <stop offset='0.5' stopColor='var(--channel)' />
-            <stop offset='1' stopColor='var(--jet)' />
-          </linearGradient>
-          <linearGradient id={`${id}-out`}>
-            <stop stopColor='var(--jet)' />
-            <stop offset='0.65' stopColor='var(--jet)' />
-            <stop offset='1' stopColor='var(--jet)' stopOpacity='0.06' />
-          </linearGradient>
-        </defs>
-        <svg width={`${start}%`} height='44'>
-          <Inlet gradient={`${id}-in`} />
+      <svg width='100%' height='80'>
+        <svg width={`${start}%`} height='80'>
+          <Inlet id={`${id}-in`} />
         </svg>
         {start < end && (
-          <svg x={`${start}%`} width={`${end - start}%`} height='44'>
-            <Current id={`${id}-stream`} />
+          <svg x={`${start}%`} width={`${end - start}%`} height='80'>
+            <Packets id={`${id}-stream`} />
           </svg>
         )}
-        <svg x={`${end}%`} width={`${100 - end}%`} height='44'>
-          <Current id={`${id}-out`} jet />
+        <svg x={`${end}%`} width={`${100 - end}%`} height='80'>
+          <Jet id={`${id}-out`} />
         </svg>
       </svg>
     </Box>

@@ -1,9 +1,16 @@
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import { type AutocompleteProps, Box, createFilterOptions, IconButton, InputBase } from '@mui/material';
+import { keyframes } from '@mui/material/styles';
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { arcGeometry, type PickerGeometry } from './geometry';
 import { useWheelInput, wrapIndex } from './useWheelInput';
+
+const scan = keyframes`
+  0% { stroke-dashoffset: 6; opacity: 0; }
+  15%, 74% { opacity: .92; }
+  90%, 100% { stroke-dashoffset: -100; opacity: 0; }
+`;
 
 export type WheelOptions<Option> =
   & Pick<
@@ -156,6 +163,9 @@ export function SelectorWheel<Option>({
           color: 'var(--ring-color)',
           opacity: disabled ? 0.55 : 1,
           '&:focus-visible .track': { strokeWidth: 3 },
+          '@media (prefers-reduced-motion: no-preference)': {
+            '& .sweep': { animation: `${scan} 5.6s ease-in-out ${-column * 1.2}s infinite` },
+          },
           '& [data-stop], & .hit-area': {
             pointerEvents: disabled ? 'none' : 'auto',
             cursor: fraction !== undefined ? 'grabbing' : 'grab',
@@ -165,8 +175,10 @@ export function SelectorWheel<Option>({
         }}
       >
         <svg width={width} height={height} aria-hidden fill='none' stroke='currentColor' style={{ display: 'block' }}>
-          <path className='track' d={arc.path} strokeOpacity='0.46' strokeWidth='1.5' strokeLinecap='round' />
-          <path d={arc.path} strokeOpacity='0.28' strokeWidth='7' strokeDasharray='1 8' />
+          <path className='track' d={arc.path} strokeOpacity='0.42' strokeWidth='1.2' />
+          <path d={arc.path} strokeOpacity='0.26' strokeWidth='7' strokeDasharray='0.8 3.2' />
+          <path d={arc.path} strokeOpacity='0.48' strokeWidth='13' strokeDasharray='1 19' />
+          <path className='sweep' d={arc.path} opacity='0' pathLength='100' strokeWidth='2.5' strokeDasharray='5 101' strokeLinecap='round' />
           <path className='hit-area' d={arc.hitArea} fill='transparent' stroke='none' />
         </svg>
         {Array.from({ length: Math.max(1, visible) }, (_, slot) => {
