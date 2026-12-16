@@ -56,9 +56,16 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     And I should see a "current device" element with selector "[data-testid='agent-selector-trigger'] [data-testid='conversation-execution-target-select-value']:has-text('此设备')"
     And I should not see an "open picker" element with selector "[data-testid='agent-selector-rings']"
     And I capture the current window as "agent-summary.png"
+    Given the test model has catalog metadata:
+      """
+      {"reasoningEfforts":["low","high"]}
+      """
+    Then I should see a "reasoning effort summary" element with selector "[data-testid='conversation-reasoning-effort-value']"
     When I click on a "selection summary" element with selector "[data-testid='agent-selector-trigger']"
     Then I should see a "workspace arc" element with selector "[data-testid='conversation-workspace-select-wheel']"
     And I should see an "execution device arc" element with selector "[data-testid='conversation-execution-target-select-wheel']"
+    When I click on a "high effort stop" element with selector "[data-testid='conversation-reasoning-effort-wheel'] [role='option']:has-text('高')"
+    Then I should see a "selected effort" element with selector "[data-testid='conversation-reasoning-effort-value']:has-text('高')"
     And I capture the current window as "agent-rings.png"
     When I type "speech" in "model search" element with selector "[data-testid='model-selector-button'] input"
     Then I should see a "matching model" element with selector "[data-testid='model-selector-listbox'] [role='option']:has-text('test-speech-model')"
@@ -68,6 +75,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then I should see a "selected model on the arc" element with selector "[data-testid='model-selector-button-wheel'] [aria-selected='true']:has-text('test-speech-model')"
     And I click on a "done button" element with selector "[data-testid='agent-selector-done']"
     Then I should see a "changed model" element with selector "[data-testid='agent-selector-trigger'] [data-testid='model-selector-button-value']:has-text('test-speech-model')"
+    And I should not see a "reasoning effort for the speech model" element with selector "[data-testid='conversation-reasoning-effort-value']"
     Given I add mock OpenAI responses:
       | response         | stream |
       | RING_MODEL_REPLY | false  |
@@ -84,6 +92,9 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
       {"limit":{"output":8192}}
       """
     When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    Then I should see a "prompt editing description" element with selector "[data-testid='prompt-edit-action']:has-text('调整助手和提示词')"
+    And I should see a "goal description" element with selector "[data-testid='workflow-action-goal']:has-text('暂停')"
+    And I capture the current window as "composer-action-descriptions.png"
     Then I should not see a "model parameter action" element with selector "[data-testid='conversation-model-parameters']"
     And I press "Escape" key
     Given the test model has catalog metadata:

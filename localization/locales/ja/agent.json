@@ -660,6 +660,7 @@
     "ContextSegments": "有効なコンテキストセグメント",
     "ContextStats": "有効なコンテキスト統計",
     "Edit": "プロンプト編集",
+    "EditDescription": "リクエストの内容を確認し、アシスタントやプロンプトを変更します。",
     "EditorModeTabs": "プロンプト編集モードのタブ",
     "Enabled": "有効化",
     "EnterFullScreen": "全画面表示に入る",

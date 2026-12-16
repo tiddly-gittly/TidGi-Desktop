@@ -643,6 +643,7 @@
     "ContextSegments": "有效上下文片段",
     "ContextStats": "有效上下文統計",
     "Edit": "提示詞編輯",
+    "EditDescription": "查看這次請求的內容，調整助手和提示詞。",
     "EditorModeTabs": "提示詞編輯模式分頁",
     "Enabled": "啟用",
     "EnterFullScreen": "進入全螢幕",

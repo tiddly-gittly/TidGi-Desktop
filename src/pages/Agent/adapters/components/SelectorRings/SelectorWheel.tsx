@@ -123,7 +123,7 @@ export function SelectorWheel<Option>({
           const focused = slot === 0;
           if (Math.abs(offset - (fraction ?? 0)) > arc.slots) return null;
           const angle = (offset - (fraction ?? 0)) * arc.stride;
-          const distance = Math.min(1, Math.abs(angle / layout.angle));
+          const distance = Math.min(1, Math.abs(angle / arc.angle));
           return (
             <Box
               key={keys[index] ?? 'empty'}
@@ -147,8 +147,8 @@ export function SelectorWheel<Option>({
                 top: layout.centerY,
                 left: arc.centerX,
                 zIndex: focused ? 2 : 1,
-                maxWidth: pitch - 6,
-                minWidth: Math.min(62, pitch - 16),
+                maxWidth: 2 * arc.halfWidth,
+                minWidth: Math.min(62, 2 * arc.halfWidth - 6),
                 width: 'max-content',
                 boxSizing: 'border-box',
                 px: pitch < 96 ? 0.5 : 1,

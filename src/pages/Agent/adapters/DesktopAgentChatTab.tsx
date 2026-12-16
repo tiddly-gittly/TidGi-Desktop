@@ -431,6 +431,7 @@ function DesktopAgentChatView({
     {
       id: 'prompt-edit-action',
       label: t('Prompt.Edit'),
+      description: t('Prompt.EditDescription'),
       icon: <EditOutlinedIcon fontSize='small' />,
       run: draft => {
         openPrompt(draft, 'edit');
@@ -449,6 +450,7 @@ function DesktopAgentChatView({
   const rings = preferences?.agentSelectorStyle === 'rings';
   const selectors = [
     <CompactModelSelector key='model' configManagement={modelConfig} disabled={adapter.isRunning} />,
+    ...(rings ? modelParameters.selectors : []),
     <ComposerSelector<string>
       key='workspace'
       icon={<FolderOpenOutlinedIcon />}

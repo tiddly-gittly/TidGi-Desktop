@@ -48,35 +48,38 @@ describe('Composer wheel picker', () => {
     };
   });
 
-  it.each([[3, 1184, 703], [3, 320, 550], [4, 500, 620], [4, 400, 470], [4, 320, 550]])('fits %i equal, separately hittable arcs in a %ix%i window', (count, width, height) => {
-    const layout = pickerGeometry(count, width, height);
-    expect(layout.width).toBeLessThanOrEqual(width - 32);
-    expect(layout.height).toBeLessThanOrEqual(height - 140);
-    expect(layout.angle * 2).toBeGreaterThan(Math.PI / 2);
-    const arcs = Array.from({ length: count }, (_, index) => arcGeometry(layout, index));
-    arcs.forEach((arc, index) => {
-      const center = arc.point(0);
-      expect(center.y).toBe(layout.centerY);
-      expect(center.x).toBeCloseTo(layout.firstX + layout.pitch * index);
-      if (index === count - 1) expect(center.x).toBeCloseTo(layout.lastX);
-      expect(arc.radius).toBe(arcs[0].radius);
-      expect(arc.slots).toBe(arcs[0].slots);
-      expect(arc.point(layout.angle).x).toBeLessThan(center.x);
-      for (let slot = -arc.slots; slot <= arc.slots; slot++) {
-        const angle = slot * arc.stride;
-        const { x, y } = arc.point(angle);
-        expect(x - arc.halfWidth).toBeGreaterThan(0);
-        expect(x + arc.halfWidth).toBeLessThan(layout.width);
-        expect(y).toBeGreaterThanOrEqual(25);
-        expect(y).toBeLessThanOrEqual(layout.height - 25);
-        expect(y).toBeCloseTo(arcs[0].point(angle).y);
-        if (index > 0) {
-          const neighbor = arcs[index - 1];
-          expect(x - arc.halfWidth).toBeGreaterThan(neighbor.point(angle).x + neighbor.halfWidth);
+  it.each([[3, 1184, 703], [3, 320, 550], [4, 500, 620], [4, 400, 470], [4, 320, 550], [5, 960, 720]])(
+    'fits %i independently selectable arcs in a %ix%i window',
+    (count, width, height) => {
+      const layout = pickerGeometry(count, width, height);
+      expect(layout.width).toBeLessThanOrEqual(width - 32);
+      expect(layout.height).toBeLessThanOrEqual(height - 140);
+      const arcs = Array.from({ length: count }, (_, index) => arcGeometry(layout, index));
+      arcs.forEach((arc, index) => {
+        const center = arc.point(0);
+        expect(center.y).toBe(layout.centerY);
+        expect(center.x).toBeCloseTo(layout.firstX + layout.pitch * index);
+        if (index === count - 1) expect(center.x).toBeCloseTo(layout.lastX);
+        if (index) expect(arc.angle).toBeGreaterThan(arcs[index - 1].angle);
+        expect(arc.slots).toBe(arcs[0].slots);
+        expect(arc.point(arc.angle).x).toBeLessThan(center.x);
+        for (let slot = -arc.slots; slot <= arc.slots; slot++) {
+          const angle = slot * arc.stride;
+          const { x, y } = arc.point(angle);
+          expect(x - arc.halfWidth).toBeGreaterThan(0);
+          expect(x + arc.halfWidth).toBeLessThan(layout.width);
+          expect(y).toBeGreaterThanOrEqual(25);
+          expect(y).toBeLessThanOrEqual(layout.height - 25);
+          if (Math.abs(slot) === arc.slots) expect(Math.abs(y - center.y)).toBeCloseTo(layout.halfChord);
+          if (index > 0) {
+            const neighbor = arcs[index - 1];
+            const neighborAngle = Math.asin((y - center.y) / neighbor.radius);
+            expect(x - arc.halfWidth).toBeGreaterThan(neighbor.point(neighborAngle).x + neighbor.halfWidth);
+          }
         }
-      }
-    });
-  });
+      });
+    },
+  );
 
   it('shows as many choices on the model wheel as on every other wheel, with no duplicated IDs', async () => {
     const user = userEvent.setup();

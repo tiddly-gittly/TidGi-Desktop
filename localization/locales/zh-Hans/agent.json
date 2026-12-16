@@ -644,6 +644,7 @@
     "ContextSegments": "有效上下文片段",
     "ContextStats": "有效上下文统计",
     "Edit": "提示词编辑",
+    "EditDescription": "查看本次请求的内容，调整助手和提示词。",
     "EditorModeTabs": "提示词编辑模式标签页",
     "Enabled": "启用",
     "EnterFullScreen": "进入全屏",

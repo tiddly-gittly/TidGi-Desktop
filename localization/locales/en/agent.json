@@ -643,6 +643,7 @@
     "ContextSegments": "Effective context segments",
     "ContextStats": "Effective context statistics",
     "Edit": "Edit",
+    "EditDescription": "Preview the request and change the assistant or prompt.",
     "EditorModeTabs": "Prompt editor mode tabs",
     "Enabled": "enable",
     "EnterFullScreen": "Enter full screen",

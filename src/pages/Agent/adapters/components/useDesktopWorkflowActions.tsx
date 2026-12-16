@@ -21,6 +21,9 @@ const goalClient: GoalClient = {
 
 type ResolveErrorPresentation = (error: Error | ConversationMessageListProjection) => AgentChatErrorPresentation | null;
 
+type ActionCopy = Partial<Pick<WorkflowComposerAction, 'label' | 'description' | 'fieldLabel'>>;
+type LocalizableAction = WorkflowComposerAction & { translations?: Readonly<Record<string, ActionCopy>> };
+
 async function loadWorkflow(conversationId: string, peerId?: string): Promise<DesktopConversationWorkflow> {
   if (!peerId) return window.service.agentInstance.getConversationWorkflowCapabilities(conversationId);
   const remote = await createAgentDeviceRpcClient({
@@ -34,10 +37,19 @@ async function loadWorkflow(conversationId: string, peerId?: string): Promise<De
 export function useDesktopWorkflowActions(conversationId: string, definitionId: string, resolveErrorPresentation: ResolveErrorPresentation, peerId?: string) {
   const { i18n } = useTranslation('agent');
   const [workflow, setWorkflow] = useState<DesktopConversationWorkflow>({});
-  const declarations = workflow.composerActions ?? [];
+  const labels = getGoalPanelLabels(i18n.language);
+  const declarations = (workflow.composerActions ?? []).map((action: LocalizableAction) => {
+    const copy = i18n.languages?.map(locale => action.translations?.[locale]).find(Boolean);
+    const goal = action.handler === 'goal';
+    return {
+      ...action,
+      label: goal && !action.translations ? labels.title : action.label,
+      description: action.description ?? (goal ? labels.description : undefined),
+      ...copy,
+    };
+  });
   const [selection, setSelection] = useState<string>();
   const selected = declarations.find(action => action.id === selection);
-  const labels = getGoalPanelLabels(i18n.language);
   const close = () => {
     setSelection(undefined);
   };
@@ -66,7 +78,7 @@ export function useDesktopWorkflowActions(conversationId: string, definitionId: 
 
   const actions: ComposerAction[] = declarations.map(action => ({
     id: `workflow-action-${action.id}`,
-    label: action.handler === 'goal' ? labels.title : action.label,
+    label: action.label,
     description: action.description,
     icon: action.handler === 'goal' ? <FlagOutlinedIcon fontSize='small' /> : <TextFieldsIcon fontSize='small' />,
     run: () => {

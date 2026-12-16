@@ -47,9 +47,13 @@ describe('Desktop conversation model parameter host', () => {
     options.deviceNetworkService.listSharedModelAccounts.mockResolvedValue([{
       ...accounts[0],
       ownerPeerId: 'remote',
-      catalogProvider: { ...accounts[0].catalogProvider, models: [{ ...accounts[0].catalogProvider!.models[0], name: 'Remote model' }] },
+      catalogProvider: {
+        ...accounts[0].catalogProvider,
+        parameterDefaults: { reasoningEfforts: ['high'] },
+        models: [{ ...accounts[0].catalogProvider!.models[0], reasoningEfforts: undefined, name: 'Remote model' }],
+      },
     }]);
-    expect((await host.get('conversation')).model?.name).toBe('Remote model');
+    expect((await host.get('conversation')).model).toMatchObject({ name: 'Remote model', reasoningEfforts: ['high'] });
     await expect(host.set('conversation', { ...remote, ownerPeerId: 'desktop' })).rejects.toThrow('conversation_model_changed');
     await host.set('conversation', remote);
     expect(updateAgent).toHaveBeenCalledWith('conversation', { modelConfig: remote });
