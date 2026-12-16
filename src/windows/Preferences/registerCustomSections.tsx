@@ -59,7 +59,7 @@ export function registerCustomSections(): void {
   registerCustomComponent('developers.logViewer', DeveloperLogViewerItem);
   registerCustomComponent('developers.mcpVsCodeUrl', DeveloperMcpVsCodeUrlItem);
   registerCustomComponent('developers.externalApi', DeveloperExternalApiItem);
-  registerCustomComponent('network.deviceNetworkPanel', DeviceNetworkPanelItem);
+  registerCustomComponent('devices.pairing', DeviceNetworkPanelItem);
   registerCustomComponent('sync.tokenForm', SyncTokenFormItem);
   registerCustomComponent('sync.interval', SyncIntervalItem);
   registerCustomComponent('sync.aiTimeout', SyncAiTimeoutItem);

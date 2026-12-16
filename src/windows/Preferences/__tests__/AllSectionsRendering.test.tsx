@@ -252,8 +252,10 @@ describe('Preferences - All Sections Rendering', () => {
 
   // ─── Network section ────────────────────────────────────────────
 
-  it('should render Network section', async () => {
+  it('separates device pairing and cloud sharing from network proxies', async () => {
     await renderAllSections();
+    expect(screen.getByText('Preference.DevicesAndSharing')).toBeInTheDocument();
+    expect(screen.getByText('DeviceNetwork.CloudConnection')).toBeInTheDocument();
     expect(screen.getByText('Preference.Network')).toBeInTheDocument();
     expect(screen.getByText('Preference.ProxyServers')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Preference.ProxyDefault' })).toBeInTheDocument();

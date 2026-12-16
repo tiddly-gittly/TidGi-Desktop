@@ -90,6 +90,7 @@ export interface IPreferences {
 
 export enum PreferenceSections {
   developers = 'developers',
+  devices = 'devices',
   downloads = 'downloads',
   general = 'general',
   languages = 'languages',
