@@ -98,9 +98,7 @@ export function SelectorWheel<Option>({
           color: 'var(--ring-color)',
           opacity: disabled ? 0.55 : 1,
           '&:focus-visible .track': { strokeWidth: 3 },
-          '[data-stream-playing=true] &': {
-            '& .sweep': { animation: `${scan} 5.6s ease-in-out ${-column * 1.2}s infinite` },
-          },
+          '& .sweep': { animation: `${scan} 5.6s ease-in-out ${-column * 1.2}s infinite` },
           '& [data-stop], & .hit-area': {
             pointerEvents: disabled ? 'none' : 'auto',
             cursor: fraction !== undefined ? 'grabbing' : 'grab',

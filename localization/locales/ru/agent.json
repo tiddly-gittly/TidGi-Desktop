@@ -465,8 +465,6 @@
     "AgentSelectorStyleDescription": "Колёса выбора объединяют модель, рабочее пространство и устройство в одном поле. Откройте его, чтобы прокрутить варианты, выбрать щелчком или ввести поисковый запрос.",
     "SelectorDropdowns": "Выпадающие списки",
     "SelectorRings": "Колёса выбора",
-    "PlayStream": "Воспроизвести анимацию потока",
-    "PauseStream": "Приостановить анимацию потока",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "агент",
