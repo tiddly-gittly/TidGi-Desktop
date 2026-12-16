@@ -137,10 +137,12 @@ export const DataStream = memo(function DataStream({ start, end }: { start: numb
         transform: 'translateY(-50%)',
         display: 'flex',
         color: 'var(--ring-color)',
-        '& .filaments': { transformOrigin: '0 50%', animation: `${converge} 4.8s ease-in-out infinite` },
-        '& .ripple': { animation: `${ripple} 2.4s cubic-bezier(.45,.07,.72,.75) infinite` },
-        '& .packets': { animation: `${advance} 2.8s linear infinite` },
-        '& .jet': { animation: `${launch} 2s cubic-bezier(.48,.05,.86,.55) infinite` },
+        '@media (prefers-reduced-motion: no-preference)': {
+          '& .filaments': { transformOrigin: '0 50%', animation: `${converge} 4.8s ease-in-out infinite` },
+          '& .ripple': { animation: `${ripple} 2.4s cubic-bezier(.45,.07,.72,.75) infinite` },
+          '& .packets': { animation: `${advance} 2.8s linear infinite` },
+          '& .jet': { animation: `${launch} 2s cubic-bezier(.48,.05,.86,.55) infinite` },
+        },
       }}
     >
       <svg width='100%' height='80'>

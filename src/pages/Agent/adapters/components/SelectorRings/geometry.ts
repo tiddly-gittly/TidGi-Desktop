@@ -42,5 +42,5 @@ export function arcGeometry(layout: PickerGeometry, column: number) {
   const stride = angle / slots;
   const fieldWidth = pitch < 128 ? layout.fieldPitch : pitch;
   const fieldLeft = pitch < 128 ? closeButtonWidth + column * fieldWidth : firstX + column * pitch - pitch / 2;
-  return { radius, path, hitArea, halfWidth, fieldLeft, fieldWidth, point, slots, stride };
+  return { radius, centerX, path, hitArea, halfWidth, fieldLeft, fieldWidth, point, slots, stride };
 }

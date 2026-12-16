@@ -98,7 +98,9 @@ export function SelectorWheel<Option>({
           color: 'var(--ring-color)',
           opacity: disabled ? 0.55 : 1,
           '&:focus-visible .track': { strokeWidth: 3 },
-          '& .sweep': { animation: `${scan} 5.6s ease-in-out ${-column * 1.2}s infinite` },
+          '@media (prefers-reduced-motion: no-preference)': {
+            '& .sweep': { animation: `${scan} 5.6s ease-in-out ${-column * 1.2}s infinite` },
+          },
           '& [data-stop], & .hit-area': {
             pointerEvents: disabled ? 'none' : 'auto',
             cursor: fraction !== undefined ? 'grabbing' : 'grab',
@@ -121,7 +123,6 @@ export function SelectorWheel<Option>({
           const focused = slot === 0;
           if (Math.abs(offset - (fraction ?? 0)) > arc.slots) return null;
           const angle = (offset - (fraction ?? 0)) * arc.stride;
-          const { x, y } = arc.point(angle);
           const distance = Math.min(1, Math.abs(angle / layout.angle));
           return (
             <Box
@@ -138,12 +139,13 @@ export function SelectorWheel<Option>({
                 if (event.detail === 0) choose(keys[index]);
               }}
               style={{
-                transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${1 - 0.18 * distance})`,
+                // Rotate around the wheel, then counter-rotate to keep the label upright.
+                transform: `translate(-50%, -50%) rotate(${angle}rad) translateX(${arc.radius}px) rotate(${-angle}rad) scale(${1 - 0.18 * distance})`,
               }}
               sx={{
                 position: 'absolute',
-                top: 0,
-                left: 0,
+                top: layout.centerY,
+                left: arc.centerX,
                 zIndex: focused ? 2 : 1,
                 maxWidth: pitch - 6,
                 minWidth: Math.min(62, pitch - 16),
@@ -163,7 +165,7 @@ export function SelectorWheel<Option>({
                 boxShadow: focused ? '0 2px 12px color-mix(in srgb, var(--ring-color) 15%, transparent)' : undefined,
                 '&:hover': { borderColor: 'var(--ring-color)' },
                 '@media (prefers-reduced-motion: no-preference)': {
-                  transition: fraction === undefined ? 'transform 180ms ease-out' : 'none',
+                  transition: fraction === undefined ? 'transform 260ms cubic-bezier(.2,.7,.3,1)' : 'none',
                 },
               }}
             >
