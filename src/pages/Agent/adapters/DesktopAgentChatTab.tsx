@@ -23,8 +23,9 @@ import {
   type WebMemeLoopChatAdapter,
 } from '@memeloop/react-ui/chat';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import LinkOutlinedIcon from '@mui/icons-material/LinkOutlined';
-import { Alert, Autocomplete, Box, Button, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Typography } from '@mui/material';
 import { usePreferenceObservable } from '@services/preferences/hooks';
 import { WindowNames } from '@services/windows/WindowProperties';
 import type { TFunction } from 'i18next';
@@ -35,8 +36,10 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { defaultWorkflowSendMode } from '@services/agentInstance/workflowSettings';
 import { CompactModelSelector } from './components/CompactModelSelector';
+import { ComposerSelector } from './components/ComposerSelector';
 import { ExecutionTargetAutocomplete } from './components/ExecutionTargetAutocomplete';
 import { GenerateConversationTitleButton } from './components/GenerateConversationTitleButton';
+import { SelectorRings } from './components/SelectorRings/SelectorRings';
 import { useConversationModelParameters } from './components/useConversationModelParameters';
 import { useDesktopWorkflowActions } from './components/useDesktopWorkflowActions';
 import { createSecureBrowserUuid } from './createSecureBrowserUuid';
@@ -443,6 +446,34 @@ function DesktopAgentChatView({
       },
     },
   ];
+  const rings = preferences?.agentSelectorStyle === 'rings';
+  const selectors = [
+    <CompactModelSelector key='model' configManagement={modelConfig} disabled={adapter.isRunning} />,
+    <ComposerSelector<string>
+      key='workspace'
+      icon={<FolderOpenOutlinedIcon />}
+      label={t('Chat.Workspace.Label')}
+      testId='conversation-workspace-select'
+      options={Array.from(workspaceNames.keys())}
+      value={conversationWorkspace.selectedWorkspace?.id ?? null}
+      getOptionLabel={id => workspaceNames.get(id) ?? ''}
+      getOptionKey={id => id}
+      disabled={conversationWorkspace.loading || adapter.isRunning}
+      onChoose={workspaceId => {
+        void conversationWorkspace.select(workspaceId).catch((error: unknown) => {
+          void window.service.native.log('error', 'Failed to select conversation workspace', { error });
+        });
+      }}
+      slotProps={{ popper: { sx: { minWidth: 160, maxWidth: 'calc(100vw - 32px)' } } }}
+    />,
+    <ExecutionTargetAutocomplete
+      key='target'
+      targets={targets.executionTargets}
+      active={targets.activeExecutionTarget}
+      disabled={!targets.isReady || adapter.isRunning}
+      onChange={targets.setExecutionTarget}
+    />,
+  ];
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {initialFailed && tab.initialMessage && (
@@ -489,40 +520,11 @@ function DesktopAgentChatView({
           },
         }}
         toolbar={{
-          secondary: (
-            <>
-              <CompactModelSelector configManagement={modelConfig} disabled={adapter.isRunning} />
-              <Autocomplete
-                size='small'
-                autoHighlight
-                options={Array.from(workspaceNames.keys())}
-                value={conversationWorkspace.selectedWorkspace?.id ?? null}
-                getOptionLabel={id => workspaceNames.get(id) ?? ''}
-                getOptionKey={id => id}
-                noOptionsText={t('Agent.Attachment.NoOptions')}
-                openText={t('translation:Open')}
-                closeText={t('ContextMenu.Close')}
-                disabled={conversationWorkspace.loading || adapter.isRunning}
-                data-testid='conversation-workspace-select'
-                sx={{ width: 160 }}
-                onChange={(_event, workspaceId) => {
-                  void conversationWorkspace.select(workspaceId).catch((error: unknown) => {
-                    void window.service.native.log('error', 'Failed to select conversation workspace', { error });
-                  });
-                }}
-                renderInput={props => <TextField {...props} label={t('Chat.Workspace.Label')} />}
-              />
-              <ExecutionTargetAutocomplete
-                targets={targets.executionTargets}
-                active={targets.activeExecutionTarget}
-                disabled={!targets.isReady || adapter.isRunning}
-                onChange={targets.setExecutionTarget}
-              />
-            </>
-          ),
+          primary: rings ? <SelectorRings disabled={adapter.isRunning}>{selectors}</SelectorRings> : undefined,
+          secondary: rings ? undefined : selectors,
           loading: adapter.isLoading,
           status: snapshot.agent?.status.progress
-            ? <Typography variant='caption' noWrap>{snapshot.agent.status.progress}</Typography>
+            ? <Typography variant='caption' noWrap sx={rings ? { maxWidth: '20cqi' } : undefined}>{snapshot.agent.status.progress}</Typography>
             : undefined,
         }}
         attachmentSelector={{

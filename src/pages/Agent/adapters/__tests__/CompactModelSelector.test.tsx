@@ -5,6 +5,7 @@ import type { SharedModelAccount } from 'memeloop/device-network';
 import React from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CompactModelSelector } from '../components/CompactModelSelector';
+import { SelectorRings } from '../components/SelectorRings/SelectorRings';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const accounts: SharedModelAccount[] = ['personal', 'work'].map(providerId => ({
@@ -145,5 +146,24 @@ describe('CompactModelSelector outlined input', () => {
     expect(await screen.findAllByRole('option')).toHaveLength(1);
     view.rerender(<CompactModelSelector configManagement={{ ...config, saving: true }} />);
     expect(input()).toBeDisabled();
+  });
+
+  it('refreshes and searches the full model directory from the ring without losing a query', async () => {
+    const user = userEvent.setup();
+    const config = management();
+    const renderRing = (data: ScopedAIConfigManagementResult) => (
+      <SelectorRings>
+        <CompactModelSelector configManagement={data} />
+      </SelectorRings>
+    );
+    const view = render(renderRing(config));
+    await user.click(screen.getByTestId('agent-selector-trigger'));
+    expect(config.refreshSharedAccounts).toHaveBeenCalledOnce();
+    await user.type(input(), 'work');
+    view.rerender(renderRing({ ...config, accounts: accounts.map(account => ({ ...account })) }));
+    expect(input()).toHaveValue('work');
+    expect(await screen.findByRole('option')).toHaveAttribute('title', 'Friendly provider - Reasoning model · Mac · work');
+    await user.keyboard('{Enter}');
+    expect(config.handleModelChange).toHaveBeenCalledExactlyOnceWith({ ownerPeerId: 'mac', providerId: 'work', modelId: 'logical-model' });
   });
 });

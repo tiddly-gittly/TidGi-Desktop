@@ -29,6 +29,7 @@ const analyticsEnvironment = getAnalyticsEnvironmentOverrides();
 
 export const defaultPreferences: IPreferences = {
   agentMessageFormat: 'wikitext',
+  agentSelectorStyle: 'dropdowns',
   agentWorkflowSettings: {},
   agentInboxPreviewChars: 200,
   allowPrerelease: Boolean(semver.prerelease(app.getVersion())),

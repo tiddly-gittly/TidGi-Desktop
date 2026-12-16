@@ -32,6 +32,7 @@ export interface INetworkProxyPreferences {
  */
 export interface IPreferences {
   agentMessageFormat: 'wikitext' | 'markdown';
+  agentSelectorStyle: 'dropdowns' | 'rings';
   agentWorkflowSettings: Record<string, WorkflowSettings>;
   agentInboxPreviewChars: number;
   mainAgentConversationId: string;
