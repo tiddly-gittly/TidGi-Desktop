@@ -1,5 +1,5 @@
 import type { ScopedAIConfigManagementResult } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SharedModelAccount } from 'memeloop/device-network';
 import React from 'react';
@@ -162,7 +162,8 @@ describe('CompactModelSelector outlined input', () => {
     await user.type(input(), 'work');
     view.rerender(renderRing({ ...config, accounts: accounts.map(account => ({ ...account })) }));
     expect(input()).toHaveValue('work');
-    expect(await screen.findByRole('option')).toHaveAttribute('title', 'Friendly provider - Reasoning model · Mac · work');
+    const suggestions = within(await screen.findByTestId('model-selector-listbox'));
+    expect(suggestions.getByRole('option')).toHaveTextContent('Mac · work');
     await user.keyboard('{Enter}');
     expect(config.handleModelChange).toHaveBeenCalledExactlyOnceWith({ ownerPeerId: 'mac', providerId: 'work', modelId: 'logical-model' });
   });

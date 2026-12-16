@@ -465,6 +465,8 @@
     "AgentSelectorStyleDescription": "Le sélecteur à roulettes regroupe le modèle, l’espace de travail et l’appareil. Ouvrez-le pour faire défiler les options, cliquer ou saisir une recherche.",
     "SelectorDropdowns": "Listes classiques",
     "SelectorRings": "Sélecteur à roulettes",
+    "PlayStream": "Lire l’animation du flux",
+    "PauseStream": "Suspendre l’animation du flux",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "agent intelligent",

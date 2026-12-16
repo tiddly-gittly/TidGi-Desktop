@@ -14,19 +14,17 @@ interface WheelInput {
   selected: number;
   stepHeight: number;
   disabled?: boolean;
-  searching: boolean;
-  clearSearch: () => void;
   commit: (key: string) => void;
 }
 
 export const wrapIndex = (index: number, length: number) => length ? ((index % length) + length) % length : -1;
 
-export function useWheelInput({ keys, selected, stepHeight, disabled, searching, clearSearch, commit }: WheelInput) {
+export function useWheelInput({ keys, selected, stepHeight, disabled, commit }: WheelInput) {
   const [preview, setPreview] = useState<{ key: string; fraction?: number; scrolling?: boolean }>();
   const drag = useRef<Drag | undefined>(undefined);
   const wheelDelta = useRef(0);
   const cursor = preview ? keys.indexOf(preview.key) : -1;
-  const active = cursor >= 0 ? cursor : searching && keys.length ? 0 : selected;
+  const active = cursor >= 0 ? cursor : selected;
 
   function cancel() {
     drag.current = undefined;
@@ -68,16 +66,14 @@ export function useWheelInput({ keys, selected, stepHeight, disabled, searching,
         break;
       case 'Home':
       case 'End':
-        if (event.target instanceof HTMLInputElement) return;
         if (keys.length) setPreview({ key: keys[event.key === 'Home' ? 0 : keys.length - 1] });
         break;
       case 'Enter':
         choose(keys[active]);
         break;
       case 'Escape':
-        if (!preview && !searching) return;
+        if (!preview) return;
         cancel();
-        clearSearch();
         event.stopPropagation();
         break;
       default:
@@ -132,9 +128,7 @@ export function useWheelInput({ keys, selected, stepHeight, disabled, searching,
   return {
     active,
     fraction: preview?.fraction,
-    onKeyDown,
     choose,
-    cancel,
     handlers: {
       onKeyDown,
       onWheel,

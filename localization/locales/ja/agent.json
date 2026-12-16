@@ -465,6 +465,8 @@
     "AgentSelectorStyleDescription": "ホイール形式ではモデル、ワークスペース、実行デバイスを1つにまとめます。開いてスクロール、ドラッグ、クリックで選択したり、文字を入力して検索したりできます。",
     "SelectorDropdowns": "従来のドロップダウン",
     "SelectorRings": "ホイール形式",
+    "PlayStream": "データの流れを再生",
+    "PauseStream": "データの流れを一時停止",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "エージェント",

@@ -18,7 +18,8 @@ export function pickerGeometry(count: number, viewportWidth: number, viewportHei
   const width = left + pitch * count + right;
   const centerY = Math.ceil(halfChord) + 26;
   const slots = Math.max(1, Math.floor(halfChord / 50));
-  return { pitch, firstX, lastX, centerY, width, height: 2 * centerY, radius, slots, angle: halfSweep };
+  const fieldPitch = (width - 2 * closeButtonWidth) / count;
+  return { pitch, fieldPitch, firstX, lastX, centerY, width, height: 2 * centerY, radius, slots, angle: halfSweep };
 }
 
 export type PickerGeometry = ReturnType<typeof pickerGeometry>;
@@ -39,5 +40,7 @@ export function arcGeometry(layout: PickerGeometry, column: number) {
   const hitArea = `M${start.x - halfWidth} ${start.y} A${radius} ${radius} 0 0 1 ${end.x - halfWidth} ${end.y}
     h${halfWidth * 2} A${radius} ${radius} 0 0 0 ${start.x + halfWidth} ${start.y} Z`;
   const stride = angle / slots;
-  return { radius, path, hitArea, halfWidth, point, slots, stride };
+  const fieldWidth = pitch < 128 ? layout.fieldPitch : pitch;
+  const fieldLeft = pitch < 128 ? closeButtonWidth + column * fieldWidth : firstX + column * pitch - pitch / 2;
+  return { radius, path, hitArea, halfWidth, fieldLeft, fieldWidth, point, slots, stride };
 }

@@ -137,7 +137,7 @@ export const DataStream = memo(function DataStream({ start, end }: { start: numb
         transform: 'translateY(-50%)',
         display: 'flex',
         color: 'var(--ring-color)',
-        '@media (prefers-reduced-motion: no-preference)': {
+        '[data-stream-playing=true] &': {
           '& .filaments': { transformOrigin: '0 50%', animation: `${converge} 4.8s ease-in-out infinite` },
           '& .ripple': { animation: `${ripple} 2.4s cubic-bezier(.45,.07,.72,.75) infinite` },
           '& .packets': { animation: `${advance} 2.8s linear infinite` },

@@ -1,4 +1,4 @@
-import { Autocomplete, type AutocompleteProps, Box, TextField } from '@mui/material';
+import { Autocomplete, type AutocompleteProps, Box, createFilterOptions, TextField } from '@mui/material';
 import React, { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RingLayoutContext } from './SelectorRings/SelectorRings';
@@ -43,12 +43,15 @@ export function ComposerSelector<Option>(options: ComposerSelectorProps<Option>)
       </Box>
     );
   }
-  if (mode) return <SelectorWheel {...options} {...mode} />;
-  return (
+  const filter = props.filterOptions ?? createFilterOptions<Option>();
+  const field = (
     <Autocomplete<Option, false, boolean>
       {...props}
+      onOpen={mode ? undefined : props.onOpen}
+      filterOptions={mode ? (items, state) => filter(items, state).slice(0, 80) : filter}
       size='small'
       autoHighlight
+      openOnFocus={!!mode}
       isOptionEqualToValue={(a, b) => getOptionKey(a) === getOptionKey(b)}
       onChange={(_event, option) => {
         onChoose(option);
@@ -57,9 +60,22 @@ export function ComposerSelector<Option>(options: ComposerSelectorProps<Option>)
       loadingText={t('translation:Loading')}
       openText={t('translation:Open')}
       closeText={t('ContextMenu.Close')}
+      clearText={t('translation:KeyboardShortcut.Clear')}
       data-testid={testId}
-      sx={{ width: 160 }}
+      sx={mode
+        ? {
+          width: '100%',
+          '& input': { textOverflow: 'ellipsis', fontSize: '0.8125rem' },
+          ...(mode.layout.pitch < 128 && {
+            '&& .MuiAutocomplete-inputRoot.MuiOutlinedInput-root': { paddingInline: '3px' },
+            '& .MuiAutocomplete-inputRoot .MuiAutocomplete-input': { minWidth: 0, fontSize: '0.75rem' },
+            '& .MuiInputLabel-root': { fontSize: '0.75rem', maxWidth: 'calc(133% - 20px)' },
+            '& .MuiAutocomplete-endAdornment': { display: 'none' },
+          }),
+        }
+        : { width: 160 }}
       renderInput={parameters => <TextField {...parameters} error={error} label={label} data-testid={inputTestId} />}
     />
   );
+  return mode ? <SelectorWheel {...options} {...mode}>{field}</SelectorWheel> : field;
 }

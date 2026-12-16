@@ -1,6 +1,8 @@
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ExpandLessRoundedIcon from '@mui/icons-material/ExpandLessRounded';
-import { Box, ButtonBase, IconButton, Popover } from '@mui/material';
+import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
+import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
+import { Box, ButtonBase, IconButton, Popover, Tooltip, useMediaQuery } from '@mui/material';
 import React, { Children, createContext, type ReactNode, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataStream } from './DataStream';
@@ -8,7 +10,7 @@ import { type PickerGeometry, pickerGeometry } from './geometry';
 
 export const RingLayoutContext = createContext<'summary' | { layout: PickerGeometry; column: number } | null>(null);
 
-function PickerPanel({ stages, onClose }: { stages: ReactNode[]; onClose: () => void }) {
+function PickerPanel({ stages, onClose, playing, toggle }: { stages: ReactNode[]; onClose: () => void; playing: boolean; toggle: () => void }) {
   const { t } = useTranslation('agent');
   const measure = () => pickerGeometry(stages.length, window.innerWidth, window.innerHeight);
   const [layout, setLayout] = useState(measure);
@@ -25,6 +27,7 @@ function PickerPanel({ stages, onClose }: { stages: ReactNode[]; onClose: () => 
   return (
     <Box
       data-testid='agent-selector-rings'
+      data-stream-playing={playing}
       sx={theme => ({
         position: 'relative',
         width: layout.width,
@@ -33,6 +36,11 @@ function PickerPanel({ stages, onClose }: { stages: ReactNode[]; onClose: () => 
         '--ring-surface': theme.palette.background.paper,
       })}
     >
+      <Tooltip title={t(playing ? 'Preference.PauseStream' : 'Preference.PlayStream')}>
+        <IconButton size='small' data-testid='agent-stream-toggle' sx={{ position: 'absolute', left: 1, top: 13 }} onClick={toggle}>
+          {playing ? <PauseRoundedIcon fontSize='small' /> : <PlayArrowRoundedIcon fontSize='small' />}
+        </IconButton>
+      </Tooltip>
       <IconButton
         size='small'
         data-testid='agent-selector-done'
@@ -58,6 +66,9 @@ export function SelectorRings({ children, disabled }: { children: ReactNode; dis
   const { t } = useTranslation('agent');
   const stages = Children.toArray(children);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [motion, setMotion] = useState<boolean>();
+  const playing = motion ?? !reducedMotion;
   const id = useId();
   const close = () => {
     setAnchor(null);
@@ -117,7 +128,14 @@ export function SelectorRings({ children, disabled }: { children: ReactNode; dis
           },
         }}
       >
-        <PickerPanel stages={stages} onClose={close} />
+        <PickerPanel
+          stages={stages}
+          onClose={close}
+          playing={playing}
+          toggle={() => {
+            setMotion(!playing);
+          }}
+        />
       </Popover>
     </>
   );

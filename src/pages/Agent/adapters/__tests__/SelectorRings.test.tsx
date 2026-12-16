@@ -107,15 +107,16 @@ describe('Composer wheel picker', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('shows just one summary until opened; search filters the wheel and preserves workspace clearing', async () => {
+  it('shows the current value, suggests matches and supports clearing the workspace', async () => {
     const user = userEvent.setup();
     const onChoose = vi.fn();
     render(selector(onChoose));
     expect(trigger()).toHaveTextContent('alpha');
     expect(screen.queryByRole('listbox')).toBeNull();
     await user.click(trigger());
+    expect(search()).toHaveValue('alpha');
     await user.type(search(), 'gam');
-    expect(await screen.findByRole('option')).toHaveTextContent('gamma');
+    expect(document.getElementById(search().getAttribute('aria-controls')!)).toHaveTextContent('gamma');
     await user.keyboard('{Enter}');
     expect(onChoose).toHaveBeenCalledWith('gamma');
     await user.click(screen.getByRole('button', { name: 'translation:KeyboardShortcut.Clear' }));
@@ -193,13 +194,14 @@ describe('Composer wheel picker', () => {
     render(selector(onChoose, { options, value: options[0] }));
     await user.click(trigger());
     expect(within(wheel()).getAllByRole('option').length).toBeLessThan(20);
-    await user.click(search());
+    wheel().focus();
     await user.keyboard('{ArrowUp}{Enter}');
     expect(onChoose).toHaveBeenLastCalledWith('wiki-9999');
+    await user.click(search());
     await user.keyboard('wiki-7342');
-    expect(await screen.findByRole('option')).toHaveTextContent('wiki-7342');
+    expect(await screen.findByRole('option', { name: 'wiki-7342' })).toBeVisible();
     await user.keyboard('{Escape}');
-    expect(search()).toHaveValue('');
+    expect(search()).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('dialog')).toBeVisible();
   });
 

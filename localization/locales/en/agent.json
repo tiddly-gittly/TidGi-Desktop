@@ -465,6 +465,8 @@
     "AgentSelectorStyleDescription": "The wheel picker combines the model, workspace and device in one control. Open it to scroll, drag, click an option or type to search.",
     "SelectorDropdowns": "Classic dropdowns",
     "SelectorRings": "Wheel picker",
+    "PlayStream": "Play flow animation",
+    "PauseStream": "Pause flow animation",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "AI Agent",

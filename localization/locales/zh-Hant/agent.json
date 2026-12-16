@@ -465,6 +465,8 @@
     "AgentSelectorStyleDescription": "將模型、工作區和執行裝置合併到一個選擇框。開啟後可拖曳弧形滾輪、點選或輸入關鍵字搜尋。",
     "SelectorDropdowns": "經典下拉選單",
     "SelectorRings": "滾輪選擇器",
+    "PlayStream": "播放資料流動畫",
+    "PauseStream": "暫停資料流動畫",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "智慧體",

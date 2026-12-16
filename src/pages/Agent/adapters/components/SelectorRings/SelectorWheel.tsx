@@ -1,7 +1,6 @@
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
-import { type AutocompleteProps, Box, createFilterOptions, IconButton, InputBase } from '@mui/material';
+import { type AutocompleteProps, Box } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { arcGeometry, type PickerGeometry } from './geometry';
 import { useWheelInput, wrapIndex } from './useWheelInput';
@@ -35,117 +34,53 @@ export function SelectorWheel<Option>({
   layout,
   column,
   testId,
-  inputTestId,
-  icon,
+  children,
   label,
   value,
   options,
   disabled,
-  disableClearable,
   loading,
   error,
-  filterOptions,
   getOptionKey,
   getOptionLabel,
   describeOption = getOptionLabel,
   getOptionDisabled,
   onOpen,
   onChoose,
-}: WheelOptions<Option> & { layout: PickerGeometry; column: number }) {
+}: WheelOptions<Option> & { layout: PickerGeometry; column: number; children: React.ReactNode }) {
   const { t } = useTranslation('agent');
   const id = useId();
-  const [query, setQuery] = useState('');
+  useEffect(() => {
+    onOpen?.();
+  }, [onOpen]);
   const { pitch, width, height } = layout;
   const arc = arcGeometry(layout, column);
   const selectedKey = value == null ? undefined : getOptionKey(value);
   const { choices, keys } = useMemo(() => {
-    const filter = filterOptions ?? createFilterOptions<Option>();
-    const matches = query ? filter([...options], { inputValue: query, getOptionLabel }) : options;
-    const choices = matches.filter(option => !getOptionDisabled?.(option) || (!query && getOptionKey(option) === selectedKey));
+    const choices = options.filter(option => !getOptionDisabled?.(option) || getOptionKey(option) === selectedKey);
     return { choices, keys: choices.map(getOptionKey) };
-  }, [filterOptions, getOptionDisabled, getOptionKey, getOptionLabel, options, query, selectedKey]);
+  }, [getOptionDisabled, getOptionKey, options, selectedKey]);
   const selected = selectedKey === undefined ? -1 : keys.indexOf(selectedKey);
-  const { active, fraction, onKeyDown, handlers, choose, cancel } = useWheelInput({
+  const { active, fraction, handlers, choose } = useWheelInput({
     keys,
     selected,
     disabled,
     stepHeight: arc.stride * arc.radius,
-    searching: !!query,
-    clearSearch: () => {
-      setQuery('');
-    },
     commit: key => {
       const choice = choices[keys.indexOf(key)];
       if (choice === undefined || getOptionDisabled?.(choice)) return;
-      setQuery('');
       if (key !== selectedKey) onChoose(choice);
     },
   });
-  const position = arc.point(0);
   const highlighted = active >= 0 && choices.length ? `${id}-${active}` : undefined;
-
-  useEffect(() => {
-    onOpen?.();
-  }, [onOpen]);
 
   const message = loading ? t('translation:Loading') : choices.length ? label : t('Agent.Attachment.NoOptions');
   const visible = Math.min(arc.slots * 2 + 1, choices.length + (active < 0 ? 1 : 0));
   return (
     <>
-      <InputBase
-        data-testid={testId}
-        disabled={disabled}
-        value={query}
-        placeholder={label}
-        onChange={event => {
-          cancel();
-          setQuery(event.target.value);
-        }}
-        onKeyDown={onKeyDown}
-        startAdornment={pitch >= 112 ? icon : null}
-        endAdornment={(query || (!disableClearable && value != null)) && (
-          <IconButton
-            aria-label={t('translation:KeyboardShortcut.Clear')}
-            size='small'
-            disabled={disabled}
-            sx={{ p: 0.25 }}
-            onClick={() => {
-              cancel();
-              if (query) setQuery('');
-              else onChoose(null);
-            }}
-          >
-            <CloseRoundedIcon />
-          </IconButton>
-        )}
-        slotProps={{
-          input: {
-            'aria-label': label,
-            'aria-expanded': true,
-            'aria-controls': id,
-            'aria-activedescendant': highlighted,
-            'aria-autocomplete': 'list',
-            role: 'combobox',
-            'data-testid': inputTestId,
-          } as React.InputHTMLAttributes<HTMLInputElement>,
-        }}
-        sx={{
-          position: 'absolute',
-          top: -45,
-          left: position.x - arc.halfWidth,
-          width: arc.halfWidth * 2,
-          borderRadius: 1.5,
-          bgcolor: 'action.hover',
-          pl: pitch < 60 ? 0.25 : pitch < 88 ? 0.5 : 0.75,
-          gap: pitch < 88 ? 0 : 0.5,
-          fontSize: pitch < 60 ? '0.6875rem' : pitch < 88 ? '0.75rem' : '0.8125rem',
-          '& input': { minWidth: 0, textOverflow: 'ellipsis' },
-          '&:not(:focus-within):not(:hover) .MuiIconButton-root': { display: pitch < 68 && !query ? 'none' : undefined },
-          '&.Mui-focused': { outline: '1.5px solid var(--ring-color)' },
-          '& .MuiSvgIcon-root': { color: 'var(--ring-color)', fontSize: 16 },
-          '& input::placeholder': { opacity: 1, color: 'text.secondary' },
-        }}
-      />
+      <Box sx={{ position: 'absolute', top: -47, left: arc.fieldLeft + 2, width: arc.fieldWidth - 4 }}>
+        {children}
+      </Box>
       <Box
         role='listbox'
         tabIndex={disabled ? -1 : 0}
@@ -163,7 +98,7 @@ export function SelectorWheel<Option>({
           color: 'var(--ring-color)',
           opacity: disabled ? 0.55 : 1,
           '&:focus-visible .track': { strokeWidth: 3 },
-          '@media (prefers-reduced-motion: no-preference)': {
+          '[data-stream-playing=true] &': {
             '& .sweep': { animation: `${scan} 5.6s ease-in-out ${-column * 1.2}s infinite` },
           },
           '& [data-stop], & .hit-area': {
@@ -230,7 +165,7 @@ export function SelectorWheel<Option>({
                 boxShadow: focused ? '0 2px 12px color-mix(in srgb, var(--ring-color) 15%, transparent)' : undefined,
                 '&:hover': { borderColor: 'var(--ring-color)' },
                 '@media (prefers-reduced-motion: no-preference)': {
-                  transition: !query && fraction === undefined ? 'transform 180ms ease-out' : 'none',
+                  transition: fraction === undefined ? 'transform 180ms ease-out' : 'none',
                 },
               }}
             >
