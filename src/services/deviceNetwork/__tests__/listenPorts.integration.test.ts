@@ -8,8 +8,9 @@ import { AGENT_DEVICE_RPC_METHODS, createDeviceModelProvider, listDeviceModelAcc
 import { createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DeviceNetworkService } from '../index';
-import type { DeviceNetworkPersistedSettings, HostDeviceNetworkRuntimeOptions } from '../interface';
+import { DeviceDirectory, profileMethod } from '../deviceDirectory';
+import { DeviceNetworkService, DeviceNetworkSettingsStore } from '../index';
+import type { Device, DeviceNetworkPersistedSettings, HostDeviceNetworkRuntimeOptions } from '../interface';
 import { boundListenPorts, listenAddresses, readListenPorts } from '../listenPorts';
 
 const storage = vi.hoisted((): {
@@ -111,6 +112,41 @@ afterEach(async () => {
 });
 
 describe('persistent local device-network endpoints', () => {
+  it('groups app installations independently of trust, names and transport routes', async () => {
+    let settings: DeviceNetworkPersistedSettings = { modelSharingV1: { ownerPeerId: 'owner', peers: ['first'] } };
+    const store = new DeviceNetworkSettingsStore({
+      getSetting: () => settings,
+      setSetting: (_key: string, value: DeviceNetworkPersistedSettings) => {
+        settings = value;
+      },
+      immediatelyStoreSettingsToFile: async () => undefined,
+    } as unknown as IDatabaseService);
+    const directory = new DeviceDirectory(store, () => {});
+    const peers = ['first', 'reinstall', 'other-app', 'another-phone'].map(peerId => ({
+      peerId,
+      displayName: 'TidGi Mobile',
+      platform: 'mobile',
+      trusted: true,
+      trustMode: 'local-pairing',
+      reachability: { state: 'online', paths: [] },
+    } as unknown as Device));
+    const [first, reinstall, other, another] = peers;
+    const profile = { app: 'TidGi', fingerprint: 'a'.repeat(64) };
+    await directory.remember(first, profile);
+    await directory.remember(reinstall, profile);
+    await directory.remember(another, { ...profile, fingerprint: 'b'.repeat(64) });
+    await directory.rename(first.peerId, 'My phone');
+    expect(directory.display(reinstall)).toMatchObject({ displayName: 'My phone', peerId: 'reinstall' });
+    expect(directory.display(another).displayName).toBe('TidGi Mobile');
+    await directory.group(other, first, peers);
+    const restored = new DeviceDirectory(store, () => {});
+    restored.load(settings.deviceNames, settings.mobileProfiles);
+    expect(new Set(peers.map(d => restored.display(d).groupId)).size).toBe(2);
+    expect(JSON.stringify(restored.select(peers.map(d => d.peerId)))).not.toContain(profile.fingerprint);
+    await restored.group(other, undefined, peers);
+    expect(restored.display(other).groupId).not.toBe(restored.display(first).groupId);
+    expect(settings.modelSharingV1?.peers).toEqual(['first']);
+  });
   it('restores only peer-bound direct routes, including Tailnet TCP and WebSockets', async () => {
     const { peerId, publicKeyMultibase, deviceName, platform, createdAt } = await createDeviceIdentity('cli', 'Remote CLI');
     const tcp = `/ip4/100.64.1.2/tcp/3210/p2p/${peerId}`;
@@ -190,6 +226,8 @@ describe('persistent local device-network endpoints', () => {
     const createBrowser = () => {
       const client = new BrowserNetwork({
         identity: browserIdentity,
+        rpcMethods: [profileMethod],
+        rpcHandler: async () => ({ app: 'TidGi', fingerprint: 'a'.repeat(64) }),
         bootstrapMultiaddrs: [address],
         enableCircuitRelay: false,
         trustStore: {
@@ -212,6 +250,9 @@ describe('persistent local device-network endpoints', () => {
     expect(inbound.confirmCode).toBe(outbound.confirmCode);
     await first.acceptPairing(inbound.sessionId);
     await client.acceptPairing(outbound.sessionId);
+    await vi.waitFor(async () => {
+      expect((await first.listDevices()).find(d => d.peerId === browserIdentity.peerId)).toMatchObject({ app: 'TidGi', groupId: expect.any(String) });
+    }, { timeout: 5000 });
     const directory = () =>
       client.sendRpc(identity.peerId, AGENT_DEVICE_RPC_METHODS.listExecutionModels, {
         conversationId: 'conversation',

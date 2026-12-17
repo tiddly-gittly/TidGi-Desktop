@@ -67,7 +67,7 @@ import { getLocalAuthStore } from '@services/libs/authFileStore';
 import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
 
-import { DeviceDirectory, deviceNamesMethod } from './deviceDirectory';
+import { DeviceDirectory, deviceNamesMethod, profileMethod } from './deviceDirectory';
 import { DeviceSync } from './deviceSync';
 import type {
   DesktopDeviceConnectionOptions,
@@ -79,11 +79,11 @@ import type {
   IDeviceNetworkService,
 } from './interface';
 import { createInitialDeviceCloudConnectionStatus } from './interface';
-import type { DeviceName } from './interface';
+import type { DeviceName, MobileProfile } from './interface';
 import { boundListenPorts, listenAddresses, readListenPorts } from './listenPorts';
 import { TrustedPeerRequests } from './trustedPeerRequests';
 
-const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, deviceNamesMethod];
+const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, deviceNamesMethod, profileMethod];
 
 interface DesktopCloudConfiguration {
   cloudUrl: string;
@@ -174,6 +174,7 @@ function clonePersistedSettings(settings: DeviceNetworkPersistedSettings | undef
     cloudConfigurationV1: typeof cloudUrl === 'string' ? { cloudUrl } : undefined,
     listenPortsV1: settings?.listenPortsV1 && { ...settings.listenPortsV1 },
     deviceNames: settings?.deviceNames && { ...settings.deviceNames },
+    mobileProfiles: settings?.mobileProfiles && { ...settings.mobileProfiles },
     syncReports: settings?.syncReports && { ...settings.syncReports },
     cloudTrustSnapshotV1: settings?.cloudTrustSnapshotV1 && { ...settings.cloudTrustSnapshotV1 },
     trustedDevicesV1: settings?.trustedDevicesV1?.map(record => ({ ...record })),
@@ -335,6 +336,7 @@ function stringScope(value: unknown): DeviceConnectionGrantStringScope {
 export class DeviceNetworkService implements IDeviceNetworkService {
   private core?: Libp2pDeviceNetworkService;
   private identity?: RawSeedDeviceIdentity;
+  private loadingIdentity?: Promise<void>;
   private started = false;
   private readonly settingsStore: DeviceNetworkSettingsStore;
   private readonly trustStore: DatabaseSettingsDeviceTrustStore;
@@ -407,7 +409,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
     const capabilities = await this.buildCapabilities();
     const settings = await this.settingsStore.read();
-    this.directory.load(settings.deviceNames);
+    this.directory.load(settings.deviceNames, settings.mobileProfiles);
     this.syncReports$.next(settings.syncReports ?? {});
     const listenPorts = readListenPorts(settings.listenPortsV1);
     const source = this.runtimeOptions.modelSource;
@@ -481,7 +483,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
         this.rawDevices = devices;
         this.publishDevices();
         for (const device of devices) {
-          if (!previous.some(d => d.peerId === device.peerId && d.trusted && d.reachability.state === 'online')) this.maintain(device);
+          if (!previous.some(d => d.peerId === device.peerId && d.trusted && d.reachability.state === 'online')) this.maintain(device, true);
         }
       }),
       this.core.observePairingSessions((sessions) => {
@@ -494,7 +496,9 @@ export class DeviceNetworkService implements IDeviceNetworkService {
       });
     };
     this.maintenance = setInterval(tick, DEVICE_SYNC_INTERVAL_MS);
-    tick();
+    initialDevices.forEach(device => {
+      this.maintain(device, true);
+    });
     this.ensureCloudCoordinator();
     await this.cloudCoordinator!.setConfiguration(this.cloudClient).catch((error: unknown) => {
       logger.warn('DeviceNetworkService initial Cloud connection failed; recovery remains scheduled', { error });
@@ -687,9 +691,14 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     return [this.identity!.peerId, ...this.rawDevices.filter(d => d.trusted && d.trustMode === 'local-pairing').map(d => d.peerId)];
   }
 
-  private maintain(device: Device) {
+  private maintain(device: Device, connected = false) {
     if (!device.trusted || device.trustMode !== 'local-pairing' || device.reachability.state !== 'online') return;
     const { peerId } = device;
+    if (device.platform === 'mobile' && (connected || !this.directory.hasProfile(peerId))) {
+      void this.sendRpc<MobileProfile>(peerId, profileMethod.method, null)
+        .then(profile => this.directory.remember(device, profile))
+        .catch((error: unknown) => logger.debug('Mobile device profile', { error }));
+    }
     if (device.platform === 'desktop') {
       const ids = this.localPeers();
       void this.sendRpc<Record<string, DeviceName>>(peerId, deviceNamesMethod.method, ids)
@@ -711,6 +720,14 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   public async renameDevice(peerId: string, name: string) {
     if (peerId !== this.identity?.peerId && !this.rawDevices.some(d => d.peerId === peerId && d.trusted)) throw new Error('device_not_trusted');
     await this.directory.rename(peerId, name);
+  }
+
+  public async groupDevice(peerId: string, targetPeerId: string | null) {
+    const peers = this.rawDevices.filter(d => d.trusted && d.trustMode === 'local-pairing');
+    const device = peers.find(d => d.peerId === peerId);
+    const target = peers.find(d => d.peerId === targetPeerId);
+    if (!device || (targetPeerId !== null && !target)) throw new Error('device_not_trusted');
+    await this.directory.group(device, target, peers);
   }
 
   public async listSharedModelAccounts(): Promise<SharedModelAccount[]> {
@@ -1033,8 +1050,16 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
   private async ensureIdentity(): Promise<void> {
     if (this.identity) return;
+    this.loadingIdentity ??= this.loadIdentity().finally(() => {
+      this.loadingIdentity = undefined;
+    });
+    await this.loadingIdentity;
+  }
+
+  private async loadIdentity(): Promise<void> {
     const identity = this.tryLoadStoredIdentity();
     if (identity) {
+      await signDeviceIdentityPayload({ identity, payload: new Uint8Array(0) });
       this.identity = identity;
       return;
     }
@@ -1114,22 +1139,17 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   private tryLoadStoredIdentity(): RawSeedDeviceIdentity | undefined {
     const serialized = getLocalAuthStore().get(DEVICE_IDENTITY_SECRET_REF);
     if (serialized === undefined) return undefined;
-    try {
-      const stored: unknown = JSON.parse(serialized);
-      if (!isStoredDesktopDeviceIdentity(stored)) throw new TypeError('invalid_device_identity');
-      return {
-        peerId: stored.peerId,
-        publicKeyMultibase: stored.publicKeyMultibase,
-        privateKeyRef: 'libp2p-raw-seed',
-        privateKeyRawSeedBase64Url: stored.privateKeyRawSeedBase64Url,
-        createdAt: stored.createdAt,
-        deviceName: this.desktopName(stored.deviceName),
-        platform: 'desktop',
-      };
-    } catch (error) {
-      logger.warn('DeviceNetworkService ignored invalid local device identity', { error });
-      return undefined;
-    }
+    const stored: unknown = JSON.parse(serialized);
+    if (!isStoredDesktopDeviceIdentity(stored)) throw new TypeError('invalid_device_identity');
+    return {
+      peerId: stored.peerId,
+      publicKeyMultibase: stored.publicKeyMultibase,
+      privateKeyRef: 'libp2p-raw-seed',
+      privateKeyRawSeedBase64Url: stored.privateKeyRawSeedBase64Url,
+      createdAt: stored.createdAt,
+      deviceName: this.desktopName(stored.deviceName),
+      platform: 'desktop',
+    };
   }
 
   private desktopName(storedName?: string): string {

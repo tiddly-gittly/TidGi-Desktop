@@ -34,6 +34,7 @@ export interface HostDeviceNetworkPersistedCloudConfiguration {
  */
 export interface DeviceNetworkPersistedSettings {
   deviceNames?: Record<string, DeviceName>;
+  mobileProfiles?: Record<string, MobileProfile>;
   syncReports?: Record<string, DeviceSyncReport>;
   listenPortsV1?: DeviceNetworkListenPorts;
   /** Generation metadata for the durable, all-or-nothing Cloud trust snapshot. */
@@ -49,6 +50,17 @@ export interface DeviceNetworkPersistedSettings {
 export interface DeviceName {
   name: string;
   updatedAt: number;
+  groupId?: string;
+}
+
+export interface MobileProfile {
+  app: string;
+  fingerprint: string | null;
+}
+
+export interface DirectoryDevice extends Device {
+  groupId?: string;
+  app?: string;
 }
 
 export interface DeviceSyncReport {
@@ -120,6 +132,7 @@ export interface IDeviceNetworkService extends Omit<CoreDeviceNetworkService, 'o
   listSshTargets(): Promise<string[]>;
   pairViaSsh(target: string): Promise<string>;
   renameDevice(peerId: string, name: string): Promise<void>;
+  groupDevice(peerId: string, targetPeerId: string | null): Promise<void>;
   setAutomaticSync(peerId: string, enabled: boolean): Promise<void>;
   syncReports$: BehaviorSubject<Record<string, DeviceSyncReport>>;
   requestPairingFromInvite(serialized: string): Promise<PairingSession>;
@@ -146,6 +159,7 @@ export const DeviceNetworkServiceIPCDescriptor = {
     listSshTargets: ProxyPropertyType.Function,
     pairViaSsh: ProxyPropertyType.Function,
     renameDevice: ProxyPropertyType.Function,
+    groupDevice: ProxyPropertyType.Function,
     setAutomaticSync: ProxyPropertyType.Function,
     syncReports$: ProxyPropertyType.Value$,
     requestPairingFromInvite: ProxyPropertyType.Function,

@@ -17,6 +17,7 @@ import { createInitialDeviceCloudConnectionStatus, type Device, type DeviceCloud
 import type { DeviceSyncReport } from '@services/deviceNetwork/interface';
 import useObservable from 'beautiful-react-hooks/useObservable';
 import { DeviceDetails } from './DeviceDetails';
+import { connectionLabel, deviceGroups } from './deviceGroups';
 import { DevicePairingInviteDialog, DevicePairingScannerDialog } from './DevicePairingDialogs';
 
 function shortPeerId(peerId: string): string {
@@ -38,9 +39,10 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
   const [localDevice, setLocalDevice] = useState<Device | undefined>();
   const [devices, setDevices] = useState<Device[]>([]);
   const [showOffline, setShowOffline] = useState(false);
-  const offline = devices.filter(d => d.reachability.state === 'offline').sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0));
-  const visible = devices.filter(d => d.reachability.state !== 'offline');
-  if (showOffline) visible.push(...offline);
+  const [selected, setSelected] = useState<Record<string, string>>({});
+  const groups = useMemo(() => deviceGroups(devices), [devices]);
+  const offline = groups.filter(group => group.connections[0].reachability.state === 'offline');
+  const visible = showOffline ? groups : groups.slice(0, groups.length - offline.length);
   const [reports, setReports] = useState<Record<string, DeviceSyncReport>>({});
   const [pairingSessions, setPairingSessions] = useState<PairingSession[]>([]);
   const [shareOnAccept, setShareOnAccept] = useState<Record<string, boolean>>({});
@@ -377,7 +379,8 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
             <ListItemText secondary={t('DeviceNetwork.NoDevices')} />
           </ListItem>
         )
-        : visible.map(device => {
+        : visible.map(({ id, connections }) => {
+          const device = connections.find(d => d.peerId === selected[id]) ?? connections[0];
           const report = reports[device.peerId] ?? {};
           const syncHint = [
             report.running && t('DeviceNetwork.Syncing'),
@@ -391,13 +394,27 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
           const isPending = pendingPeerIds.has(device.peerId);
           const canPair = device.trustMode === 'local-pairing' && device.trusted !== true && device.reachability.state !== 'offline' && !isPending;
           return (
-            <ListItem key={device.peerId} alignItems='flex-start' sx={{ flexWrap: 'wrap', overflowWrap: 'anywhere' }}>
+            <ListItem key={id} alignItems='flex-start' sx={{ flexWrap: 'wrap', overflowWrap: 'anywhere' }}>
               <ListItemText
                 sx={{ flex: '1 1 220px' }}
-                primary={device.displayName}
+                primary={connections[0].displayName}
                 slotProps={{ secondary: { component: 'div' } }}
                 secondary={
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, mt: 0.5 }}>
+                    {connections.length > 1 && (
+                      <Autocomplete
+                        size='small'
+                        disableClearable
+                        options={connections}
+                        value={device}
+                        getOptionKey={option => option.peerId}
+                        getOptionLabel={option => `${connectionLabel(option)} · ${t(`DeviceNetwork.Reachability.${option.reachability.state}`)}`}
+                        onChange={(_, option) => {
+                          setSelected(current => ({ ...current, [id]: option.peerId }));
+                        }}
+                        renderInput={props => <TextField {...props} label={t('DeviceNetwork.Connections', { total: connections.length })} />}
+                      />
+                    )}
                     <Typography variant='body2' component='span' title={device.peerId}>
                       {device.reachability.state === 'offline' && device.lastSeen
                         ? t('DeviceNetwork.LastSeen', { time: new Date(device.lastSeen).toLocaleString() })
@@ -441,7 +458,7 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
                     {t('DeviceNetwork.Pair')}
                   </Button>
                 )}
-                {device.trusted && <DeviceDetails device={device} report={report} refresh={refreshSnapshot} />}
+                {device.trusted && <DeviceDetails key={device.peerId} device={device} peers={devices} report={report} refresh={refreshSnapshot} />}
                 {device.trusted === true && (
                   <Tooltip describeChild title={<span style={{ whiteSpace: 'pre-line' }}>{syncHint}</span>}>
                     <span>

@@ -1,24 +1,33 @@
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, Stack, Switch, TextField, Tooltip, Typography } from '@mui/material';
-import type { Device, DeviceSyncReport } from '@services/deviceNetwork/interface';
+import Autocomplete from '@mui/material/Autocomplete';
+import type { DeviceSyncReport, DirectoryDevice } from '@services/deviceNetwork/interface';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { connectionLabel } from './deviceGroups';
 
-export function DeviceDetails({ device, report, refresh }: { device: Device; report?: DeviceSyncReport; refresh: () => Promise<void> }) {
+export function DeviceDetails(
+  { device, report, refresh, peers = [] }: { device: DirectoryDevice; peers?: DirectoryDevice[]; report?: DeviceSyncReport; refresh: () => Promise<void> },
+) {
   const { t } = useTranslation();
   const [name, setName] = useState<string>();
   const [error, setError] = useState<string>();
+  const [target, setTarget] = useState<DirectoryDevice | null>();
   const { peerId } = device;
   const localPair = device.trustMode === 'local-pairing';
+  const candidates = peers.filter(d => d.trusted && d.trustMode === 'local-pairing' && d.peerId !== peerId);
+  const current = device.groupId && candidates.find(d => d.groupId === device.groupId);
   const close = () => {
     setName(undefined);
+    setTarget(undefined);
     setError(undefined);
   };
   const save = async () => {
+    if (target !== undefined) await window.service.deviceNetwork.groupDevice(peerId, target?.peerId ?? null);
     if (name?.trim() && name.trim() !== device.displayName) {
       await window.service.deviceNetwork.renameDevice(peerId, name.trim());
-      await refresh();
     }
+    await refresh();
     close();
   };
   const result = report?.result;
@@ -47,6 +56,20 @@ export function DeviceDetails({ device, report, refresh }: { device: Device; rep
               }}
             />
             <Typography variant='caption' color='text.secondary'>{device.platform} · {peerId}</Typography>
+            {report && localPair && candidates.length > 0 && (
+              <Autocomplete
+                size='small'
+                options={candidates}
+                getOptionLabel={connectionLabel}
+                getOptionKey={option => option.peerId}
+                isOptionEqualToValue={(a, b) => a.peerId === b.peerId}
+                value={target === undefined ? current || null : target}
+                onChange={(_, option) => {
+                  setTarget(option);
+                }}
+                renderInput={props => <TextField {...props} label={t('DeviceNetwork.SameDevice')} helperText={t('DeviceNetwork.GroupHint')} />}
+              />
+            )}
             {report && (
               <>
                 <Typography variant='body2'>{t('DeviceNetwork.SyncScope')}</Typography>
