@@ -111,7 +111,8 @@
     },
     "Workspace": {
       "Label": "ワークスペース",
-      "Active": "アクティブなワークスペース"
+      "Active": "アクティブなワークスペース",
+      "None": "ワークスペースなし"
     },
     "Rendering": {
       "Source": "ソース",
@@ -461,7 +462,7 @@
     "ModelAdvanced": "API とモデルの詳細設定",
     "AgentMessageFormat": "会話の表示形式",
     "AgentMessageFormatDescription": "メッセージの表示と、アシスタントの返信に使う形式を選びます。",
-    "AgentSelectorStyle": "チャットの選択スタイル",
+    "AgentSelectorStyle": "モデル選択のスタイル",
     "AgentSelectorStyleDescription": "ホイール形式ではモデル、ワークスペース、実行デバイスを1つにまとめます。開いてスクロール、ドラッグ、クリックで選択したり、文字を入力して検索したりできます。",
     "SelectorDropdowns": "従来のドロップダウン",
     "SelectorRings": "ホイール形式",

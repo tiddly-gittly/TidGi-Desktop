@@ -33,6 +33,8 @@ export interface HostDeviceNetworkPersistedCloudConfiguration {
  * overwritten when DatabaseService flushes its in-memory settings object.
  */
 export interface DeviceNetworkPersistedSettings {
+  deviceNames?: Record<string, DeviceName>;
+  syncReports?: Record<string, DeviceSyncReport>;
   listenPortsV1?: DeviceNetworkListenPorts;
   /** Generation metadata for the durable, all-or-nothing Cloud trust snapshot. */
   cloudTrustSnapshotV1?: {
@@ -42,6 +44,20 @@ export interface DeviceNetworkPersistedSettings {
   cloudConfigurationV1?: HostDeviceNetworkPersistedCloudConfiguration;
   trustedDevicesV1?: TrustedDeviceRecord[];
   modelSharingV1?: { ownerPeerId: string; peers: string[] };
+}
+
+export interface DeviceName {
+  name: string;
+  updatedAt: number;
+}
+
+export interface DeviceSyncReport {
+  automatic?: boolean;
+  lastAutomaticAt?: number;
+  attemptedAt?: number;
+  result?: SyncResult;
+  error?: string;
+  running?: boolean;
 }
 
 /** Host-only runtime injection points for Core's device-network service. */
@@ -101,6 +117,11 @@ export interface IDeviceNetworkService extends Omit<CoreDeviceNetworkService, 'o
   authorizeAgentRpc(request: Pick<Parameters<DeviceRpcHandler>[0], 'remotePeerId' | 'presentedGrant'>): Promise<boolean>;
   getCloudConnectionStatus(): Promise<DeviceCloudConnectionStatus>;
   createPairingInvite(): Promise<string>;
+  listSshTargets(): Promise<string[]>;
+  pairViaSsh(target: string): Promise<string>;
+  renameDevice(peerId: string, name: string): Promise<void>;
+  setAutomaticSync(peerId: string, enabled: boolean): Promise<void>;
+  syncReports$: BehaviorSubject<Record<string, DeviceSyncReport>>;
   requestPairingFromInvite(serialized: string): Promise<PairingSession>;
   clearCloudConfiguration(): Promise<void>;
   configureCloud(config: { cloudUrl: string; accessToken: string }): Promise<void>;
@@ -122,6 +143,11 @@ export const DeviceNetworkServiceIPCDescriptor = {
     getLocalIdentity: ProxyPropertyType.Function,
     getCloudConnectionStatus: ProxyPropertyType.Function,
     createPairingInvite: ProxyPropertyType.Function,
+    listSshTargets: ProxyPropertyType.Function,
+    pairViaSsh: ProxyPropertyType.Function,
+    renameDevice: ProxyPropertyType.Function,
+    setAutomaticSync: ProxyPropertyType.Function,
+    syncReports$: ProxyPropertyType.Value$,
     requestPairingFromInvite: ProxyPropertyType.Function,
     clearCloudConfiguration: ProxyPropertyType.Function,
     listDevices: ProxyPropertyType.Function,

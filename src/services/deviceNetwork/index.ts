@@ -3,6 +3,7 @@ import {
   CLOUD_DEVICE_FRESHNESS_MS,
   CLOUD_HEARTBEAT_INTERVAL_MS,
   DEVICE_IDENTITY_SECRET_REF,
+  DEVICE_SYNC_INTERVAL_MS,
   RELAY_RENEWAL_WINDOW_MS,
 } from '@/constants/deviceNetwork';
 import { app } from 'electron';
@@ -10,6 +11,7 @@ import { inject, injectable } from 'inversify';
 import { randomUUID } from 'node:crypto';
 import { BehaviorSubject } from 'rxjs';
 import { publishLanDevice } from './lanDiscovery';
+import { listSshTargets, pairViaSsh } from './sshPairing';
 
 import {
   CloudDeviceAuthorizer,
@@ -65,6 +67,8 @@ import { getLocalAuthStore } from '@services/libs/authFileStore';
 import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
 
+import { DeviceDirectory, deviceNamesMethod } from './deviceDirectory';
+import { DeviceSync } from './deviceSync';
 import type {
   DesktopDeviceConnectionOptions,
   DesktopDeviceSyncOptions,
@@ -75,8 +79,11 @@ import type {
   IDeviceNetworkService,
 } from './interface';
 import { createInitialDeviceCloudConnectionStatus } from './interface';
+import type { DeviceName } from './interface';
 import { boundListenPorts, listenAddresses, readListenPorts } from './listenPorts';
 import { TrustedPeerRequests } from './trustedPeerRequests';
+
+const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, deviceNamesMethod];
 
 interface DesktopCloudConfiguration {
   cloudUrl: string;
@@ -166,6 +173,8 @@ function clonePersistedSettings(settings: DeviceNetworkPersistedSettings | undef
     // through a later unrelated settings write.
     cloudConfigurationV1: typeof cloudUrl === 'string' ? { cloudUrl } : undefined,
     listenPortsV1: settings?.listenPortsV1 && { ...settings.listenPortsV1 },
+    deviceNames: settings?.deviceNames && { ...settings.deviceNames },
+    syncReports: settings?.syncReports && { ...settings.syncReports },
     cloudTrustSnapshotV1: settings?.cloudTrustSnapshotV1 && { ...settings.cloudTrustSnapshotV1 },
     trustedDevicesV1: settings?.trustedDevicesV1?.map(record => ({ ...record })),
     ...(sharing && Array.isArray(sharing.peers) && {
@@ -347,6 +356,15 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   public pairingSessions$ = new BehaviorSubject<PairingSession[]>([]);
   private deviceNetworkUnsubscribers: Array<() => void> = [];
   private readonly trustedPeerRequests = new TrustedPeerRequests();
+  private readonly directory: DeviceDirectory;
+  private readonly sync: DeviceSync;
+  private readonly sshNames = new Map<string, string>();
+  private maintenance?: ReturnType<typeof setInterval>;
+  private rawDevices: Device[] = [];
+
+  public get syncReports$() {
+    return this.sync.reports;
+  }
 
   constructor(
     @inject(serviceIdentifier.Authentication) private readonly authService: IAuthenticationService,
@@ -354,6 +372,10 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   ) {
     this.settingsStore = new DeviceNetworkSettingsStore(databaseService);
     this.trustStore = new DatabaseSettingsDeviceTrustStore(this.settingsStore);
+    this.directory = new DeviceDirectory(this.settingsStore, () => {
+      this.publishDevices();
+    });
+    this.sync = new DeviceSync(this.settingsStore);
   }
 
   public configureRuntime(options: HostDeviceNetworkRuntimeOptions): void {
@@ -385,6 +407,8 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
     const capabilities = await this.buildCapabilities();
     const settings = await this.settingsStore.read();
+    this.directory.load(settings.deviceNames);
+    this.syncReports$.next(settings.syncReports ?? {});
     const listenPorts = readListenPorts(settings.listenPortsV1);
     const source = this.runtimeOptions.modelSource;
     this.modelHandler = source && createDeviceModelStreamHandler({
@@ -396,12 +420,20 @@ export class DeviceNetworkService implements IDeviceNetworkService {
       capabilities,
       trustStore: this.trustStore,
       bootstrapMultiaddrs: pairedBootstrapAddresses((settings.trustedDevicesV1 ?? []).filter(isTrustedDeviceRecord)),
-      rpcMethods: WORKSPACE_IMPORT_RPC_REGISTRATIONS,
+      rpcMethods: desktopMethods,
       authorizer: this.mutableAuthorizer,
       enableMdns: true,
       listen: { addresses: listenAddresses(listenPorts) },
       syncStorage: this.runtimeOptions.syncStorage,
-      rpcHandler: this.runtimeOptions.rpcHandler,
+      rpcHandler: async request => {
+        if (request.method !== deviceNamesMethod.method) {
+          if (!this.runtimeOptions.rpcHandler) throw new Error('rpc_method_not_found');
+          return this.runtimeOptions.rpcHandler(request);
+        }
+        if (request.presentedGrant || !await this.authorizeAgentRpc(request)) throw new Error('device_not_trusted');
+        const ids = new Set(request.parameters as string[]);
+        return this.directory.select(this.localPeers().filter(id => ids.has(id)));
+      },
       modelHandler: this.modelHandler,
     });
     try {
@@ -437,19 +469,32 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     this.started = true;
     const initialDevices = await this.core.listDevices();
     this.trustedPeerRequests.updateDevices(initialDevices);
-    this.devices$.next(initialDevices);
+    this.rawDevices = initialDevices;
+    this.publishDevices();
     // Wire core observables to IPC-serializable BehaviorSubjects.
     // The core's observe methods return unsubscribe functions that cannot cross IPC,
     // so we mirror their values into Value$ observables exposed to the renderer.
     this.deviceNetworkUnsubscribers.push(
       this.core.observeDevices((devices) => {
         this.trustedPeerRequests.updateDevices(devices);
-        this.devices$.next(devices);
+        const previous = this.rawDevices;
+        this.rawDevices = devices;
+        this.publishDevices();
+        for (const device of devices) {
+          if (!previous.some(d => d.peerId === device.peerId && d.trusted && d.reachability.state === 'online')) this.maintain(device);
+        }
       }),
       this.core.observePairingSessions((sessions) => {
         this.pairingSessions$.next(sessions);
       }),
     );
+    const tick = () => {
+      this.rawDevices.forEach(device => {
+        this.maintain(device);
+      });
+    };
+    this.maintenance = setInterval(tick, DEVICE_SYNC_INTERVAL_MS);
+    tick();
     this.ensureCloudCoordinator();
     await this.cloudCoordinator!.setConfiguration(this.cloudClient).catch((error: unknown) => {
       logger.warn('DeviceNetworkService initial Cloud connection failed; recovery remains scheduled', { error });
@@ -462,6 +507,8 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
   public async stop(): Promise<void> {
     if (!this.started) return;
+    clearInterval(this.maintenance);
+    this.rawDevices = [];
     this.stopLanDiscovery?.();
     this.stopLanDiscovery = undefined;
     await this.cloudCoordinator?.stop();
@@ -625,11 +672,45 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   }
 
   public async getLocalDevice(): Promise<Device> {
-    return this.core!.getLocalDevice();
+    return this.directory.display(await this.core!.getLocalDevice());
   }
 
   public async listDevices(): Promise<Device[]> {
-    return this.core!.listDevices();
+    return (await this.core!.listDevices()).map(device => this.directory.display(device));
+  }
+
+  private publishDevices() {
+    this.devices$.next(this.rawDevices.map(device => this.directory.display(device)));
+  }
+
+  private localPeers() {
+    return [this.identity!.peerId, ...this.rawDevices.filter(d => d.trusted && d.trustMode === 'local-pairing').map(d => d.peerId)];
+  }
+
+  private maintain(device: Device) {
+    if (!device.trusted || device.trustMode !== 'local-pairing' || device.reachability.state !== 'online') return;
+    const { peerId } = device;
+    if (device.platform === 'desktop') {
+      const ids = this.localPeers();
+      void this.sendRpc<Record<string, DeviceName>>(peerId, deviceNamesMethod.method, ids)
+        .then(names => this.directory.merge(names, this.localPeers()))
+        .catch((error: unknown) => logger.debug('Device name exchange', { error }));
+    }
+    if (this.runtimeOptions.syncStorage && this.syncReports$.value[peerId]?.automatic !== false) {
+      void this.sync.run(peerId, true, () => this.exchange(peerId, {})).catch((error: unknown) => logger.debug('Conversation sync', { error }));
+    }
+  }
+
+  public async setAutomaticSync(peerId: string, automatic: boolean) {
+    const device = this.rawDevices.find(d => d.peerId === peerId && d.trusted && d.trustMode === 'local-pairing');
+    if (!device) throw new Error('device_not_trusted');
+    await this.sync.update(peerId, { automatic });
+    if (automatic) this.maintain(device);
+  }
+
+  public async renameDevice(peerId: string, name: string) {
+    if (peerId !== this.identity?.peerId && !this.rawDevices.some(d => d.peerId === peerId && d.trusted)) throw new Error('device_not_trusted');
+    await this.directory.rename(peerId, name);
   }
 
   public async listSharedModelAccounts(): Promise<SharedModelAccount[]> {
@@ -671,7 +752,10 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   }
 
   public observeDevices(listener: (devices: Device[]) => void): () => void {
-    return this.core!.observeDevices(listener);
+    const subscription = this.devices$.subscribe(listener);
+    return () => {
+      subscription.unsubscribe();
+    };
   }
 
   public async listPairingSessions(): Promise<PairingSession[]> {
@@ -684,6 +768,17 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
   public async requestLocalPairing(peerId: string, options?: LocalPairingRequestOptions): Promise<PairingSession> {
     return this.core!.requestLocalPairing(peerId, options);
+  }
+
+  public async listSshTargets(): Promise<string[]> {
+    return listSshTargets();
+  }
+
+  public async pairViaSsh(target: string): Promise<string> {
+    const code = await pairViaSsh(target, await this.createPairingInvite());
+    const session = (await this.listPairingSessions()).find(s => s.status === 'pending' && s.confirmCode === code);
+    if (session) this.sshNames.set(session.sessionId, target.split('@').pop()!);
+    return code;
   }
 
   public async createPairingInvite(): Promise<string> {
@@ -699,14 +794,20 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   }
 
   public async acceptPairing(sessionId: string): Promise<void> {
-    return this.core!.acceptPairing(sessionId);
+    const name = this.sshNames.get(sessionId);
+    const session = name && (await this.listPairingSessions()).find(s => s.sessionId === sessionId);
+    await this.core!.acceptPairing(sessionId);
+    this.sshNames.delete(sessionId);
+    if (session && name && !this.directory.select([session.remotePeerId])[session.remotePeerId]) await this.directory.rename(session.remotePeerId, name);
   }
 
   public async rejectPairing(sessionId: string): Promise<void> {
+    this.sshNames.delete(sessionId);
     return this.core!.rejectPairing(sessionId);
   }
 
   public async removeTrustedDevice(peerId: string): Promise<void> {
+    await this.sync.update(peerId, { automatic: false });
     await this.setModelSharing(peerId, false);
     return this.core!.removeTrustedDevice(peerId);
   }
@@ -736,7 +837,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   ): Promise<T> {
     const core = this.core;
     if (!core || !this.started) throw new Error('device_network_not_started');
-    assertDeviceRpcRequest(method, parameters, WORKSPACE_IMPORT_RPC_REGISTRATIONS);
+    assertDeviceRpcRequest(method, parameters, desktopMethods);
     const operationController = options.operationId ? this.getOperationController(options.operationId) : undefined;
     const signal = options.signal && operationController
       ? AbortSignal.any([options.signal, operationController.signal])
@@ -766,6 +867,11 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   }
 
   public async syncWithDevice(peerId: string, options: DesktopDeviceSyncOptions = {}): Promise<SyncResult> {
+    if (options.conversationIds || options.operationId || options.presentedGrant || options.signal) return this.exchange(peerId, options);
+    return this.sync.run(peerId, false, () => this.exchange(peerId, options));
+  }
+
+  private async exchange(peerId: string, options: DesktopDeviceSyncOptions): Promise<SyncResult> {
     const operationController = options.operationId ? this.getOperationController(options.operationId) : undefined;
     const signal = options.signal && operationController
       ? AbortSignal.any([options.signal, operationController.signal])
@@ -882,7 +988,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
         signal.throwIfAborted();
         return { nonce, signature };
       },
-      syncDevice: async (_client, peerId, signal) => this.syncWithDevice(peerId, { signal }),
+      syncDevice: async (_client, peerId, signal) => this.sync.run(peerId, true, () => this.exchange(peerId, { signal })),
       trustStore: this.trustStore,
     });
   }

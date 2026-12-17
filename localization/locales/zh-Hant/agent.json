@@ -111,7 +111,8 @@
     },
     "Workspace": {
       "Label": "工作區",
-      "Active": "目前啟用的工作區"
+      "Active": "目前啟用的工作區",
+      "None": "無工作區"
     },
     "Rendering": {
       "Source": "原始文字",
@@ -461,7 +462,7 @@
     "ModelAdvanced": "進階 API 與模型設定",
     "AgentMessageFormat": "對話渲染格式",
     "AgentMessageFormatDescription": "選擇訊息的顯示方式，並用於後續助理回覆。",
-    "AgentSelectorStyle": "對話選擇器樣式",
+    "AgentSelectorStyle": "模型選擇器樣式",
     "AgentSelectorStyleDescription": "將模型、工作區和執行裝置合併到一個選擇框。開啟後可拖曳弧形滾輪、點選或輸入關鍵字搜尋。",
     "SelectorDropdowns": "經典下拉選單",
     "SelectorRings": "滾輪選擇器",

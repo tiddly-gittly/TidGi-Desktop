@@ -352,6 +352,7 @@ function KeyedValueStringField({
       size='small'
       value={localValue}
       placeholder='http://127.0.0.1:8080'
+      fullWidth
       onChange={event => {
         setLocalValue(event.target.value);
         draftStore?.set(draftKey, event.target.value);
@@ -360,7 +361,6 @@ function KeyedValueStringField({
         await onCommit(localValue.trim());
         draftStore?.delete(draftKey);
       }}
-      sx={{ minWidth: 280 }}
     />
   );
 }
@@ -442,7 +442,7 @@ function KeyedValueTabsItem({
                   return (
                     <Box
                       key={field.key}
-                      sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 1 }}
+                      sx={field.type === 'string' ? { py: 1 } : { display: 'flex', alignItems: 'center', gap: 2, py: 1 }}
                     >
                       <ListItemText primary={fieldTitle} secondary={fieldDescription} />
                       {field.type === 'boolean' && (

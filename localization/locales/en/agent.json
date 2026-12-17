@@ -111,7 +111,8 @@
     },
     "Workspace": {
       "Label": "Workspace",
-      "Active": "Active workspace"
+      "Active": "Active workspace",
+      "None": "No workspace"
     },
     "Rendering": {
       "Source": "Source",
@@ -461,7 +462,7 @@
     "ModelAdvanced": "Advanced API and model settings",
     "AgentMessageFormat": "Message rendering",
     "AgentMessageFormatDescription": "Choose how chat messages are displayed and how the assistant formats its replies.",
-    "AgentSelectorStyle": "Chat selector style",
+    "AgentSelectorStyle": "Model selector style",
     "AgentSelectorStyleDescription": "The wheel picker combines the model, workspace and device in one control. Open it to scroll, drag, click an option or type to search.",
     "SelectorDropdowns": "Classic dropdowns",
     "SelectorRings": "Wheel picker",

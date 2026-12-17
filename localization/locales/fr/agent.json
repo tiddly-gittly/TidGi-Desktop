@@ -111,7 +111,8 @@
     },
     "Workspace": {
       "Label": "Espace de travail",
-      "Active": "Espace de travail actif"
+      "Active": "Espace de travail actif",
+      "None": "Aucun espace"
     },
     "Rendering": {
       "Source": "Source",
@@ -461,7 +462,7 @@
     "ModelAdvanced": "Paramètres avancés de l’API et du modèle",
     "AgentMessageFormat": "Rendu des messages",
     "AgentMessageFormatDescription": "Choisissez le rendu des messages et le format des réponses de l’assistant.",
-    "AgentSelectorStyle": "Sélecteurs de conversation",
+    "AgentSelectorStyle": "Style du sélecteur de modèle",
     "AgentSelectorStyleDescription": "Le sélecteur à roulettes regroupe le modèle, l’espace de travail et l’appareil. Ouvrez-le pour faire défiler les options, cliquer ou saisir une recherche.",
     "SelectorDropdowns": "Listes classiques",
     "SelectorRings": "Sélecteur à roulettes",

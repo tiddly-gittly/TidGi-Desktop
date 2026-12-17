@@ -145,6 +145,7 @@ describe('persistent local device-network endpoints', () => {
       const session = await initial.requestLocalPairing(peerId, { multiaddrs: remote.getMultiaddrs() });
       await remote.acceptPairing(session.sessionId);
       await initial.acceptPairing(session.sessionId);
+      await initial.renameDevice(peerId, 'Build server');
       await initial.stop();
       const saved = (storage.settings.get('deviceNetwork') as DeviceNetworkPersistedSettings).trustedDevicesV1![0];
       expect(pairedBootstrapAddresses([saved]).length).toBeGreaterThan(0);
@@ -154,6 +155,7 @@ describe('persistent local device-network endpoints', () => {
         expect((await restarted.listDevices()).find(device => device.peerId === peerId)?.reachability.state).toBe('online');
       }, { timeout: 10_000 });
       await expect(restarted.sendRpc(peerId, AGENT_DEVICE_RPC_METHODS.getMainConversation, {})).resolves.toEqual({ conversationId: 'restored' });
+      expect((await restarted.listDevices()).find(device => device.peerId === peerId)?.displayName).toBe('Build server');
       expect(storage.settings.get('deviceNetwork')).toMatchObject({ trustedDevicesV1: [saved] });
       await restarted.removeTrustedDevice(peerId);
       expect(storage.settings.get('deviceNetwork')).toMatchObject({ trustedDevicesV1: [{ peerId, revokedAt: expect.any(Number), multiaddrs: [] }] });

@@ -455,6 +455,7 @@ function DesktopAgentChatView({
       key='workspace'
       icon={<FolderOpenOutlinedIcon />}
       label={t('Chat.Workspace.Label')}
+      emptyLabel={t('Chat.Workspace.None')}
       testId='conversation-workspace-select'
       options={Array.from(workspaceNames.keys())}
       value={conversationWorkspace.selectedWorkspace?.id ?? null}

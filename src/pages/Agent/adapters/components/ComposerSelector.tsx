@@ -6,6 +6,7 @@ import { SelectorWheel, type WheelOptions } from './SelectorRings/SelectorWheel'
 
 type ComposerSelectorProps<Option> =
   & WheelOptions<Option>
+  & { emptyLabel?: string }
   & Pick<
     AutocompleteProps<Option, false, boolean, false>,
     'inputValue' | 'onClose' | 'onInputChange' | 'renderOption' | 'slotProps'
@@ -15,13 +16,13 @@ type ComposerSelectorProps<Option> =
 export function ComposerSelector<Option>(options: ComposerSelectorProps<Option>) {
   const { t } = useTranslation('agent');
   const mode = useContext(RingLayoutContext);
-  const { testId, inputTestId, icon, label, error, onChoose, describeOption, ...props } = options;
+  const { testId, inputTestId, icon, label, emptyLabel = label, error, onChoose, describeOption, ...props } = options;
   const { getOptionKey, getOptionLabel, value } = props;
   if (mode === 'summary') {
     return (
       <Box
         component='span'
-        title={props.title ?? (value == null ? label : `${label}: ${(describeOption ?? getOptionLabel)(value)}`)}
+        title={props.title ?? (value == null ? emptyLabel : `${label}: ${(describeOption ?? getOptionLabel)(value)}`)}
         data-testid={`${testId}-value`}
         sx={{
           display: 'flex',
@@ -38,7 +39,7 @@ export function ComposerSelector<Option>(options: ComposerSelectorProps<Option>)
       >
         {icon}
         <Box component='span' sx={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {value == null ? label : getOptionLabel(value)}
+          {value == null ? emptyLabel : getOptionLabel(value)}
         </Box>
       </Box>
     );
@@ -74,7 +75,7 @@ export function ComposerSelector<Option>(options: ComposerSelectorProps<Option>)
           }),
         }
         : { width: 160 }}
-      renderInput={parameters => <TextField {...parameters} error={error} label={label} data-testid={inputTestId} />}
+      renderInput={parameters => <TextField {...parameters} error={error} label={value == null ? emptyLabel : label} data-testid={inputTestId} />}
     />
   );
   return mode ? <SelectorWheel {...options} {...mode}>{field}</SelectorWheel> : field;

@@ -131,6 +131,8 @@ export const serviceInstances: {
     listModelSharingPeers: vi.fn().mockResolvedValue([]),
     setModelSharing: vi.fn().mockResolvedValue(undefined),
     createPairingInvite: vi.fn().mockResolvedValue('{}'),
+    listSshTargets: vi.fn().mockResolvedValue([]),
+    pairViaSsh: vi.fn().mockResolvedValue('123456'),
     requestPairingFromInvite: vi.fn().mockResolvedValue(undefined),
     requestLocalPairing: vi.fn().mockResolvedValue(undefined),
     acceptPairing: vi.fn().mockResolvedValue(undefined),
@@ -146,6 +148,7 @@ export const serviceInstances: {
     syncWithDevice: vi.fn().mockResolvedValue(undefined),
     cloudStatus$: new BehaviorSubject<DeviceCloudConnectionStatus>(createInitialDeviceCloudConnectionStatus()),
     devices$: new BehaviorSubject<Device[]>([]),
+    syncReports$: new BehaviorSubject<Record<string, import('@services/deviceNetwork/interface').DeviceSyncReport>>({}),
     pairingSessions$: new BehaviorSubject<PairingSession[]>([]),
   },
   externalAPI: {
