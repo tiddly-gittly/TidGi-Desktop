@@ -221,7 +221,7 @@ export async function projectConversationEvent(
     return;
   }
 
-  if (event.kind === 'compaction' && event.mode === 'coverage-only') return;
+  if (event.kind === 'omitted' || (event.kind === 'compaction' && event.mode === 'coverage-only')) return;
 
   const instance = await manager.getRepository(AgentInstanceEntity).findOne({
     where: { id: event.conversationId },
