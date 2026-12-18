@@ -449,7 +449,7 @@ function DesktopAgentChatView({
   ];
   const rings = preferences?.agentSelectorStyle === 'rings';
   const selectors = [
-    <CompactModelSelector key='model' configManagement={modelConfig} disabled={adapter.isRunning} />,
+    <CompactModelSelector key='model' configManagement={modelConfig} shortcuts={preferences?.sharedModelShortcuts} disabled={adapter.isRunning} />,
     ...(rings ? modelParameters.selectors : []),
     <ComposerSelector<string>
       key='workspace'

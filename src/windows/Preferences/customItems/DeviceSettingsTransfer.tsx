@@ -1,20 +1,33 @@
+import { hasUsableProviderCredentialReference } from '@/services/externalAPI/providerCredentials';
 import ExpandMore from '@mui/icons-material/ExpandMore';
-import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Menu, MenuItem, Stack, Typography } from '@mui/material';
-import { modelSettingsOffer, selectedSettings, type SettingsOffer, settingsOfferMethod, settingsPreviewRows, sharedWorkflowId, workflowSettingsOffer } from 'memeloop';
-import { useState } from 'react';
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Menu, MenuItem, Typography } from '@mui/material';
+import {
+  addModelShortcuts,
+  initialSelection,
+  modelGroups,
+  modelSettingsOffer,
+  selectedSettings,
+  type SettingsOffer,
+  settingsOfferMethod,
+  sharedWorkflowId,
+  workflowSettingsOffer,
+} from 'memeloop';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { TransferChoices } from './TransferChoices';
 
 async function localOffer(kind: SettingsOffer['kind']) {
   const { externalAPI, preference, deviceNetwork } = window.service;
-  return kind === 'models'
-    ? modelSettingsOffer(await externalAPI.getAIConfig(), (await deviceNetwork.getLocalIdentity()).peerId)
-    : workflowSettingsOffer((await preference.get('agentWorkflowSettings'))[sharedWorkflowId]);
+  if (kind === 'workflow') return workflowSettingsOffer((await preference.get('agentWorkflowSettings'))[sharedWorkflowId]);
+  const [assignments, identity, accounts] = await Promise.all([externalAPI.getAIConfig(), deviceNetwork.getLocalIdentity(), externalAPI.getProviderAccounts()]);
+  return modelSettingsOffer(assignments, identity.peerId, modelGroups(accounts.filter(hasUsableProviderCredentialReference)));
 }
 
-async function applyOffer(offer: SettingsOffer) {
+async function applyOffer(offer: SettingsOffer, peerId: string) {
   const { externalAPI, preference } = window.service;
   if (offer.kind === 'models') {
-    await externalAPI.updateDefaultAIConfig({ ...await externalAPI.getAIConfig(), ...offer.choices });
+    if (offer.catalog) await preference.set('sharedModelShortcuts', addModelShortcuts(await preference.get('sharedModelShortcuts'), peerId, offer.catalog));
+    if (Object.keys(offer.choices).length) await externalAPI.updateDefaultAIConfig({ ...await externalAPI.getAIConfig(), ...offer.choices });
   } else {
     const settings = await preference.get('agentWorkflowSettings');
     await preference.set('agentWorkflowSettings', { ...settings, [sharedWorkflowId]: { ...settings[sharedWorkflowId], ...offer.choices } });
@@ -34,12 +47,12 @@ export function DeviceSettingsTransfer({ peerId, name, pending, sharing, disable
   const { t } = useTranslation();
   const [anchor, setAnchor] = useState<HTMLElement>();
   const [preview, setPreview] = useState<{ offer: SettingsOffer; receiving: boolean; current?: SettingsOffer }>();
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selection, setSelection] = useState<ReturnType<typeof initialSelection>>();
   const open = async (offer: SettingsOffer, receiving: boolean) => {
     const current: SettingsOffer | undefined = !receiving ? undefined : offer.kind === 'models'
       ? { kind: 'models', choices: await window.service.externalAPI.getAIConfig() }
       : await localOffer('workflow');
-    setSelected(Object.keys(offer.choices));
+    setSelection(initialSelection(offer));
     setPreview({ offer, receiving, current });
     setAnchor(undefined);
   };
@@ -47,18 +60,12 @@ export function DeviceSettingsTransfer({ peerId, name, pending, sharing, disable
     setPreview(undefined);
   };
   const network = window.service.deviceNetwork;
-  const stale = preview?.receiving && JSON.stringify(preview.offer) !== JSON.stringify(pending);
-  const rows = preview &&
-    settingsPreviewRows(
-      preview.offer,
-      preview.current,
-      id => t(`agent:Workflow.${id === 'free' ? 'TitleModel' : id === 'current' ? 'CurrentModel' : id[0].toUpperCase() + id.slice(1)}`),
-    );
+  const stale = useMemo(() => preview?.receiving && JSON.stringify(preview.offer) !== JSON.stringify(pending), [preview, pending]);
   const submit = async () => {
-    if (!preview) return;
-    const offer = selectedSettings(preview.offer, selected);
+    if (!preview || !selection) return;
+    const offer = selectedSettings(preview.offer, selection.selected);
     if (preview.receiving) {
-      await applyOffer(offer);
+      await applyOffer(offer, peerId);
       await network.dismissSettings(peerId, offer.kind);
     } else {
       await network.sendRpc(peerId, settingsOfferMethod.method, offer);
@@ -93,33 +100,12 @@ export function DeviceSettingsTransfer({ peerId, name, pending, sharing, disable
           </MenuItem>
         ))}
       </Menu>
-      {preview && !stale && (
-        <Dialog open onClose={close} maxWidth='xs' fullWidth>
-          <DialogTitle>{name} · {t(preview.offer.kind === 'models' ? 'DeviceNetwork.SyncModels' : 'DeviceNetwork.SyncWorkflow')}</DialogTitle>
-          <DialogContent>
-            <Stack>
-              {rows?.map(({ key, text }) => (
-                <FormControlLabel
-                  key={key}
-                  control={
-                    <Checkbox
-                      checked={selected.includes(key)}
-                      onChange={(_, checked) => {
-                        setSelected(checked ? [...selected, key] : selected.filter(k => k !== key));
-                      }}
-                    />
-                  }
-                  label={
-                    <>
-                      <Typography>{t(`DeviceNetwork.Fields.${key}`)}</Typography>
-                      <Typography variant='body2' color='text.secondary' sx={{ overflowWrap: 'anywhere' }}>{text}</Typography>
-                    </>
-                  }
-                />
-              ))}
-              {!Object.keys(preview.offer.choices).length && <Typography>{t('DeviceNetwork.EmptyOffer')}</Typography>}
-              {!preview.receiving && preview.offer.kind === 'models' && !sharing && <Typography>{t('DeviceNetwork.EnableSharing')}</Typography>}
-            </Stack>
+      {preview && selection && !stale && (
+        <Dialog open onClose={close} maxWidth='sm' fullWidth>
+          <DialogTitle noWrap>{t(preview.offer.kind === 'models' ? 'DeviceNetwork.SyncModels' : 'DeviceNetwork.SyncWorkflow')} · {name}</DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column' }}>
+            <TransferChoices {...preview} selection={selection} onChange={setSelection} />
+            {!preview.receiving && preview.offer.kind === 'models' && !sharing && <Typography>{t('DeviceNetwork.EnableSharing')}</Typography>}
           </DialogContent>
           <DialogActions>
             {preview.receiving && (
@@ -136,7 +122,7 @@ export function DeviceSettingsTransfer({ peerId, name, pending, sharing, disable
             <Button onClick={close}>{t('DeviceNetwork.CancelTransfer')}</Button>
             <Button
               variant='contained'
-              disabled={disabled || !selected.length || (!preview.receiving && preview.offer.kind === 'models' && !sharing)}
+              disabled={disabled || !selection.selected.size || (!preview.receiving && preview.offer.kind === 'models' && !sharing)}
               onClick={() => void run(preview.receiving ? 'applySettings' : 'sendSettings', submit)}
             >
               {t(preview.receiving ? 'DeviceNetwork.ApplySettings' : 'DeviceNetwork.SendSettings')}

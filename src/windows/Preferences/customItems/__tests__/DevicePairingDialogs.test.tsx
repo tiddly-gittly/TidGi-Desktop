@@ -69,6 +69,32 @@ describe('Device pairing dialogs', () => {
     expect(window.service.deviceNetwork.dismissSettings).toHaveBeenCalledWith('phone', 'models');
   });
 
+  it('selects only matching shortcuts within a provider and keeps local model assignments', async () => {
+    vi.spyOn(document.body, 'addEventListener').mockImplementation(EventTarget.prototype.addEventListener.bind(document.body));
+    const models = [{ modelId: 'one', name: 'Chat' }, { modelId: 'two', name: 'Vision' }];
+    const catalog = ['east', 'west'].map(providerId => ({ providerId, name: providerId, models }));
+    const { preference, externalAPI } = window.service;
+    vi.mocked(externalAPI.updateDefaultAIConfig).mockClear();
+    vi.mocked(preference.get).mockResolvedValueOnce({});
+    vi.mocked(externalAPI.getAIConfig).mockResolvedValueOnce({});
+    render(
+      <DeviceSettingsTransfer peerId='phone' name='Phone' sharing disabled={false} pending={{ kind: 'models', choices: {}, catalog }} run={(_key, action) => action()} />,
+    );
+    fireEvent.click(screen.getByText('DeviceNetwork.Review'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'DeviceNetwork.SelectAll' }));
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'chat' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'east' }));
+    expect(screen.getByRole('checkbox', { name: 'DeviceNetwork.SelectMatches' })).toHaveAttribute('aria-checked', 'mixed');
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByRole('checkbox', { name: 'east' })).toHaveAttribute('aria-checked', 'mixed');
+    fireEvent.click(screen.getByRole('button', { name: 'DeviceNetwork.ApplySettings' }));
+    await waitFor(() => {
+      expect(preference.set).toHaveBeenCalledWith('sharedModelShortcuts', { phone: ['["east","one"]'] });
+    });
+    expect(externalAPI.updateDefaultAIConfig).not.toHaveBeenCalled();
+  });
+
   it('shares only on explicit pairing consent and lets a trusted peer be revoked', async () => {
     const network = window.service.deviceNetwork;
     vi.mocked(network.listPairingSessions).mockResolvedValueOnce([{

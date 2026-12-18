@@ -1,7 +1,7 @@
 import { catalogModel, type ScopedAIConfigManagementResult, selectedAccount } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
 import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import { Box, Typography } from '@mui/material';
-import { type AgentModelConfig, type ProviderModelRoute, sameModelSelection } from 'memeloop';
+import { type AgentModelConfig, type ModelShortcuts, prioritizeModels, type ProviderModelRoute, sameModelSelection } from 'memeloop';
 import type { SharedModelAccount } from 'memeloop/device-network';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import { ComposerSelector } from './ComposerSelector';
 interface ModelSelectorProps {
   configManagement: ScopedAIConfigManagementResult;
   disabled?: boolean;
+  shortcuts?: ModelShortcuts;
 }
 
 interface ModelOption {
@@ -35,7 +36,7 @@ function modelDisplayName(option: ModelOption, name = catalogModel(option.accoun
   return `${providerName} - ${name}`;
 }
 
-export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManagement, disabled }) => {
+export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManagement, disabled, shortcuts }) => {
   const { t } = useTranslation('agent');
   const { accounts, handleModelChange, config } = configManagement;
   const [query, setQuery] = useState<string>();
@@ -57,8 +58,8 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManag
       selectedModel = { value: config, account, route: account?.models.find(route => route.modelId === config.modelId), unavailable: true };
       modelOptions.unshift(selectedModel);
     }
-    return { modelOptions, selectedModel };
-  }, [accounts, config]);
+    return { modelOptions: prioritizeModels(modelOptions, shortcuts, option => option.value), selectedModel };
+  }, [accounts, config, shortcuts]);
   const unavailable = Boolean(selectedModel?.unavailable && !configManagement.directoryLoading);
 
   return (

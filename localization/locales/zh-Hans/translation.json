@@ -165,6 +165,13 @@
     "WorkspaceFolderRemoved": "工作区文件夹被移走或该文件夹不是知识库"
   },
   "DeviceNetwork": {
+    "ModelPurposes": "模型用途",
+    "SearchModels": "按提供商或模型搜索",
+    "SelectAll": "全选",
+    "SelectMatches": "全选匹配项",
+    "SelectionCount": "已选 {{selected}} / {{total}}",
+    "NoMatches": "没有匹配的模型",
+    "ShortcutHint": "选中的共享模型会排在接收端模型列表前面。",
     "MoreSync": "更多同步选项",
     "SettingsSent": "已发送，请在接收设备上查看并应用。",
     "SettingsApplied": "已应用所选设置。",

@@ -31,6 +31,7 @@ export const defaultPreferences: IPreferences = {
   agentMessageFormat: 'wikitext',
   agentSelectorStyle: 'dropdowns',
   agentWorkflowSettings: {},
+  sharedModelShortcuts: {},
   agentInboxPreviewChars: 200,
   allowPrerelease: Boolean(semver.prerelease(app.getVersion())),
   alwaysOnTop: false,

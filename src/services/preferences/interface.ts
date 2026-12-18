@@ -34,6 +34,7 @@ export interface IPreferences {
   agentMessageFormat: 'wikitext' | 'markdown';
   agentSelectorStyle: 'dropdowns' | 'rings';
   agentWorkflowSettings: Record<string, WorkflowSettings>;
+  sharedModelShortcuts: Record<string, string[]>;
   agentInboxPreviewChars: number;
   mainAgentConversationId: string;
   aiGenerateBackupTitle: boolean;
