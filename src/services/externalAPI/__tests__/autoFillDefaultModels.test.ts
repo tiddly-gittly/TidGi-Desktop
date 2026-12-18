@@ -67,7 +67,7 @@ describe('ExternalAPIService canonical model auto-fill', () => {
     const emitted: ModelAssignments[] = [];
     const subscription = service.defaultConfig$.subscribe(assignments => emitted.push(assignments));
 
-    await service.setProviderAccount(account);
+    await service.setProviderAccount({ ...account, models: [...account.models].reverse() });
 
     expect(emitted.at(-1)).toMatchObject({
       default: { providerId, modelId: 'assistant' },
@@ -75,6 +75,9 @@ describe('ExternalAPIService canonical model auto-fill', () => {
       embedding: { providerId, modelId: 'embedding' },
     });
     subscription.unsubscribe();
+    await service.deleteFieldFromDefaultAIConfig('free');
+    await service.setProviderAccount({ ...account, catalogProvider: undefined });
+    expect(await service.getAIConfig()).not.toHaveProperty('free');
   });
 
   it('does not overwrite an explicit canonical assignment', async () => {

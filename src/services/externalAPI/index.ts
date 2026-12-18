@@ -15,7 +15,6 @@ import {
   assertPortableLlmStreamPart,
   type ModelAssignments,
   type ModelCatalogManager,
-  type ModelCatalogModel,
   type ModelCatalogResolution,
   normalizeModelAssignments,
   normalizeProviderAccountConfig,
@@ -33,6 +32,7 @@ import { generateSpeechFromProvider } from './callSpeechAPI';
 import { generateTranscriptionFromProvider } from './callTranscriptionsAPI';
 import { extractErrorDetails } from './errorHandlers';
 import type { AIEmbeddingResponse, AIImageGenerationResponse, AISpeechResponse, AITranscriptionResponse, IExternalAPIService } from './interface';
+import { modelOptionsForAssignment } from './modelAssignments';
 import { discoverOfficialModelIds, mergeDiscoveredProviderRoutes } from './officialModels';
 import { createDesktopModelCatalogManager } from './providerCatalog';
 import { hasUsableProviderCredential, hasUsableProviderCredentialReference } from './providerCredentials';
@@ -144,72 +144,16 @@ export class ExternalAPIService implements IExternalAPIService {
     const accounts = this.userSettings.accounts;
     let configChanged = false;
 
-    const allModels: Array<{
-      account: ProviderAccountConfig;
-      model: ModelCatalogModel | undefined;
-      modelId: string;
-    }> = [];
-    for (const account of accounts) {
-      if (
-        account.enabled === false ||
-        !hasUsableProviderCredentialReference(account)
-      ) continue;
-      for (const route of account.models) {
-        const model = account.catalogProvider?.models.find(candidate => candidate.id === route.modelId || candidate.id === route.wireModelId);
-        allModels.push({ account, model, modelId: route.modelId });
-      }
-    }
-
-    for (const { account, model, modelId } of allModels) {
-      const selection = { providerId: account.providerId, modelId };
-      if (
-        isCatalogModelCapability(model, 'language') &&
-        (!defaultConfig.default?.modelId || !defaultConfig.default?.providerId)
-      ) {
-        defaultConfig.default = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default language model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'embedding') &&
-        (!defaultConfig.embedding?.modelId || !defaultConfig.embedding?.providerId)
-      ) {
-        defaultConfig.embedding = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default embedding model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'speech') &&
-        (!defaultConfig.speech?.modelId || !defaultConfig.speech?.providerId)
-      ) {
-        defaultConfig.speech = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default speech model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'imageGeneration') &&
-        (!defaultConfig.imageGeneration?.modelId || !defaultConfig.imageGeneration?.providerId)
-      ) {
-        defaultConfig.imageGeneration = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default image generation model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'transcriptions') &&
-        (!defaultConfig.transcriptions?.modelId || !defaultConfig.transcriptions?.providerId)
-      ) {
-        defaultConfig.transcriptions = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default transcriptions model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'language') &&
-        (!defaultConfig.free?.modelId || !defaultConfig.free?.providerId)
-      ) {
-        defaultConfig.free = selection;
-        configChanged = true;
-        logger.info(`Auto-filled auxiliary text model: ${account.providerId}/${modelId}`);
-      }
+    for (const key of ['default', 'embedding', 'speech', 'imageGeneration', 'transcriptions'] as const) {
+      if (defaultConfig[key]) continue;
+      const match = modelOptionsForAssignment(accounts, key)[0];
+      if (!match) continue;
+      const [account, route] = match;
+      const selection = { providerId: account.providerId, modelId: route.modelId };
+      defaultConfig[key] = selection;
+      // Only seed the auxiliary model alongside the first text default.
+      if (key === 'default') defaultConfig.free ??= selection;
+      configChanged = true;
     }
 
     // Only save if we actually changed something
@@ -1001,27 +945,4 @@ function retainValidModelAssignments(
     }
   }
   return normalizeModelAssignments(retained);
-}
-
-type CatalogModelCapability = 'language' | 'embedding' | 'speech' | 'imageGeneration' | 'transcriptions';
-
-function isCatalogModelCapability(
-  model: ModelCatalogModel | undefined,
-  capability: CatalogModelCapability,
-): boolean {
-  if (model === undefined) return capability === 'language';
-  const inputs = new Set(model.modalities?.input ?? []);
-  const outputs = new Set(model.modalities?.output ?? []);
-  switch (capability) {
-    case 'language':
-      return inputs.has('text') && outputs.has('text');
-    case 'embedding':
-      return /embed/i.test(model.id) || /embed/i.test(model.name);
-    case 'speech':
-      return outputs.has('audio');
-    case 'imageGeneration':
-      return outputs.has('image');
-    case 'transcriptions':
-      return inputs.has('audio') && outputs.has('text');
-  }
 }
