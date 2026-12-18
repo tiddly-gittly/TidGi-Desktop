@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DeviceNetworkPanelItem } from '../DeviceNetworkItems';
 import { DevicePairingInviteDialog, normalizePairingInvitePayload, pairingCommand } from '../DevicePairingDialogs';
+import { DeviceSettingsTransfer } from '../DeviceSettingsTransfer';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -40,6 +41,32 @@ describe('Device pairing dialogs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'DeviceNetwork.SshPair' }));
     expect(await screen.findByText('user@worker · 123 456')).toBeInTheDocument();
     expect(window.service.deviceNetwork.pairViaSsh).toHaveBeenCalledWith('user@worker');
+  });
+
+  it('applies only reviewed model choices and keeps the sending device as their provider', async () => {
+    vi.spyOn(document.body, 'addEventListener').mockImplementation(EventTarget.prototype.addEventListener.bind(document.body));
+    const model = { providerId: 'remote', modelId: 'chat', ownerPeerId: 'phone' };
+    const current = { providerId: 'local', modelId: 'small' };
+    const api = window.service.externalAPI;
+    vi.mocked(api.getAIConfig).mockResolvedValueOnce({ free: current }).mockResolvedValueOnce({ free: current });
+    render(
+      <DeviceSettingsTransfer
+        peerId='phone'
+        name='Phone'
+        sharing={false}
+        disabled={false}
+        pending={{ kind: 'models', choices: { default: model, free: { ...model, modelId: 'small' } } }}
+        run={(_key, action) => action()}
+      />,
+    );
+    fireEvent.click(screen.getByText('DeviceNetwork.Review'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /DeviceNetwork.Fields.free/ }));
+    expect(api.updateDefaultAIConfig).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'DeviceNetwork.ApplySettings' }));
+    await waitFor(() => {
+      expect(api.updateDefaultAIConfig).toHaveBeenCalledWith({ default: model, free: current });
+    });
+    expect(window.service.deviceNetwork.dismissSettings).toHaveBeenCalledWith('phone', 'models');
   });
 
   it('shares only on explicit pairing consent and lets a trusted peer be revoked', async () => {
