@@ -15,6 +15,7 @@ import type {
   SyncResult,
   TrustedDeviceRecord,
 } from 'memeloop';
+import type { PendingSettings, SettingsOffer } from 'memeloop';
 import type { createDeviceModelStreamHandler, DeviceCloudConnectionSnapshot, SharedModelAccount } from 'memeloop/device-network';
 import type { BehaviorSubject } from 'rxjs';
 import type { DeviceNetworkListenPorts } from './listenPorts';
@@ -135,6 +136,8 @@ export interface IDeviceNetworkService extends Omit<CoreDeviceNetworkService, 'o
   groupDevice(peerId: string, targetPeerId: string | null): Promise<void>;
   setAutomaticSync(peerId: string, enabled: boolean): Promise<void>;
   syncReports$: BehaviorSubject<Record<string, DeviceSyncReport>>;
+  pendingSettings$: BehaviorSubject<PendingSettings[]>;
+  dismissSettings(peerId: string, kind: SettingsOffer['kind']): Promise<void>;
   requestPairingFromInvite(serialized: string): Promise<PairingSession>;
   clearCloudConfiguration(): Promise<void>;
   configureCloud(config: { cloudUrl: string; accessToken: string }): Promise<void>;
@@ -162,6 +165,8 @@ export const DeviceNetworkServiceIPCDescriptor = {
     groupDevice: ProxyPropertyType.Function,
     setAutomaticSync: ProxyPropertyType.Function,
     syncReports$: ProxyPropertyType.Value$,
+    pendingSettings$: ProxyPropertyType.Value$,
+    dismissSettings: ProxyPropertyType.Function,
     requestPairingFromInvite: ProxyPropertyType.Function,
     clearCloudConfiguration: ProxyPropertyType.Function,
     listDevices: ProxyPropertyType.Function,

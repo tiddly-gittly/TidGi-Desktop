@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "資源回收筒",
+    "MoveToTrash": "移到資源回收筒",
+    "Restore": "還原對話",
+    "Purge": "永久刪除",
+    "ConfirmPurge": "確定在所有同步裝置上永久刪除此對話？",
+    "TrashTool": "列出、讀取、還原或永久刪除資源回收筒中的對話。僅在使用者明確要求時使用 purge。",
     "Title": "全部對話",
     "Retry": "無法載入對話，重試",
     "Empty": "尚無對話",

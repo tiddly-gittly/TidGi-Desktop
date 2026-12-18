@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "Corbeille",
+    "MoveToTrash": "Mettre à la corbeille",
+    "Restore": "Restaurer",
+    "Purge": "Supprimer définitivement",
+    "ConfirmPurge": "Supprimer définitivement cette conversation sur tous les appareils synchronisés ?",
+    "TrashTool": "Lister, lire, restaurer ou supprimer les conversations de la corbeille. Utiliser purge sur demande explicite.",
     "Title": "Toutes les conversations",
     "Retry": "Chargement impossible. Réessayer",
     "Empty": "Aucune conversation",

@@ -68,6 +68,8 @@ import {
   type ConversationEventPage,
   conversationEventToMessage,
   type ConversationFullContentMessagePage,
+  type ConversationLifecycle,
+  conversationLifecycleChange,
   type ConversationListPage,
   type ConversationListPageCallOptions,
   type ConversationMessageDetailRange,
@@ -91,6 +93,7 @@ import {
   type GetRetainedCompactionControlsOptions,
   type GoalClient,
   GoalCoordinator,
+  lifecycleConversationIds,
   type ListScheduledTasksOptions,
   type MemeLoopRunHandle,
   type MemeLoopRunStatus,
@@ -131,6 +134,7 @@ import {
 import { hydrateConversationAvatar, setConversationAvatar } from './conversationAvatar';
 import * as editingStore from './conversationEditingStore';
 import { changedConversationIdentities, hydrateConversationIdentity } from './conversationIdentity';
+import { localLifecycle } from './conversationLifecycle';
 import { DesktopAgentRunStateStore } from './runtime/agentRunStateStore';
 import { DesktopGoalStore } from './runtime/goalStore';
 
@@ -421,9 +425,7 @@ export class AgentInstanceService implements IAgentInstanceService {
   private async restoreScheduledTaskManagerTasks(): Promise<void> {
     if (!this.scheduledTaskRepositoryReady || !this.agentInstanceRepository) return;
     try {
-      const stmRepo = this.dataSource!.getRepository(ScheduledTaskEntity);
-
-      await restoreScheduledTasks(stmRepo, id => this.agentInstanceRepository!.existsBy({ id, closed: false, volatile: false }));
+      await restoreScheduledTasks(id => this.agentInstanceRepository!.existsBy({ id, closed: false, volatile: false }));
     } catch (error) {
       logger.error('Failed to restore ScheduledTaskManager tasks', { error });
     }
@@ -1343,6 +1345,9 @@ export class AgentInstanceService implements IAgentInstanceService {
       )),
     );
     await conversationEventStore.insertConversationEventsIfAbsent(this.dataSource!, events);
+    for (const id of lifecycleConversationIds(events)) {
+      if ((await this.getAgentMetadata(id))?.closed) await this.stopConversation(id);
+    }
     await Promise.all(activeConversationIds.map(conversationId => {
       const conversationEvents = events.filter(event => event.conversationId === conversationId);
       const appendOnly = conversationEvents.some(event => event.kind === 'message') &&
@@ -1427,8 +1432,16 @@ export class AgentInstanceService implements IAgentInstanceService {
   public async updateAgent(agentId: string, data: AgentInstanceMetadataUpdate): Promise<AgentRuntimeView> {
     this.ensureRepositories();
     try {
-      const { name, avatarUrl, ...changes } = data;
+      const { name, avatarUrl, closed, ...changes } = data;
+      if (closed !== undefined && closed !== (await this.getAgentMetadata(agentId))?.closed) {
+        await this.changeConversationState(agentId, closed ? 'trash' : 'active');
+      }
       if (avatarUrl !== undefined) await this.uploadAgentAvatar(agentId, avatarUrl);
+      if (name === undefined && Object.keys(changes).length === 0) {
+        const current = await this.getAgentMetadata(agentId);
+        if (!current) throw new Error(`Agent instance not found: ${agentId}`);
+        return current;
+      }
       let updatedAgent: AgentRuntimeView;
       if (name === undefined && changes.modelConfig === undefined) {
         updatedAgent = await withAgentTransaction(
@@ -1519,23 +1532,38 @@ export class AgentInstanceService implements IAgentInstanceService {
     await this.dataSource!.getRepository(ConversationWorkspaceChoiceEntity).save({ conversationId, workspaceId });
   }
 
-  public async deleteAgent(agentId: string): Promise<void> {
+  public deleteAgent(agentId: string): Promise<void> {
+    return this.changeConversationState(agentId, 'trash');
+  }
+
+  public restoreConversation(agentId: string): Promise<void> {
+    return this.changeConversationState(agentId, 'active');
+  }
+
+  public purgeConversation(agentId: string): Promise<void> {
+    return this.changeConversationState(agentId, 'purged');
+  }
+
+  private async changeConversationState(agentId: string, state: ConversationLifecycle['state']): Promise<void> {
     this.ensureRepositories();
-    try {
-      stopHeartbeat(agentId);
-      await this.goalCoordinator?.pauseConversation(agentId);
-      await (await this.getDurableAgentRuntime()).cancelAgent(agentId);
-      await cancelTasksForAgent(agentId);
-      await cleanupMCPClient(agentId);
-      await withAgentTransaction(
-        this.dataSource!,
-        manager => repo.deleteAgent(manager.getRepository(AgentInstanceEntity), manager.getRepository(AgentInstanceMessageEntity), agentId),
-      );
-      this.cleanupAgentSubscriptions(agentId);
-    } catch (error) {
-      logger.error('Failed to delete agent instance', { error });
-      throw error;
-    }
+    const origin = await this.getLocalNodeId();
+    await withAgentTransaction(this.dataSource!, async manager => {
+      const conversation = await localLifecycle(manager, agentId);
+      if ((conversation.lifecycle?.state ?? 'active') === state) return;
+      const draft = conversationLifecycleChange(conversation, state, origin, crypto.randomUUID());
+      await conversationEventStore.appendLocalConversationEventsInTransaction(manager, [draft]);
+    });
+    if (state !== 'active') await this.stopConversation(agentId);
+    await this.refreshConversationMetadata([agentId]);
+  }
+
+  private async stopConversation(agentId: string): Promise<void> {
+    stopHeartbeat(agentId);
+    await cancelTasksForAgent(agentId);
+    await this.goalCoordinator?.pauseConversation(agentId);
+    await (await this.getDurableAgentRuntime()).cancelAgent(agentId);
+    await cleanupMCPClient(agentId);
+    this.cleanupAgentSubscriptions(agentId);
   }
 
   public async discardVolatileAgentPreview(input: repo.DiscardVolatileAgentPreviewInput): Promise<void> {
@@ -1800,7 +1828,7 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async continueAgentConversation(conversationId: string, requestId: string): Promise<MemeLoopRunHandle> {
     const agent = await this.getAgentMetadata(conversationId);
-    if (!agent || agent.volatile) throw new Error('conversation_continue_unavailable');
+    if (!agent || agent.closed || agent.volatile) throw new Error('conversation_continue_unavailable');
     const runtime = await this.getDurableAgentRuntime();
     const handle = await runtime.continueConversation({ conversationId, requestId });
     this.trackDurableRun(conversationId, handle.runId);
@@ -1819,7 +1847,7 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async executeAgentRun(request: AgentDeviceRpcRunTurnRequest): Promise<MemeLoopRunHandle> {
     const agent = await this.getAgentMetadata(request.conversationId);
-    if (!agent || agent.agentDefId !== request.definitionId) {
+    if (!agent || agent.closed || agent.agentDefId !== request.definitionId) {
       throw new Error('agent conversation definition mismatch');
     }
     const definition = await this.agentDefinitionService.getAgentDef(request.definitionId);
@@ -1870,7 +1898,7 @@ export class AgentInstanceService implements IAgentInstanceService {
   public async prepareAgentDeviceRpcRunTurn(request: RemoteAgentExecuteRequest): Promise<AgentDeviceRpcRunTurnRequest> {
     const { provenance } = request;
     const agent = await this.getAgentMetadata(provenance.conversationId);
-    if (!agent || agent.agentDefId !== provenance.definitionId) {
+    if (!agent || agent.closed || agent.agentDefId !== provenance.definitionId) {
       throw new Error('agent conversation definition mismatch');
     }
     if (request.attachment?.kind === 'source') {
@@ -2009,46 +2037,8 @@ export class AgentInstanceService implements IAgentInstanceService {
     }
   }
 
-  public async closeAgent(agentId: string): Promise<void> {
-    this.ensureRepositories();
-
-    try {
-      stopHeartbeat(agentId);
-      await this.goalCoordinator?.pauseConversation(agentId);
-      await (await this.getDurableAgentRuntime()).cancelAgent(agentId);
-      await cancelTasksForAgent(agentId);
-      await cleanupMCPClient(agentId);
-
-      // Get agent instance
-      const instanceEntity = await this.agentInstanceRepository!.findOne({
-        where: { id: agentId },
-      });
-
-      if (!instanceEntity) {
-        throw new Error(`Agent instance not found: ${agentId}`);
-      }
-
-      // Mark as closed
-      await withAgentTransaction(
-        this.dataSource!,
-        manager => repo.deleteAgent(manager.getRepository(AgentInstanceEntity), manager.getRepository(AgentInstanceMessageEntity), agentId),
-      );
-
-      // Clean up subscriptions
-      this.cleanupAgentSubscriptions(agentId);
-
-      logger.info('Closed agent instance', {
-        function: 'closeAgent',
-        agentId,
-      });
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      logger.error('Failed to close agent instance', {
-        function: 'closeAgent',
-        error: errorMessage,
-      });
-      throw error;
-    }
+  public closeAgent(agentId: string): Promise<void> {
+    return this.deleteAgent(agentId);
   }
 
   public async resolveToolApproval(resolution: ToolApprovalResolution): Promise<boolean> {

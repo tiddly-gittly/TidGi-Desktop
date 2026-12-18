@@ -24,7 +24,8 @@ export async function activateAgentWorkspace(isCancelled: () => boolean = () => 
   if (cancelled()) return;
   const conversationId = await window.service.preference.get('mainAgentConversationId');
   if (cancelled()) return;
-  const conversation = conversationId ? await window.service.agentInstance.getAgentMetadata(conversationId) : undefined;
+  const configured = conversationId ? await window.service.agentInstance.getAgentMetadata(conversationId) : undefined;
+  const conversation = configured?.closed ? undefined : configured;
   if (cancelled()) return;
   if (await consumeExplicitConversationNavigation(cancelled)) return;
   if (cancelled()) return;

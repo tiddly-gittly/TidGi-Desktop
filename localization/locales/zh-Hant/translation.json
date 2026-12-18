@@ -165,6 +165,26 @@
     "Cancel": "Cancel"
   },
   "DeviceNetwork": {
+    "MoreSync": "更多同步選項",
+    "SettingsSent": "已傳送，請在接收裝置上查看並套用。",
+    "SettingsApplied": "已套用所選設定。",
+    "SyncModels": "同步模型設定",
+    "SyncWorkflow": "同步助理設定",
+    "Review": "檢視收到的設定",
+    "ApplySettings": "套用",
+    "SendSettings": "傳送",
+    "Dismiss": "略過",
+    "EmptyOffer": "請選擇本機提供的模型。",
+    "EnableSharing": "請先向此裝置分享本機模型。",
+    "CancelTransfer": "取消",
+    "Fields": {
+      "default": "預設模型",
+      "free": "小模型",
+      "defaultSendMode": "傳送模式",
+      "threshold": "壓縮閾值",
+      "manualModel": "壓縮模型",
+      "noteHandoff": "知識庫交接"
+    },
     "AcceptPairing": "接受",
     "ShareModels": "分享本機模型",
     "CloudAccessToken": "雲端存取權杖",

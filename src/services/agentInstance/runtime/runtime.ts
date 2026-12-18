@@ -70,6 +70,7 @@ export async function resolveDesktopAgentDefinition(options: {
   const definition = await options.agentDefinitionService.getAgentDef(options.definitionId);
   if (!definition) return null;
   const instance = await options.agentInstanceService.getAgentMetadata(options.agentId);
+  if (instance?.closed) return null;
   const isMatchingInstance = instance?.agentDefId === options.definitionId;
   const frameworkConfig = isMatchingInstance
     ? instance.agentFrameworkConfig ?? definition.agentFrameworkConfig
@@ -302,7 +303,7 @@ export class MemeLoopDesktopRuntime {
       loopScriptPolicy: this.options.loopScriptPolicy,
       getWorkflowSettings: this.options.getWorkflowSettings,
       workflowKnowledge: this.options.workflowKnowledge,
-      resolveSmallModelRoute: () => resolveDesktopSmallModelRoute(this.options.externalAPIService),
+      resolveSmallModelRoute: () => resolveDesktopSmallModelRoute(this.options.externalAPIService, this.options.deviceNetworkService),
       goals: this.options.goals,
       conversationInbox: this.options.conversationInbox,
       runChildAgent: this.createRunChildAgent(agentId),
@@ -375,10 +376,15 @@ export function createDesktopModelSource(externalAPIService: IExternalAPIService
   };
 }
 
-export async function resolveDesktopSmallModelRoute(externalAPIService: IExternalAPIService) {
+export async function resolveDesktopSmallModelRoute(externalAPIService: IExternalAPIService, network?: IDeviceNetworkService) {
   const { registry, smallModelConfig, defaultModelConfig } = await createDesktopModelBindings(externalAPIService);
   const config = smallModelConfig ?? defaultModelConfig;
   if (!config) throw new Error('workflow_title_model_unconfigured');
+  if (config.ownerPeerId) {
+    if (!network) throw new Error('peer_model_route_unavailable');
+    const remote = await resolvePeerModelRoute(network, config);
+    if (remote) return remote;
+  }
   return resolveAgentModelRoute(registry, config);
 }
 
@@ -416,13 +422,13 @@ export async function createDesktopModelBindings(
     adapters.set(account.providerId, adapter);
   }
 
-  const defaultModelConfig: AgentModelConfig | undefined = globalConfig.default &&
+  const defaultModelConfig: AgentModelConfig | undefined = globalConfig.default?.ownerPeerId || (globalConfig.default &&
       adapters.has(globalConfig.default.providerId) &&
       accounts.find(account => account.providerId === globalConfig.default?.providerId)
-        ?.models.some(route => route.modelId === globalConfig.default?.modelId)
+        ?.models.some(route => route.modelId === globalConfig.default?.modelId))
     ? globalConfig.default
     : undefined;
-  const fallbackProvider = defaultModelConfig ? adapters.get(defaultModelConfig.providerId) : undefined;
+  const fallbackProvider = defaultModelConfig && !defaultModelConfig.ownerPeerId ? adapters.get(defaultModelConfig.providerId) : undefined;
   return {
     registry,
     fallbackProvider: fallbackProvider ?? new MemeLoopDesktopLLMProvider({

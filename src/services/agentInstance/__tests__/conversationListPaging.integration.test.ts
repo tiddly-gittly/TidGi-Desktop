@@ -5,9 +5,16 @@ import type { Logger } from 'typeorm';
 import { DataSource } from 'typeorm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { TabState, TabType } from '@/pages/Agent/types/tab';
 import { withAgentTransaction } from '@services/database/agentTransaction';
-import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
+import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from '@services/database/schema/agent';
+import { AgentBrowserTabEntity } from '@services/database/schema/agentBrowser';
+import { AgentGoalEntity } from '@services/database/schema/agentGoal';
+import { ConversationBranchEntity, ConversationEditDraftEntity, ConversationForkEntity, ConversationWorkspaceChoiceEntity } from '@services/database/schema/conversationEditing';
 import {
+  AgentLoopCheckpointEntity,
+  AgentRunExecutionLeaseEntity,
+  AgentRunStateEntity,
   ConversationAttachmentReferenceEntity,
   ConversationEventEntity,
   ConversationEventSequenceEntity,
@@ -19,7 +26,7 @@ import {
   ConversationTimelineStateEntity,
   ConversationTurnTombstoneEntity,
 } from '@services/database/schema/conversationEvent';
-import { deleteAgent, updateAgent } from '../agentRepository';
+import { updateAgent } from '../agentRepository';
 import { appendLocalConversationEvent, insertConversationEventsIfAbsent } from '../conversationEventStore';
 import { getConversationListPage } from '../conversationListQueries';
 import { observeConversationListUpdates } from '../conversationListUpdates';
@@ -52,6 +59,16 @@ describe('revisioned conversation directory paging', () => {
         AgentDefinitionEntity,
         AgentInstanceEntity,
         AgentInstanceMessageEntity,
+        AgentBrowserTabEntity,
+        ScheduledTaskEntity,
+        AgentGoalEntity,
+        AgentLoopCheckpointEntity,
+        AgentRunStateEntity,
+        AgentRunExecutionLeaseEntity,
+        ConversationBranchEntity,
+        ConversationEditDraftEntity,
+        ConversationForkEntity,
+        ConversationWorkspaceChoiceEntity,
         ConversationAttachmentReferenceEntity,
         ConversationEventEntity,
         ConversationEventSequenceEntity,
@@ -239,8 +256,43 @@ describe('revisioned conversation directory paging', () => {
       });
       expect(pages).toHaveLength(count + 1);
       await expect(pages.at(-1)).resolves.toMatchObject({ items: [{ title: 'UI rename' }] });
-      await deleteAgent(dataSource.getRepository(AgentInstanceEntity), dataSource.getRepository(AgentInstanceMessageEntity), 'live-directory');
+      const trash = { ...remote, eventId: 'trash', originSequence: 2, lamportClock: 3, patch: { lifecycle: { state: 'trash' as const, at: 123 } } };
+      const tabs = dataSource.getRepository(AgentBrowserTabEntity);
+      const data = { agentId: remote.conversationId };
+      await tabs.insert([
+        { id: 'closed', tabType: TabType.CHAT, title: 'closed', data, opened: false },
+        { id: 'chat', tabType: TabType.CHAT, title: 'current', data, state: TabState.ACTIVE },
+        { id: 'split', tabType: TabType.SPLIT_VIEW, title: 'mixed', data: { childTabs: [{ type: TabType.CHAT, ...data }, { type: TabType.WEB, title: 'Wiki' }] } },
+      ]);
+      await insertConversationEventsIfAbsent(dataSource, [trash]);
+      expect(await tabs.find()).toMatchObject([{ id: 'split', title: 'Wiki', state: TabState.ACTIVE, data: { childTabs: [{ type: TabType.WEB }] } }]);
       await expect(pages.at(-1)).resolves.toMatchObject({ total: 0, items: [] });
+      const list = (scope: 'trash' | 'sync') =>
+        getConversationListPage(dataSource, 'desktop-node', {
+          limit: 20,
+          maxBytes: 256 * 1024,
+          query: { scope, conversationIds: ['live-directory'], isUserInitiated: true },
+        });
+      await expect(list('trash')).resolves.toMatchObject({ total: 1, items: [{ lifecycle: trash.patch.lifecycle }] });
+      await expect(list('sync')).resolves.toMatchObject({ total: 1 });
+      await appendLocalConversationEvent(dataSource, {
+        kind: 'metadataPatch',
+        eventId: 'restore',
+        conversationId: 'live-directory',
+        originNodeId: 'desktop-node',
+        timestamp: 124,
+        patch: { lifecycle: { state: 'active', at: 124 } },
+      });
+      await insertConversationEventsIfAbsent(dataSource, [trash]);
+      await expect(pages.at(-1)).resolves.toMatchObject({ total: 1 });
+      await expect(list('trash')).resolves.toMatchObject({ total: 0 });
+      const purge = { ...remote, eventId: 'purge', originSequence: 3, lamportClock: 5, patch: { lifecycle: { state: 'purged' as const, at: 125 } } };
+      await insertConversationEventsIfAbsent(dataSource, [purge]);
+      await insertConversationEventsIfAbsent(dataSource, [remote, { ...remote, eventId: 'late', originSequence: 4, lamportClock: 10 }]);
+      await expect(list('trash')).resolves.toMatchObject({ total: 0 });
+      await expect(list('sync')).resolves.toMatchObject({ items: [{ lifecycle: purge.patch.lifecycle }] });
+      const events = await dataSource.getRepository(ConversationEventEntity).findBy({ conversationId: 'live-directory' });
+      expect(events.filter(event => event.kind !== 'omitted').map(event => event.eventId)).toEqual(['purge']);
     } finally {
       subscription.unsubscribe();
     }

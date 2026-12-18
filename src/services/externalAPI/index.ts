@@ -434,7 +434,6 @@ export class ExternalAPIService implements IExternalAPIService {
       ),
     });
     this.saveSettingsToDatabase();
-    this.reactToConfigChange();
   }
 
   async deleteFieldFromDefaultAIConfig(field: keyof ModelAssignments): Promise<void> {
@@ -937,6 +936,10 @@ function retainValidModelAssignments(
       NonNullable<ModelAssignments[keyof ModelAssignments]>,
     ]>
   ) {
+    if (selection.ownerPeerId) {
+      retained[purpose] = selection;
+      continue;
+    }
     const account = accounts.find(candidate => candidate.providerId === selection.providerId);
     const hasRoute = account?.models.some(route => route.modelId === selection.modelId) === true;
     const hasCredential = account !== undefined && hasUsableProviderCredentialReference(account);

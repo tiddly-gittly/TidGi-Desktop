@@ -165,6 +165,26 @@
     "WorkspaceFolderRemoved": "工作区文件夹被移走或该文件夹不是知识库"
   },
   "DeviceNetwork": {
+    "MoreSync": "更多同步选项",
+    "SettingsSent": "已发送，请在接收设备上查看并应用。",
+    "SettingsApplied": "已应用所选设置。",
+    "SyncModels": "同步模型配置",
+    "SyncWorkflow": "同步助手设置",
+    "Review": "查看收到的设置",
+    "ApplySettings": "应用",
+    "SendSettings": "发送",
+    "Dismiss": "忽略",
+    "EmptyOffer": "请选择本机提供的模型。",
+    "EnableSharing": "请先向这台设备共享本机模型。",
+    "CancelTransfer": "取消",
+    "Fields": {
+      "default": "默认模型",
+      "free": "小模型",
+      "defaultSendMode": "发送方式",
+      "threshold": "压缩阈值",
+      "manualModel": "压缩模型",
+      "noteHandoff": "知识库交接"
+    },
     "AcceptPairing": "接受",
     "ShareModels": "共享本机模型",
     "CloudAccessToken": "云端访问令牌",

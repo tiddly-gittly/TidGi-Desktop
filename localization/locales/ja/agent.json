@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "ゴミ箱",
+    "MoveToTrash": "ゴミ箱に移動",
+    "Restore": "復元",
+    "Purge": "完全に削除",
+    "ConfirmPurge": "同期中のすべての端末からこの会話を完全に削除しますか？",
+    "TrashTool": "ゴミ箱の会話を一覧表示、閲覧、復元、完全に削除します。明示的な依頼がある場合のみ purge を使用します。",
     "Title": "すべての会話",
     "Retry": "会話を読み込めませんでした。再試行",
     "Empty": "会話はまだありません",

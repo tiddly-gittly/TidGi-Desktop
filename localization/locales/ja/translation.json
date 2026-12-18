@@ -165,6 +165,26 @@
     "Cancel": "Cancel"
   },
   "DeviceNetwork": {
+    "MoreSync": "同期オプション",
+    "SettingsSent": "送信しました。受信端末で確認して適用してください。",
+    "SettingsApplied": "選択した設定を適用しました。",
+    "SyncModels": "モデル設定を同期",
+    "SyncWorkflow": "アシスタント設定を同期",
+    "Review": "受信した設定を確認",
+    "ApplySettings": "適用",
+    "SendSettings": "送信",
+    "Dismiss": "無視",
+    "EmptyOffer": "この端末のモデルを選択してください。",
+    "EnableSharing": "この端末にモデルを共有してください。",
+    "CancelTransfer": "キャンセル",
+    "Fields": {
+      "default": "既定のモデル",
+      "free": "小型モデル",
+      "defaultSendMode": "送信方法",
+      "threshold": "圧縮のしきい値",
+      "manualModel": "圧縮モデル",
+      "noteHandoff": "ナレッジの引き継ぎ"
+    },
     "AcceptPairing": "承認",
     "ShareModels": "このデバイスのモデルを共有",
     "CloudAccessToken": "クラウドアクセストークン",

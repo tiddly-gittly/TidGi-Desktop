@@ -19,6 +19,7 @@ import useObservable from 'beautiful-react-hooks/useObservable';
 import { DeviceDetails } from './DeviceDetails';
 import { connectionLabel, deviceGroups } from './deviceGroups';
 import { DevicePairingInviteDialog, DevicePairingScannerDialog } from './DevicePairingDialogs';
+import { DeviceSettingsTransfer } from './DeviceSettingsTransfer';
 
 function shortPeerId(peerId: string): string {
   if (peerId.length <= 18) return peerId;
@@ -44,11 +45,13 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
   const offline = groups.filter(group => group.connections[0].reachability.state === 'offline');
   const visible = showOffline ? groups : groups.slice(0, groups.length - offline.length);
   const [reports, setReports] = useState<Record<string, DeviceSyncReport>>({});
+  const [pending, setPending] = useState<import('memeloop').PendingSettings[]>([]);
   const [pairingSessions, setPairingSessions] = useState<PairingSession[]>([]);
   const [shareOnAccept, setShareOnAccept] = useState<Record<string, boolean>>({});
   const [sharingPeers, setSharingPeers] = useState<string[]>([]);
   const [busyAction, setBusyAction] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
+  const [notice, setNotice] = useState<string>();
   const [cloudUrl, setCloudUrl] = useState('');
   const [cloudAccessToken, setCloudAccessToken] = useState('');
   const [cloudStatus, setCloudStatus] = useState<DeviceCloudConnectionStatus>(createInitialDeviceCloudConnectionStatus());
@@ -88,6 +91,7 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
 
   useObservable(window.observables.deviceNetwork.devices$, setDevices);
   useObservable(window.observables.deviceNetwork.syncReports$, setReports);
+  useObservable(window.observables.deviceNetwork.pendingSettings$, setPending);
   useObservable(window.observables.deviceNetwork.pairingSessions$, setPairingSessions);
   useObservable(window.observables.deviceNetwork.cloudStatus$, setCloudStatus);
 
@@ -100,8 +104,12 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
   const runAction = async (actionKey: string, action: () => Promise<void>) => {
     setBusyAction(actionKey);
     setError(undefined);
+    setNotice(undefined);
     try {
       await action();
+      if (actionKey === 'sendSettings') setNotice(t('DeviceNetwork.SettingsSent'));
+      if (actionKey === 'applySettings') setNotice(t('DeviceNetwork.SettingsApplied'));
+      if (actionKey === 'preview') return;
       await refreshSnapshot();
     } catch (actionError) {
       setError(errorMessage(actionError));
@@ -289,6 +297,16 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
           </Typography>
         </Box>
       </ListItem>
+      {notice && (
+        <Alert
+          severity='success'
+          onClose={() => {
+            setNotice(undefined);
+          }}
+        >
+          {notice}
+        </Alert>
+      )}
       {error && (
         <ListItem>
           <Alert severity='warning' sx={{ width: '100%' }}>{error}</Alert>
@@ -460,24 +478,37 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
                 )}
                 {device.trusted && <DeviceDetails key={device.peerId} device={device} peers={devices} report={report} refresh={refreshSnapshot} />}
                 {device.trusted === true && (
-                  <Tooltip describeChild title={<span style={{ whiteSpace: 'pre-line' }}>{syncHint}</span>}>
-                    <span>
-                      <Button
-                        size='small'
-                        color={report.error ? 'error' : 'primary'}
-                        variant='outlined'
-                        loading={report.running}
-                        onClick={() => {
-                          void runAction(`sync-${device.peerId}`, async () => {
-                            await window.service.deviceNetwork.syncWithDevice(device.peerId);
-                          });
-                        }}
-                        disabled={busyAction !== undefined || report.running}
-                      >
-                        {t('DeviceNetwork.Sync')}
-                      </Button>
-                    </span>
-                  </Tooltip>
+                  <Box sx={{ display: 'inline-flex', alignItems: 'center', '& button': { minWidth: 32 } }}>
+                    <Tooltip describeChild title={<span style={{ whiteSpace: 'pre-line' }}>{syncHint}</span>}>
+                      <span>
+                        <Button
+                          size='small'
+                          color={report.error ? 'error' : 'primary'}
+                          sx={device.trustMode === 'local-pairing' ? { borderTopRightRadius: 0, borderBottomRightRadius: 0 } : undefined}
+                          variant='outlined'
+                          loading={report.running}
+                          onClick={() => {
+                            void runAction(`sync-${device.peerId}`, async () => {
+                              await window.service.deviceNetwork.syncWithDevice(device.peerId);
+                            });
+                          }}
+                          disabled={busyAction !== undefined || report.running}
+                        >
+                          {t('DeviceNetwork.Sync')}
+                        </Button>
+                      </span>
+                    </Tooltip>
+                    {device.trustMode === 'local-pairing' && (
+                      <DeviceSettingsTransfer
+                        peerId={device.peerId}
+                        name={device.displayName}
+                        sharing={sharingPeers.includes(device.peerId)}
+                        pending={pending.find(item => item.peerId === device.peerId)?.offer}
+                        disabled={busyAction !== undefined}
+                        run={runAction}
+                      />
+                    )}
+                  </Box>
                 )}
                 {device.trustMode === 'local-pairing' && device.trusted === true && (
                   <Tooltip title={t('DeviceNetwork.RemoveTrustedDevice')}>

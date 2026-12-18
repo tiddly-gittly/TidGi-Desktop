@@ -139,25 +139,12 @@ export async function updateAgent(
     throw new Error(`Agent instance not found: ${agentId}`);
   }
 
-  const pickedProperties = pick(data, ['name', 'status', 'avatarUrl', 'modelConfig', 'closed', 'agentFrameworkConfig']);
+  const pickedProperties = pick(data, ['name', 'status', 'avatarUrl', 'modelConfig', 'agentFrameworkConfig']);
   Object.assign(instanceEntity, pickedProperties);
   await agentInstanceRepo.save(instanceEntity);
   await bumpConversationListRevision(agentInstanceRepo.manager);
 
   return projectAgentInstanceMetadata(instanceEntity);
-}
-
-export async function deleteAgent(
-  agentInstanceRepo: Repository<AgentInstanceEntity>,
-  _agentMessageRepo: Repository<AgentInstanceMessageEntity>,
-  agentId: string,
-): Promise<void> {
-  // Conversation audit rows are append-only. "Delete" removes the instance
-  // from normal directory views; Preferences' clear-data action deletes the
-  // entire disposable MemeLoop database when irreversible erasure is wanted.
-  await agentInstanceRepo.update(agentId, { closed: true, modified: new Date() });
-  await bumpConversationListRevision(agentInstanceRepo.manager);
-  logger.info(`Archived agent instance: ${agentId}`);
 }
 
 export interface DiscardVolatileAgentPreviewInput {

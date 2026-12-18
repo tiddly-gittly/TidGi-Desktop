@@ -62,7 +62,11 @@ function createDesktopBuiltinAgentDefinitions(): AgentDefinition[] {
     definition.id === GENERAL_ASSISTANT_ID
       ? {
         ...definition,
-        agentTools: mergeDesktopGeneralAssistantTools(definition.agentTools, desktopWikiTools),
+        agentTools: mergeDesktopGeneralAssistantTools(definition.agentTools, [
+          ...desktopWikiTools,
+          { toolId: 'alarmClock', parameters: { alarmClockParam: {} } },
+          { toolId: 'conversationTrash', parameters: { conversationTrashParam: {} } },
+        ]),
       }
       : definition
   );

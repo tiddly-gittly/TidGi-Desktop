@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "Trash",
+    "MoveToTrash": "Move to trash",
+    "Restore": "Restore",
+    "Purge": "Delete permanently",
+    "ConfirmPurge": "Permanently delete this conversation on all synced devices?",
+    "TrashTool": "List, read, restore or permanently delete conversations in the trash. Use purge only when the user requests permanent deletion.",
     "Title": "All conversations",
     "Retry": "Could not load conversations. Retry",
     "Empty": "No conversations yet",

@@ -165,6 +165,26 @@
     "Cancel": "Cancel"
   },
   "DeviceNetwork": {
+    "MoreSync": "More sync options",
+    "SettingsSent": "Sent. Review and apply on the receiving device.",
+    "SettingsApplied": "Selected settings applied.",
+    "SyncModels": "Sync model settings",
+    "SyncWorkflow": "Sync assistant settings",
+    "Review": "Review settings",
+    "ApplySettings": "Apply",
+    "SendSettings": "Send",
+    "Dismiss": "Dismiss",
+    "EmptyOffer": "Select a local model to share.",
+    "EnableSharing": "Enable model sharing for this device first.",
+    "CancelTransfer": "Cancel",
+    "Fields": {
+      "default": "Default model",
+      "free": "Small model",
+      "defaultSendMode": "Send mode",
+      "threshold": "Compaction threshold",
+      "manualModel": "Compaction model",
+      "noteHandoff": "Knowledge handoff"
+    },
     "AcceptPairing": "Accept",
     "ShareModels": "Share this device’s models",
     "CloudAccessToken": "Cloud access token",

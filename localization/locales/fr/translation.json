@@ -165,6 +165,26 @@
     "Cancel": "Cancel"
   },
   "DeviceNetwork": {
+    "MoreSync": "Options de synchronisation",
+    "SettingsSent": "Envoi effectué. Vérifiez et appliquez les réglages sur l’appareil destinataire.",
+    "SettingsApplied": "Réglages sélectionnés appliqués.",
+    "SyncModels": "Synchroniser les modèles",
+    "SyncWorkflow": "Synchroniser les réglages de l’assistant",
+    "Review": "Examiner les réglages reçus",
+    "ApplySettings": "Appliquer",
+    "SendSettings": "Envoyer",
+    "Dismiss": "Ignorer",
+    "EmptyOffer": "Choisissez un modèle local.",
+    "EnableSharing": "Activez le partage des modèles pour cet appareil.",
+    "CancelTransfer": "Annuler",
+    "Fields": {
+      "default": "Modèle par défaut",
+      "free": "Petit modèle",
+      "defaultSendMode": "Mode d’envoi",
+      "threshold": "Seuil de compression",
+      "manualModel": "Modèle de compression",
+      "noteHandoff": "Relais de connaissances"
+    },
     "AcceptPairing": "Accepter",
     "ShareModels": "Partager les modèles de cet appareil",
     "CloudAccessToken": "Jeton d’accès au cloud",

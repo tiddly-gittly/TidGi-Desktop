@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "回收站",
+    "MoveToTrash": "移到回收站",
+    "Restore": "恢复会话",
+    "Purge": "彻底删除",
+    "ConfirmPurge": "彻底删除这条会话？此操作会同步至所有关联设备，删除后无法恢复。",
+    "TrashTool": "查看、读取、恢复或彻底删除回收站中的会话。仅在用户明确要求彻底删除时使用 purge。",
     "Title": "全部会话",
     "Retry": "无法加载会话，重试",
     "Empty": "暂无会话",

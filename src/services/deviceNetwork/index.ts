@@ -8,6 +8,7 @@ import {
 } from '@/constants/deviceNetwork';
 import { app } from 'electron';
 import { inject, injectable } from 'inversify';
+import { type PendingSettings, SettingsInbox, type SettingsOffer, settingsOfferMethod } from 'memeloop';
 import { randomUUID } from 'node:crypto';
 import { BehaviorSubject } from 'rxjs';
 import { publishLanDevice } from './lanDiscovery';
@@ -83,7 +84,7 @@ import type { DeviceName, MobileProfile } from './interface';
 import { boundListenPorts, listenAddresses, readListenPorts } from './listenPorts';
 import { TrustedPeerRequests } from './trustedPeerRequests';
 
-const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, deviceNamesMethod, profileMethod];
+const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, deviceNamesMethod, profileMethod, settingsOfferMethod];
 
 interface DesktopCloudConfiguration {
   cloudUrl: string;
@@ -355,6 +356,13 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   private runtimeOptions: HostDeviceNetworkRuntimeOptions = {};
   private modelHandler?: DeviceModelStreamHandler;
   public devices$ = new BehaviorSubject<Device[]>([]);
+  private readonly settingsInbox = new SettingsInbox();
+  public pendingSettings$ = new BehaviorSubject<PendingSettings[]>([]);
+
+  public async dismissSettings(peerId: string, kind?: SettingsOffer['kind']): Promise<void> {
+    this.settingsInbox.replace(peerId, kind);
+    this.pendingSettings$.next(this.settingsInbox.snapshot());
+  }
   public pairingSessions$ = new BehaviorSubject<PairingSession[]>([]);
   private deviceNetworkUnsubscribers: Array<() => void> = [];
   private readonly trustedPeerRequests = new TrustedPeerRequests();
@@ -428,6 +436,12 @@ export class DeviceNetworkService implements IDeviceNetworkService {
       listen: { addresses: listenAddresses(listenPorts) },
       syncStorage: this.runtimeOptions.syncStorage,
       rpcHandler: async request => {
+        if (request.method === settingsOfferMethod.method) {
+          if (request.presentedGrant || !this.canShareModels(request.remotePeerId) || !await this.authorizeAgentRpc(request)) throw new Error('device_not_trusted');
+          const result = this.settingsInbox.receive(request.remotePeerId, request.parameters);
+          this.pendingSettings$.next(this.settingsInbox.snapshot());
+          return result;
+        }
         if (request.method !== deviceNamesMethod.method) {
           if (!this.runtimeOptions.rpcHandler) throw new Error('rpc_method_not_found');
           return this.runtimeOptions.rpcHandler(request);
@@ -826,6 +840,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   public async removeTrustedDevice(peerId: string): Promise<void> {
     await this.sync.update(peerId, { automatic: false });
     await this.setModelSharing(peerId, false);
+    await this.dismissSettings(peerId);
     return this.core!.removeTrustedDevice(peerId);
   }
 

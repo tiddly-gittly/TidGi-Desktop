@@ -123,6 +123,14 @@ describe('createDesktopModelBindings', () => {
     });
   });
 
+  it('keeps a paired default on a host without accounts and never substitutes a local title model', async () => {
+    const remote = { providerId: 'shared', modelId: 'small', ownerPeerId: 'sender' };
+    vi.spyOn(externalAPIService, 'getProviderAccounts').mockResolvedValue([]);
+    vi.spyOn(externalAPIService, 'getAIConfig').mockResolvedValue({ default: remote, free: remote });
+    await expect(createDesktopModelBindings(externalAPIService)).resolves.toMatchObject({ defaultModelConfig: remote });
+    await expect(resolveDesktopSmallModelRoute(externalAPIService)).rejects.toThrow('peer_model_route_unavailable');
+  });
+
   it('uses the configured default only if there is no title model', async () => {
     const providerId = 'test-provider';
     vi.spyOn(externalAPIService, 'getProviderAccounts').mockResolvedValue([{
