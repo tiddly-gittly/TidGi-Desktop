@@ -44,11 +44,11 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I click on a "settings button" element with selector "#open-preferences-button"
     And I switch to "preferences" window
     And I click on an "agent settings section" element with selector "[data-testid='preference-section-aiAgent']"
-    Then I should see a "classic selectors by default" element with selector "select[aria-label='对话选择器样式']:has(option[value='dropdowns']:checked)"
-    When I focus on a "selector style" element with selector "select[aria-label='对话选择器样式']"
+    Then I should see a "classic selectors by default" element with selector "select[aria-label='模型选择器样式']:has(option[value='dropdowns']:checked)"
+    When I focus on a "selector style" element with selector "select[aria-label='模型选择器样式']"
     And I press "ArrowDown" key
     And I press "Enter" key
-    Then I should see a "ring style" element with selector "select[aria-label='对话选择器样式']:has(option[value='rings']:checked)"
+    Then I should see a "ring style" element with selector "select[aria-label='模型选择器样式']:has(option[value='rings']:checked)"
     When I close "preferences" window
     And I switch to "main" window
     Then I should see a "current model" element with selector "[data-testid='agent-selector-trigger'] [data-testid='model-selector-button-value']:has-text('test-model')"

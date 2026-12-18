@@ -150,7 +150,7 @@
       "KeepRunning": "実行を続ける",
       "StopAndRestart": "停止して再開",
       "RunOnThisDesktop": "このデスクトップで実行",
-      "RunOnThisDesktopWithPeerId": "このデスクトップで実行（{{peerId}}）",
+      "OtherDevice": "別の端末",
       "ThisDevice": "このデバイス"
     },
     "ConfigError": {

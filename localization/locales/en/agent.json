@@ -150,7 +150,7 @@
       "KeepRunning": "Keep running",
       "StopAndRestart": "Stop and restart",
       "RunOnThisDesktop": "Run on this Desktop",
-      "RunOnThisDesktopWithPeerId": "Run on this Desktop ({{peerId}})",
+      "OtherDevice": "Other device",
       "ThisDevice": "This device"
     },
     "ConfigError": {

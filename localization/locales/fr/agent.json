@@ -150,7 +150,7 @@
       "KeepRunning": "Continuer l’exécution",
       "StopAndRestart": "Arrêter et relancer",
       "RunOnThisDesktop": "Exécuter sur cet ordinateur",
-      "RunOnThisDesktopWithPeerId": "Exécuter sur cet ordinateur ({{peerId}})",
+      "OtherDevice": "Autre appareil",
       "ThisDevice": "Cet appareil"
     },
     "ConfigError": {

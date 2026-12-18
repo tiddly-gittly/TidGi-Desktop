@@ -150,7 +150,7 @@
       "KeepRunning": "Продолжить выполнение",
       "StopAndRestart": "Остановить и перезапустить",
       "RunOnThisDesktop": "Запустить на этом компьютере",
-      "RunOnThisDesktopWithPeerId": "Запустить на этом компьютере ({{peerId}})",
+      "OtherDevice": "Другое устройство",
       "ThisDevice": "Это устройство"
     },
     "ConfigError": {
