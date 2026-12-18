@@ -130,7 +130,7 @@ let getLocalSchedulingIdentity: (() => Promise<{ peerId: string; deviceName?: st
 
 async function requireDurableAgentInstance(agentInstanceId: string, expectedDefinitionId?: string): Promise<Awaited<ReturnType<IAgentInstanceService['getAgentMetadata']>>> {
   const agent = await agentInstanceServiceReference?.getAgentMetadata(agentInstanceId);
-  if (!agent) throw new Error('scheduled_task_agent_unavailable');
+  if (!agent || agent.closed) throw new Error('scheduled_task_agent_unavailable');
   if (agent.volatile) throw new Error('scheduled_task_volatile_agent');
   if (expectedDefinitionId !== undefined && agent.agentDefId !== expectedDefinitionId) {
     throw new Error('scheduled_task_definition_mismatch');
@@ -368,18 +368,18 @@ function cancelEntry(taskId: string): void {
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
- * Restore all persisted tasks for non-volatile instances on app startup.
+ * Restore timers for active, durable conversations on app startup.
  * Called from AgentInstanceService.initialize().
  */
 export async function restoreScheduledTasks(
   repo: Repository<ScheduledTaskEntity>,
-  isVolatile: (agentInstanceId: string) => Promise<boolean>,
+  canSchedule: (agentInstanceId: string) => Promise<boolean>,
 ): Promise<void> {
   const tasks = await repo.find({ where: { enabled: true, state: 'active' } });
   let restored = 0;
 
   for (const task of tasks) {
-    if (await isVolatile(task.agentInstanceId)) continue;
+    if (!await canSchedule(task.agentInstanceId)) continue;
     try {
       validateSchedule(task);
     } catch (error) {

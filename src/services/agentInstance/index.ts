@@ -423,12 +423,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     try {
       const stmRepo = this.dataSource!.getRepository(ScheduledTaskEntity);
 
-      const isVolatile = async (agentInstanceId: string): Promise<boolean> => {
-        const entity = await this.agentInstanceRepository!.findOne({ where: { id: agentInstanceId } });
-        return entity?.volatile ?? true;
-      };
-
-      await restoreScheduledTasks(stmRepo, isVolatile);
+      await restoreScheduledTasks(stmRepo, id => this.agentInstanceRepository!.existsBy({ id, closed: false, volatile: false }));
     } catch (error) {
       logger.error('Failed to restore ScheduledTaskManager tasks', { error });
     }

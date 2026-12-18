@@ -207,14 +207,17 @@ describe('ScheduledTaskManager', () => {
       expect(repo.save).not.toHaveBeenCalled();
     });
 
-    it('rejects volatile preview conversations even when callers provide definition and name', async () => {
+    it.each([
+      ['volatile', 'scheduled_task_volatile_agent'],
+      ['closed', 'scheduled_task_agent_unavailable'],
+    ])('excludes %s conversations from scheduling', async (flag, reason) => {
       const repo = makeRepo();
       const service = makeAgentService();
       vi.mocked(service.getAgentMetadata).mockResolvedValue({
         id: 'preview-agent',
         agentDefId: 'definition-1',
         name: 'Preview',
-        volatile: true,
+        [flag]: true,
       } as never);
       manager.initScheduledTaskManager(repo, service, localIdentity);
 
@@ -223,7 +226,7 @@ describe('ScheduledTaskManager', () => {
         agentDefinitionId: 'definition-1',
         name: 'Must not survive preview cleanup',
         schedule: { kind: 'cron', expression: '* * * * *' },
-      }))).rejects.toThrow('scheduled_task_volatile_agent');
+      }))).rejects.toThrow(reason);
       expect(repo.save).not.toHaveBeenCalled();
     });
 
@@ -653,9 +656,7 @@ describe('ScheduledTaskManager', () => {
       const agentService = makeAgentService();
       manager.initScheduledTaskManager(repo, agentService, localIdentity);
 
-      // All non-volatile
-      const isVolatile = vi.fn(async () => false);
-      await manager.restoreScheduledTasks(repo, isVolatile);
+      await manager.restoreScheduledTasks(repo, async () => true);
 
       // Paused rows remain visible in the Core default page, but only active
       // rows are eligible for timer restoration.
@@ -681,7 +682,7 @@ describe('ScheduledTaskManager', () => {
       const sendMessage = vi.fn().mockResolvedValue(undefined);
       manager.initScheduledTaskManager(repo, makeAgentService(sendMessage), localIdentity);
 
-      await manager.restoreScheduledTasks(repo, async () => false);
+      await manager.restoreScheduledTasks(repo, async () => true);
       await vi.advanceTimersByTimeAsync(29_999);
       expect(sendMessage).not.toHaveBeenCalled();
       expect(await repo.findOneByOrFail({ id: task.id })).toMatchObject({
@@ -706,8 +707,7 @@ describe('ScheduledTaskManager', () => {
       const sendMessage = vi.fn().mockResolvedValue(undefined);
       manager.initScheduledTaskManager(repo, makeAgentService(sendMessage), localIdentity);
 
-      const isVolatile = vi.fn(async (id: string) => id === 'volatile-agent');
-      await manager.restoreScheduledTasks(repo, isVolatile);
+      await manager.restoreScheduledTasks(repo, async id => id !== 'volatile-agent');
 
       // It remains queryable as persisted metadata, but no local timer was
       // installed for a volatile preview/sub-agent instance.
