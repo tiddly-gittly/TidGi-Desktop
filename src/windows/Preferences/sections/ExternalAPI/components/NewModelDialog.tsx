@@ -17,14 +17,7 @@ import {
   TextField,
   useMediaQuery,
 } from '@mui/material';
-import {
-  type AgentReasoningEffort,
-  type ModelCatalogModel,
-  normalizeProviderModelRoutes,
-  PROVIDER_MODEL_ID_MAX_UTF8_BYTES,
-  type ProviderModelRoute,
-  reasoningEfforts as availableEfforts,
-} from 'memeloop';
+import { type AgentReasoningEffort, type ModelCatalogModel, normalizeProviderModelRoutes, PROVIDER_MODEL_ID_MAX_UTF8_BYTES, type ProviderModelRoute } from 'memeloop';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -47,6 +40,7 @@ export function NewModelDialog({
 }: NewModelDialogProps) {
   const { t, i18n } = useTranslation('agent');
   const effortLabels = getReasoningEffortLabels(i18n.language);
+  const availableEfforts = Object.keys(effortLabels) as AgentReasoningEffort[];
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [wireModelId, setWireModelId] = useState('');
   const [name, setName] = useState('');
