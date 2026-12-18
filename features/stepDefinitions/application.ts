@@ -557,22 +557,15 @@ When('I choose {word} {string} with input selector {string}', async function(
   await chooseFileOrDirectory(this, kind as SelectablePathKind, inputPath, inputSelector);
 });
 
-/**
- * Hide the main window exactly as `runOnBackground` does when the user presses the close button.
- * Directly hides the Electron BrowserWindow in the main process without going through the
- * renderer IPC proxy (since `hide` is intentionally not exposed to the renderer).
- */
 When('I hide the main window as if closing with runOnBackground', async function(this: ApplicationWorld) {
-  if (!this.app) throw new Error('Application is not launched');
-  await this.app.evaluate(({ BrowserWindow }) => {
-    const windows = BrowserWindow.getAllWindows();
-    // The main window is identified by its index.html URL
-    const mainWindow = windows.find(win => !win.isDestroyed() && win.webContents?.getURL().includes('index.html'));
-    if (!mainWindow) throw new Error('Main window not found for hide');
-    mainWindow.hide();
+  if (!this.app || !this.currentWindow) throw new Error('Select the main window before hiding it');
+  const mainWindow = await this.app.browserWindow(this.currentWindow);
+  await mainWindow.evaluate((win: Electron.BrowserWindow) => {
+    // Return the inspector reply before native window events run.
+    setImmediate(() => {
+      win.hide();
+    });
   });
-  // Allow the hide and event loop to settle before continuing.
-  await this.app.evaluate(async () => new Promise<void>(resolve => setTimeout(resolve, 300)));
 });
 
 /**
