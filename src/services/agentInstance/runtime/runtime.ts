@@ -276,12 +276,9 @@ export class MemeLoopDesktopRuntime {
     signal?.throwIfAborted();
     const remoteNetworkContext = await createDesktopRemoteAgentNetworkContext(this.options.deviceNetworkService);
     signal?.throwIfAborted();
-    const modelBindings = await this.createModelBindings();
-    signal?.throwIfAborted();
     return {
       storage: this.storage,
       imageTools: createDesktopImageToolHost(this.options),
-      llmProvider: modelBindings.fallbackProvider,
       resolvePeerModelRoute: selection => resolvePeerModelRoute(this.options.deviceNetworkService, selection),
       resolveModelBindings: async () => {
         const { registry: modelProviderRegistry, defaultModelConfig } = await this.createModelBindings();
@@ -289,8 +286,6 @@ export class MemeLoopDesktopRuntime {
       },
       tools: this.toolRegistry,
       toolApprovals: this.toolApprovals,
-      syncAdapters: [],
-      network: this.options.deviceNetworkService,
       ...remoteNetworkContext,
       // A portable orchestration client is fixed to one peer. Until Desktop
       // owns a fleet-aware target selector, direct trusted RPC is the explicit
@@ -350,7 +345,6 @@ export class MemeLoopDesktopRuntime {
 
 export interface DesktopModelBindings {
   registry: ProviderRegistry;
-  fallbackProvider: MemeLoopDesktopLLMProvider;
   defaultModelConfig?: AgentModelConfig;
   smallModelConfig?: AgentModelConfig;
 }
@@ -398,7 +392,6 @@ export async function createDesktopModelBindings(
     externalAPIService.getAIConfig(),
   ]);
   const registry = new ProviderRegistry();
-  const adapters = new Map<string, MemeLoopDesktopLLMProvider>();
   for (const account of accounts) {
     if (
       account.enabled === false || account.models.length === 0 ||
@@ -419,22 +412,15 @@ export async function createDesktopModelBindings(
         }),
       },
     );
-    adapters.set(account.providerId, adapter);
   }
 
   const defaultModelConfig: AgentModelConfig | undefined = globalConfig.default?.ownerPeerId || (globalConfig.default &&
-      adapters.has(globalConfig.default.providerId) &&
-      accounts.find(account => account.providerId === globalConfig.default?.providerId)
+      registry.getConfig(globalConfig.default.providerId)
         ?.models.some(route => route.modelId === globalConfig.default?.modelId))
     ? globalConfig.default
     : undefined;
-  const fallbackProvider = defaultModelConfig && !defaultModelConfig.ownerPeerId ? adapters.get(defaultModelConfig.providerId) : undefined;
   return {
     registry,
-    fallbackProvider: fallbackProvider ?? new MemeLoopDesktopLLMProvider({
-      providerId: 'desktop-unconfigured',
-      externalAPIService,
-    }),
     ...(defaultModelConfig === undefined ? {} : { defaultModelConfig }),
     ...(globalConfig.free && { smallModelConfig: globalConfig.free }),
   };

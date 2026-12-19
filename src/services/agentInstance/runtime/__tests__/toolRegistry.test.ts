@@ -8,12 +8,23 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     const registry = new MemeLoopDesktopToolRegistry();
     const actualSchemas = new Set(desktopBuiltinToolDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})));
     for (
-      const id of ['wiki-search', 'wiki-operation', 'wiki-backlinks', 'wiki-toc', 'wiki-recent', 'wiki-list-tiddlers', 'wiki-get-errors', 'edit-tiddler', 'wiki-update-embeddings']
+      const id of [
+        'wiki-search',
+        'wiki-operation',
+        'wiki-backlinks',
+        'wiki-toc',
+        'wiki-recent',
+        'wiki-list-tiddlers',
+        'wiki-get-errors',
+        'edit-tiddler',
+        'wiki-update-embeddings',
+        'spawn-agent',
+      ]
     ) {
       expect(actualSchemas.has(id)).toBe(true);
       expect(registry.canCallFromScript(id)).toBe(true);
     }
-    for (const id of ['wikiSearch', 'wikiOperation', 'zx-script', 'spawn-agent', 'mcp-ui_evaluate', 'git']) {
+    for (const id of ['wikiSearch', 'wikiOperation', 'zx-script', 'mcp-ui_evaluate', 'git']) {
       expect(registry.canCallFromScript(id)).toBe(false);
     }
     expect(registry.canCallFromScript('wiki-operation', { operation: 'invokeActionString' })).toBe(false);

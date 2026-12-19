@@ -1,4 +1,4 @@
-import type { ILLMProvider, ProviderAccountConfig } from 'memeloop';
+import type { ProviderAccountConfig } from 'memeloop';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { container } from '@services/container';
@@ -55,7 +55,6 @@ describe('createDesktopModelBindings', () => {
       wireModelId: 'deepseek/v4',
       apiMode: 'chat-completions',
     });
-    expect(bindings.fallbackProvider.name).toBe('test-provider');
     expect(bindings.defaultModelConfig).not.toHaveProperty('apiKey');
     expect(bindings.defaultModelConfig).not.toHaveProperty('baseURL');
   });
@@ -98,8 +97,6 @@ describe('createDesktopModelBindings', () => {
 
     expect(bindings.registry.list()).toEqual([]);
     expect(bindings.defaultModelConfig).toBeUndefined();
-    expect(bindings.fallbackProvider.name).toBe('desktop-unconfigured');
-    expect(bindings.fallbackProvider).toSatisfy((provider: ILLMProvider) => typeof provider.chat === 'function');
   });
 
   it('uses the title model and preserves user-specified context limits over the catalog', async () => {
@@ -168,6 +165,5 @@ describe('createDesktopModelBindings', () => {
 
     expect(bindings.registry.list()).toEqual([]);
     expect(bindings.defaultModelConfig).toBeUndefined();
-    expect(bindings.fallbackProvider.name).toBe('desktop-unconfigured');
   });
 });

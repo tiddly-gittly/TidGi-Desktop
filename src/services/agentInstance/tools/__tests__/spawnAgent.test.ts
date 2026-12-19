@@ -16,7 +16,7 @@ const childService = {
 
 type SpawnParameters = { task: string; context?: string; agentDefinitionId?: string };
 
-async function spawn(signal: AbortSignal, timeoutMs = 120000): Promise<ToolExecutionResult | undefined> {
+async function spawn(signal: AbortSignal, timeoutMs?: number): Promise<ToolExecutionResult | undefined> {
   let result: ToolExecutionResult | undefined;
   await spawnAgentDefinition.onResponseComplete?.({
     toolCall: { found: true, toolId: 'spawn-agent' },
@@ -51,7 +51,8 @@ describe('spawn-agent cancellation', () => {
   });
 
   it('returns the completed child output and execution identity', async () => {
-    expect(await spawn(new AbortController().signal)).toEqual({
+    const signal = new AbortController().signal;
+    expect(await spawn(signal)).toEqual({
       success: true,
       data: JSON.stringify({ summary: 'Summary', conversationRef: { conversationId: 'child', title: 'Generated summary title', messageId: 'child-answer' } }),
       metadata: { childAgentId: 'child', state: 'completed', turnId: 'child-turn' },
@@ -63,7 +64,7 @@ describe('spawn-agent cancellation', () => {
         provenance: expect.objectContaining({ conversationId: 'child', definitionId: 'definition' }),
         message: 'Summarize the supplied notes\n\n<context>\nA short note\n</context>',
       }),
-      { signal: expect.any(AbortSignal) },
+      { signal },
     );
   });
 

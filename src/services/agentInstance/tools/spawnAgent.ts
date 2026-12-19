@@ -19,7 +19,7 @@ export const SpawnAgentParameterSchema = z.object({
     position: z.enum(['before', 'after']).meta({ title: t('Schema.Common.ToolListPosition.PositionTitle'), description: t('Schema.Common.ToolListPosition.Position') }),
   }).optional().meta({ title: t('Schema.Common.ToolListPositionTitle'), description: t('Schema.Common.ToolListPosition.Description') }),
   toolResultDuration: z.number().optional().default(2).meta({ title: 'Tool result duration', description: 'Rounds sub-agent result stays in context' }),
-  defaultTimeoutMs: z.number().optional().default(120000).meta({ title: 'Default timeout (ms)', description: 'Default timeout for sub-agent execution' }),
+  defaultTimeoutMs: z.number().int().positive().optional().meta({ title: 'Timeout (ms)', description: 'Optional time limit for this sub-agent' }),
 }).meta({ title: 'Spawn Agent Config', description: 'Configuration for sub-agent spawning tool' });
 
 export type SpawnAgentParameter = z.infer<typeof SpawnAgentParameterSchema>;
@@ -50,7 +50,7 @@ const SpawnAgentToolSchema = z.object({
 async function executeSpawnAgent(
   parameters: z.infer<typeof SpawnAgentToolSchema>,
   parentAgentId: string,
-  timeoutMs: number,
+  timeoutMs: number | undefined,
   signal: AbortSignal,
 ): Promise<ToolExecutionResult> {
   const { task, context: taskContext, agentDefinitionId } = parameters;
@@ -79,7 +79,7 @@ async function executeSpawnAgent(
         turnId: `spawn-agent:${parentAgentId}:${childAgent.id}:turn`,
       },
       message: fullMessage,
-    }, { signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) });
+    }, { signal: timeoutMs ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : signal });
     const page = await agentInstanceService.getAgentStorageFullContentMessagePage(childAgent.id, {
       limit: 50,
       maxBytes: 256 * 1024,
@@ -105,9 +105,7 @@ async function executeSpawnAgent(
     const message = error instanceof Error ? error.message : String(error);
     return {
       success: false,
-      error: message === 'durable_agent_run_timeout'
-        ? `Sub-agent timed out after ${timeoutMs}ms. The sub-task may have been too complex.`
-        : `Failed to spawn sub-agent: ${message}`,
+      error: `Failed to spawn sub-agent: ${message}`,
     };
   }
 }
@@ -130,10 +128,9 @@ export const spawnAgentDefinition = defineDesktopTool({
     if (!toolCall || !toolCall.found || toolCall.toolId !== 'spawn-agent') return;
     if (agentFrameworkContext.operationSignal?.aborted) return;
 
-    const timeoutMs = config?.defaultTimeoutMs ?? 120000;
     await executeToolCall(
       'spawn-agent',
-      (parameters, signal) => executeSpawnAgent(parameters, agentFrameworkContext.agent.id, timeoutMs, signal),
+      (parameters, signal) => executeSpawnAgent(parameters, agentFrameworkContext.agent.id, config?.defaultTimeoutMs, signal),
     );
   },
 });
