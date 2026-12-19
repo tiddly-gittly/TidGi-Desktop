@@ -1,3 +1,4 @@
+import { getModelParameterFields } from '@memeloop/react-ui/agent/core';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
@@ -8,6 +9,7 @@ import {
   type ConversationModelParameters,
   type ConversationModelParametersHost,
   type ModelCatalogModel,
+  type ModelCatalogProvider,
   resolveAgentModelConfig,
   sameModelSelection,
 } from 'memeloop';
@@ -20,15 +22,16 @@ interface Options {
 }
 
 /** Project only the public controls the catalog actually advertises. */
-function publicModel(model?: ModelCatalogModel): ModelCatalogModel | undefined {
+function publicModel(model?: ModelCatalogModel, provider?: ModelCatalogProvider): ModelCatalogModel | undefined {
   if (!model) return undefined;
+  const effort = getModelParameterFields(model, provider).find(field => field.key === 'reasoningEffort');
   return {
     id: model.id,
     name: model.name,
     attachment: model.attachment,
     reasoning: model.reasoning,
     toolCall: model.toolCall,
-    ...(model.reasoningEfforts === undefined ? {} : { reasoningEfforts: [...model.reasoningEfforts] }),
+    ...(effort && { reasoningEfforts: [...effort.options] }),
     ...(model.temperature === undefined ? {} : { temperature: model.temperature }),
     ...(model.limit === undefined ? {} : {
       limit: {
@@ -91,6 +94,7 @@ export function createDesktopConversationModelParameters(options: Options): Conv
     const model = publicModel(
       account?.catalogProvider?.models.find(item => item.id === selection.modelId) ??
         account?.catalogProvider?.models.find(item => item.id === route?.wireModelId),
+      account?.catalogProvider,
     );
     return { selection, ...(model ? { model } : {}) };
   };

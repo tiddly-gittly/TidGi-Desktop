@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "資源回收筒",
+    "MoveToTrash": "移到資源回收筒",
+    "Restore": "還原對話",
+    "Purge": "永久刪除",
+    "ConfirmPurge": "確定在所有同步裝置上永久刪除此對話？",
+    "TrashTool": "列出、讀取、還原或永久刪除資源回收筒中的對話。僅在使用者明確要求時使用 purge。",
     "Title": "全部對話",
     "Retry": "無法載入對話，重試",
     "Empty": "尚無對話",
@@ -111,7 +117,8 @@
     },
     "Workspace": {
       "Label": "工作區",
-      "Active": "目前啟用的工作區"
+      "Active": "目前啟用的工作區",
+      "None": "無工作區"
     },
     "Rendering": {
       "Source": "原始文字",
@@ -149,7 +156,7 @@
       "KeepRunning": "繼續執行",
       "StopAndRestart": "停止並重新執行",
       "RunOnThisDesktop": "在此桌面端執行",
-      "RunOnThisDesktopWithPeerId": "在此桌面端執行（{{peerId}}）",
+      "OtherDevice": "其他裝置",
       "ThisDevice": "此裝置"
     },
     "ConfigError": {
@@ -461,6 +468,10 @@
     "ModelAdvanced": "進階 API 與模型設定",
     "AgentMessageFormat": "對話渲染格式",
     "AgentMessageFormatDescription": "選擇訊息的顯示方式，並用於後續助理回覆。",
+    "AgentSelectorStyle": "模型選擇器樣式",
+    "AgentSelectorStyleDescription": "將模型、工作區和執行裝置合併到一個選擇框。開啟後可拖曳弧形滾輪、點選或輸入關鍵字搜尋。",
+    "SelectorDropdowns": "經典下拉選單",
+    "SelectorRings": "滾輪選擇器",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "智慧體",
@@ -639,6 +650,7 @@
     "ContextSegments": "有效上下文片段",
     "ContextStats": "有效上下文統計",
     "Edit": "提示詞編輯",
+    "EditDescription": "查看這次請求的內容，調整助手和提示詞。",
     "EditorModeTabs": "提示詞編輯模式分頁",
     "Enabled": "啟用",
     "EnterFullScreen": "進入全螢幕",

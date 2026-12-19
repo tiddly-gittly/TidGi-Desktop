@@ -219,8 +219,8 @@ describe('ProviderConfig', () => {
     await user.type(screen.getByTestId('model-max-output-input'), '8192');
     await user.click(screen.getByRole('checkbox', { name: 'Preference.Reasoning' }));
     await user.click(screen.getByRole('checkbox', { name: 'Preference.StructuredOutput' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Preference.ReasoningEffortMinimal' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Preference.ReasoningEffortHigh' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Minimal' }));
+    await user.click(screen.getByRole('checkbox', { name: 'High' }));
     await user.click(screen.getByTestId('save-new-model-button'));
 
     await waitFor(() => {

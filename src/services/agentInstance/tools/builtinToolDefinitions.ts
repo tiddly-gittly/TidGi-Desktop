@@ -3,6 +3,7 @@ import type { ToolDefinition } from 'memeloop';
 import { alarmClockDefinition } from './alarmClock';
 import { askQuestionDefinition } from './askQuestion';
 import { backlinksDefinition } from './backlinks';
+import { conversationTrashDefinition } from './conversationTrash';
 import { editAgentDefinitionDefinition } from './editAgentDefinition';
 import { editTiddlerDefinition } from './editTiddler';
 import { getErrorsDefinition } from './getErrors';
@@ -30,6 +31,7 @@ export const desktopBuiltinToolDefinitions: readonly ToolDefinition[] = Object.f
   mcpDefinition,
   summaryDefinition,
   alarmClockDefinition,
+  conversationTrashDefinition,
   editAgentDefinitionDefinition,
   askQuestionDefinition,
   backlinksDefinition,

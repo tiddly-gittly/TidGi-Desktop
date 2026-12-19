@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "回收站",
+    "MoveToTrash": "移到回收站",
+    "Restore": "恢复会话",
+    "Purge": "彻底删除",
+    "ConfirmPurge": "彻底删除这条会话？此操作会同步至所有关联设备，删除后无法恢复。",
+    "TrashTool": "查看、读取、恢复或彻底删除回收站中的会话。仅在用户明确要求彻底删除时使用 purge。",
     "Title": "全部会话",
     "Retry": "无法加载会话，重试",
     "Empty": "暂无会话",
@@ -111,7 +117,8 @@
     },
     "Workspace": {
       "Label": "工作区",
-      "Active": "当前激活的工作区"
+      "Active": "当前激活的工作区",
+      "None": "无工作区"
     },
     "Rendering": {
       "Source": "源文本",
@@ -149,7 +156,7 @@
       "KeepRunning": "继续运行",
       "StopAndRestart": "停止并重新运行",
       "RunOnThisDesktop": "在此桌面端运行",
-      "RunOnThisDesktopWithPeerId": "在此桌面端运行（{{peerId}}）",
+      "OtherDevice": "其他设备",
       "ThisDevice": "此设备"
     },
     "ConfigError": {
@@ -462,6 +469,10 @@
     "ModelAdvanced": "高级 API 与模型设置",
     "AgentMessageFormat": "对话渲染格式",
     "AgentMessageFormatDescription": "选择消息的显示方式，并用于后续助手回复。",
+    "AgentSelectorStyle": "模型选择器样式",
+    "AgentSelectorStyleDescription": "将模型、工作区和执行设备合并到一个选择框。点开后可拖动弧形滚轮、点选或输入关键词搜索。",
+    "SelectorDropdowns": "经典下拉框",
+    "SelectorRings": "滚轮选择器",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "智能体",
@@ -640,6 +651,7 @@
     "ContextSegments": "有效上下文片段",
     "ContextStats": "有效上下文统计",
     "Edit": "提示词编辑",
+    "EditDescription": "查看本次请求的内容，调整助手和提示词。",
     "EditorModeTabs": "提示词编辑模式标签页",
     "Enabled": "启用",
     "EnterFullScreen": "进入全屏",

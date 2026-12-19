@@ -1,5 +1,5 @@
 import { InputLabel as InputLabelRaw, ListItem as ListItemRaw, Paper as PaperRaw, TextField as TextFieldRaw, Typography } from '@mui/material';
-import { keyframes, styled } from '@mui/material/styles';
+import { styled } from '@mui/material/styles';
 import { ReactNode } from 'react';
 
 export const Paper = styled(PaperRaw)`
@@ -26,20 +26,8 @@ export const PageInner = styled('div')`
   box-sizing: border-box;
 `;
 
-const animateMoveFromRight = keyframes`
-  from {
-    transform: translate3d(40px, 0, 0);
-    opacity: 0;
-  }
-
-  to {
-    transform:translate3d(0px, 0, 0);
-    opacity: 1;
-  }
-`;
 export const SectionTitle = styled((props: { children?: ReactNode } & React.ComponentProps<typeof Typography>) => <Typography variant='subtitle2' {...props} />)`
   padding-left: 0px !important;
-  animation: ${animateMoveFromRight} 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 `;
 
 export const TextField = styled((props: React.ComponentProps<typeof TextFieldRaw>) => <TextFieldRaw variant='standard' {...props} />)`

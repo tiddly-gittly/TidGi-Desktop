@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "Trash",
+    "MoveToTrash": "Move to trash",
+    "Restore": "Restore",
+    "Purge": "Delete permanently",
+    "ConfirmPurge": "Permanently delete this conversation on all synced devices?",
+    "TrashTool": "List, read, restore or permanently delete conversations in the trash. Use purge only when the user requests permanent deletion.",
     "Title": "All conversations",
     "Retry": "Could not load conversations. Retry",
     "Empty": "No conversations yet",
@@ -111,7 +117,8 @@
     },
     "Workspace": {
       "Label": "Workspace",
-      "Active": "Active workspace"
+      "Active": "Active workspace",
+      "None": "No workspace"
     },
     "Rendering": {
       "Source": "Source",
@@ -149,7 +156,7 @@
       "KeepRunning": "Keep running",
       "StopAndRestart": "Stop and restart",
       "RunOnThisDesktop": "Run on this Desktop",
-      "RunOnThisDesktopWithPeerId": "Run on this Desktop ({{peerId}})",
+      "OtherDevice": "Other device",
       "ThisDevice": "This device"
     },
     "ConfigError": {
@@ -461,6 +468,10 @@
     "ModelAdvanced": "Advanced API and model settings",
     "AgentMessageFormat": "Message rendering",
     "AgentMessageFormatDescription": "Choose how chat messages are displayed and how the assistant formats its replies.",
+    "AgentSelectorStyle": "Model selector style",
+    "AgentSelectorStyleDescription": "The wheel picker combines the model, workspace and device in one control. Open it to scroll, drag, click an option or type to search.",
+    "SelectorDropdowns": "Classic dropdowns",
+    "SelectorRings": "Wheel picker",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "AI Agent",
@@ -639,6 +650,7 @@
     "ContextSegments": "Effective context segments",
     "ContextStats": "Effective context statistics",
     "Edit": "Edit",
+    "EditDescription": "Preview the request and change the assistant or prompt.",
     "EditorModeTabs": "Prompt editor mode tabs",
     "Enabled": "enable",
     "EnterFullScreen": "Enter full screen",

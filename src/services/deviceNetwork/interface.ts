@@ -15,6 +15,7 @@ import type {
   SyncResult,
   TrustedDeviceRecord,
 } from 'memeloop';
+import type { PendingSettings, SettingsOffer } from 'memeloop';
 import type { createDeviceModelStreamHandler, DeviceCloudConnectionSnapshot, SharedModelAccount } from 'memeloop/device-network';
 import type { BehaviorSubject } from 'rxjs';
 import type { DeviceNetworkListenPorts } from './listenPorts';
@@ -33,6 +34,9 @@ export interface HostDeviceNetworkPersistedCloudConfiguration {
  * overwritten when DatabaseService flushes its in-memory settings object.
  */
 export interface DeviceNetworkPersistedSettings {
+  deviceNames?: Record<string, DeviceName>;
+  mobileProfiles?: Record<string, MobileProfile>;
+  syncReports?: Record<string, DeviceSyncReport>;
   listenPortsV1?: DeviceNetworkListenPorts;
   /** Generation metadata for the durable, all-or-nothing Cloud trust snapshot. */
   cloudTrustSnapshotV1?: {
@@ -42,6 +46,31 @@ export interface DeviceNetworkPersistedSettings {
   cloudConfigurationV1?: HostDeviceNetworkPersistedCloudConfiguration;
   trustedDevicesV1?: TrustedDeviceRecord[];
   modelSharingV1?: { ownerPeerId: string; peers: string[] };
+}
+
+export interface DeviceName {
+  name: string;
+  updatedAt: number;
+  groupId?: string;
+}
+
+export interface MobileProfile {
+  app: string;
+  fingerprint: string | null;
+}
+
+export interface DirectoryDevice extends Device {
+  groupId?: string;
+  app?: string;
+}
+
+export interface DeviceSyncReport {
+  automatic?: boolean;
+  lastAutomaticAt?: number;
+  attemptedAt?: number;
+  result?: SyncResult;
+  error?: string;
+  running?: boolean;
 }
 
 /** Host-only runtime injection points for Core's device-network service. */
@@ -101,6 +130,14 @@ export interface IDeviceNetworkService extends Omit<CoreDeviceNetworkService, 'o
   authorizeAgentRpc(request: Pick<Parameters<DeviceRpcHandler>[0], 'remotePeerId' | 'presentedGrant'>): Promise<boolean>;
   getCloudConnectionStatus(): Promise<DeviceCloudConnectionStatus>;
   createPairingInvite(): Promise<string>;
+  listSshTargets(): Promise<string[]>;
+  pairViaSsh(target: string): Promise<string>;
+  renameDevice(peerId: string, name: string): Promise<void>;
+  groupDevice(peerId: string, targetPeerId: string | null): Promise<void>;
+  setAutomaticSync(peerId: string, enabled: boolean): Promise<void>;
+  syncReports$: BehaviorSubject<Record<string, DeviceSyncReport>>;
+  pendingSettings$: BehaviorSubject<PendingSettings[]>;
+  dismissSettings(peerId: string, kind: SettingsOffer['kind']): Promise<void>;
   requestPairingFromInvite(serialized: string): Promise<PairingSession>;
   clearCloudConfiguration(): Promise<void>;
   configureCloud(config: { cloudUrl: string; accessToken: string }): Promise<void>;
@@ -122,6 +159,14 @@ export const DeviceNetworkServiceIPCDescriptor = {
     getLocalIdentity: ProxyPropertyType.Function,
     getCloudConnectionStatus: ProxyPropertyType.Function,
     createPairingInvite: ProxyPropertyType.Function,
+    listSshTargets: ProxyPropertyType.Function,
+    pairViaSsh: ProxyPropertyType.Function,
+    renameDevice: ProxyPropertyType.Function,
+    groupDevice: ProxyPropertyType.Function,
+    setAutomaticSync: ProxyPropertyType.Function,
+    syncReports$: ProxyPropertyType.Value$,
+    pendingSettings$: ProxyPropertyType.Value$,
+    dismissSettings: ProxyPropertyType.Function,
     requestPairingFromInvite: ProxyPropertyType.Function,
     clearCloudConfiguration: ProxyPropertyType.Function,
     listDevices: ProxyPropertyType.Function,

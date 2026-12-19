@@ -44,7 +44,7 @@ function makeEntity(overrides: Partial<ScheduledTaskEntity> = {}): ScheduledTask
     ...overrides,
     executionRevision: overrides.executionRevision ?? 0,
     state: overrides.state ?? 'active',
-    executionNodeId: overrides.executionNodeId ?? 'local',
+    executionNodeId: overrides.executionNodeId ?? 'peer-desktop',
     executionNodeLabel: overrides.executionNodeLabel,
     originNodeId: overrides.originNodeId ?? 'local',
   };
@@ -207,14 +207,17 @@ describe('ScheduledTaskManager', () => {
       expect(repo.save).not.toHaveBeenCalled();
     });
 
-    it('rejects volatile preview conversations even when callers provide definition and name', async () => {
+    it.each([
+      ['volatile', 'scheduled_task_volatile_agent'],
+      ['closed', 'scheduled_task_agent_unavailable'],
+    ])('excludes %s conversations from scheduling', async (flag, reason) => {
       const repo = makeRepo();
       const service = makeAgentService();
       vi.mocked(service.getAgentMetadata).mockResolvedValue({
         id: 'preview-agent',
         agentDefId: 'definition-1',
         name: 'Preview',
-        volatile: true,
+        [flag]: true,
       } as never);
       manager.initScheduledTaskManager(repo, service, localIdentity);
 
@@ -223,7 +226,7 @@ describe('ScheduledTaskManager', () => {
         agentDefinitionId: 'definition-1',
         name: 'Must not survive preview cleanup',
         schedule: { kind: 'cron', expression: '* * * * *' },
-      }))).rejects.toThrow('scheduled_task_volatile_agent');
+      }))).rejects.toThrow(reason);
       expect(repo.save).not.toHaveBeenCalled();
     });
 
@@ -288,7 +291,7 @@ describe('ScheduledTaskManager', () => {
         state: 'active',
         runCount: 0,
         lastRunStatus: 'failed',
-        lastError: 'provider unavailable',
+        lastError: expect.stringContaining('messageKey'),
         consecutiveFailures: 1,
       });
       expect(persisted?.nextRetryAt).toBeInstanceOf(Date);
@@ -310,12 +313,15 @@ describe('ScheduledTaskManager', () => {
       await vi.advanceTimersByTimeAsync(61_000);
       expect(await repo.findOne({ where: { id: task.id } })).toMatchObject({
         lastRunStatus: 'failed',
-        lastError: 'temporary provider outage',
+        lastError: expect.stringContaining('messageKey'),
         consecutiveFailures: 1,
         runCount: 0,
       });
 
       await vi.advanceTimersByTimeAsync(60_000);
+      const requests = sendMessage.mock.calls.map(([request]) => (request as { provenance: { requestId: string; turnId: string } }).provenance);
+      expect(requests[0].turnId).toBe(requests[1].turnId);
+      expect(requests[0].requestId).not.toBe(requests[1].requestId);
       expect(await repo.findOne({ where: { id: task.id } })).toMatchObject({
         lastRunStatus: 'succeeded',
         lastError: null,
@@ -492,7 +498,7 @@ describe('ScheduledTaskManager', () => {
           });
         }
         const afterMutation = await repo.findOne({ where: { id: task.id } });
-        expect(afterMutation?.executionRevision).toBe(1);
+        expect(afterMutation?.executionRevision).toBeGreaterThan(task.executionRevision ?? 0);
         pendingWrite.resolve(undefined);
         await vi.advanceTimersByTimeAsync(180_000);
         expect(await repo.findOne({ where: { id: task.id } })).toEqual(afterMutation);
@@ -553,7 +559,7 @@ describe('ScheduledTaskManager', () => {
         }
         await vi.advanceTimersByTimeAsync(0);
         const afterMutation = await repo.findOneByOrFail({ id: task.id });
-        expect(afterMutation.executionRevision).toBe(1);
+        expect(afterMutation.executionRevision).toBeGreaterThan(task.executionRevision ?? 0);
         pendingWrite.resolve(undefined);
         await vi.advanceTimersByTimeAsync(180_000);
         expect(await repo.findOneByOrFail({ id: task.id })).toEqual(afterMutation);
@@ -653,9 +659,7 @@ describe('ScheduledTaskManager', () => {
       const agentService = makeAgentService();
       manager.initScheduledTaskManager(repo, agentService, localIdentity);
 
-      // All non-volatile
-      const isVolatile = vi.fn(async () => false);
-      await manager.restoreScheduledTasks(repo, isVolatile);
+      await manager.restoreScheduledTasks(async () => true);
 
       // Paused rows remain visible in the Core default page, but only active
       // rows are eligible for timer restoration.
@@ -681,7 +685,7 @@ describe('ScheduledTaskManager', () => {
       const sendMessage = vi.fn().mockResolvedValue(undefined);
       manager.initScheduledTaskManager(repo, makeAgentService(sendMessage), localIdentity);
 
-      await manager.restoreScheduledTasks(repo, async () => false);
+      await manager.restoreScheduledTasks(async () => true);
       await vi.advanceTimersByTimeAsync(29_999);
       expect(sendMessage).not.toHaveBeenCalled();
       expect(await repo.findOneByOrFail({ id: task.id })).toMatchObject({
@@ -706,8 +710,7 @@ describe('ScheduledTaskManager', () => {
       const sendMessage = vi.fn().mockResolvedValue(undefined);
       manager.initScheduledTaskManager(repo, makeAgentService(sendMessage), localIdentity);
 
-      const isVolatile = vi.fn(async (id: string) => id === 'volatile-agent');
-      await manager.restoreScheduledTasks(repo, isVolatile);
+      await manager.restoreScheduledTasks(async id => id !== 'volatile-agent');
 
       // It remains queryable as persisted metadata, but no local timer was
       // installed for a volatile preview/sub-agent instance.

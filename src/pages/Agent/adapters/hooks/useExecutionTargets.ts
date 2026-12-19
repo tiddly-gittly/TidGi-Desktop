@@ -25,7 +25,7 @@ interface SendExecutionMessageOptions {
 export function useExecutionTargets(agent: AgentRuntimeView | null) {
   const { t } = useTranslation('agent');
   const [runtime, setRuntime] = useState<Awaited<ReturnType<typeof getDesktopExecutionRuntime>>>();
-  const [agentLoopDevices, setAgentLoopDevices] = useState<Device[]>([]);
+  const [devices, setDevices] = useState<Device[]>([]);
   const [observedSnapshot, setObservedSnapshot] = useState<RemoteAgentExecutionSnapshot>();
   const [initializationError, setInitializationError] = useState<Error>();
   const agentId = agent?.id;
@@ -49,7 +49,7 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
   useEffect(() => {
     if (!runtime) return;
     const subscription = window.observables.deviceNetwork.devices$.subscribe(devices => {
-      setAgentLoopDevices(devices.filter(device => device.peerId !== runtime.peerId && device.trusted && device.capabilities.agentLoop));
+      setDevices(devices.filter(device => device.peerId !== runtime.peerId));
     });
     return () => {
       subscription.unsubscribe();
@@ -69,23 +69,33 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
     });
   }, [agentId, executionPeerId, running, runtime]);
 
-  const executionTargets = useMemo<AgentExecutionTarget[]>(() => [
-    {
+  const executionTargets = useMemo<AgentExecutionTarget[]>(() => {
+    const targets: AgentExecutionTarget[] = [{
       value: LOCAL_EXECUTION_TARGET,
       label: t('Chat.ExecutionTarget.ThisDevice'),
-      description: runtime
-        ? t('Chat.ExecutionTarget.RunOnThisDesktopWithPeerId', { peerId: runtime.peerId })
-        : t('Chat.ExecutionTarget.RunOnThisDesktop'),
-    },
-    ...agentLoopDevices.map(device => ({
-      value: { kind: 'remote' as const, peerId: device.peerId },
-      label: device.displayName,
-      description: t('Chat.ExecutionTarget.RemoteDeviceDescription', {
-        platform: t(`Chat.ExecutionTarget.Platform.${device.platform}`),
-        reachability: t(`Chat.ExecutionTarget.Reachability.${device.reachability.state}`),
-      }),
-    })),
-  ], [agentLoopDevices, runtime, t]);
+      description: t('Chat.ExecutionTarget.RunOnThisDesktop'),
+    }];
+    for (const device of devices) {
+      if (!device.trusted || !device.capabilities.agentLoop) continue;
+      targets.push({
+        value: { kind: 'remote', peerId: device.peerId },
+        label: device.displayName,
+        description: t('Chat.ExecutionTarget.RemoteDeviceDescription', {
+          platform: t(`Chat.ExecutionTarget.Platform.${device.platform}`),
+          reachability: t(`Chat.ExecutionTarget.Reachability.${device.reachability.state}`),
+        }),
+      });
+    }
+    if (activeExecutionTarget.kind === 'remote' && !targets.some(target => executionTargetsEqual(target.value, activeExecutionTarget))) {
+      const host = devices.find(device => device.peerId === activeExecutionTarget.peerId);
+      targets.push({
+        value: activeExecutionTarget,
+        label: host?.displayName || t('Chat.ExecutionTarget.OtherDevice'),
+        disabled: true,
+      });
+    }
+    return targets;
+  }, [activeExecutionTarget, devices, t]);
 
   const requireExecutionContext = useCallback(() => {
     if (!agent?.id || !agent.agentDefId || !runtime) throw new Error(t('Chat.ExecutionTarget.NoActiveAgent'));

@@ -1,10 +1,10 @@
 import { ListItemText } from '@/components/ListItem';
 import TuneIcon from '@mui/icons-material/Tune';
 import { Alert, Button, List } from '@mui/material';
-import { hasUsableProviderCredentialReference } from '@services/externalAPI/providerCredentials';
+import { modelOptionsForAssignment } from '@services/externalAPI/modelAssignments';
 import { defaultModelFields } from '@services/preferences/definitions/defaultModels';
 import type { ICustomSectionProps } from '@services/preferences/definitions/types';
-import type { AgentModelConfig, ModelAssignments, ModelCatalogModel, ProviderAccountConfig } from 'memeloop';
+import type { AgentModelConfig, ModelAssignments } from 'memeloop';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ListItemVertical, Paper, SectionTitle } from '../../PreferenceComponents';
@@ -97,38 +97,4 @@ export function DefaultModels({ sectionRef }: ICustomSectionProps): React.JSX.El
       />
     </>
   );
-}
-
-function modelOptionsForAssignment(
-  accounts: readonly ProviderAccountConfig[],
-  assignment: keyof ModelAssignments,
-) {
-  return accounts.filter(account => account.enabled !== false && hasUsableProviderCredentialReference(account)).flatMap(account =>
-    account.models.flatMap(route => {
-      const model = account.catalogProvider?.models.find(candidate => candidate.id === route.modelId || candidate.id === route.wireModelId);
-      return supportsAssignment(model, assignment) ? [[account, route, model] as const] : [];
-    })
-  );
-}
-
-function supportsAssignment(
-  model: ModelCatalogModel | undefined,
-  assignment: keyof ModelAssignments,
-): boolean {
-  if (model === undefined) return assignment === 'default' || assignment === 'free';
-  const inputs = new Set(model.modalities?.input ?? []);
-  const outputs = new Set(model.modalities?.output ?? []);
-  switch (assignment) {
-    case 'default':
-    case 'free':
-      return inputs.has('text') && outputs.has('text');
-    case 'embedding':
-      return /embed/i.test(model.id) || /embed/i.test(model.name);
-    case 'speech':
-      return outputs.has('audio');
-    case 'imageGeneration':
-      return outputs.has('image');
-    case 'transcriptions':
-      return inputs.has('audio') && outputs.has('text');
-  }
 }

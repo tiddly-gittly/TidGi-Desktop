@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "ゴミ箱",
+    "MoveToTrash": "ゴミ箱に移動",
+    "Restore": "復元",
+    "Purge": "完全に削除",
+    "ConfirmPurge": "同期中のすべての端末からこの会話を完全に削除しますか？",
+    "TrashTool": "ゴミ箱の会話を一覧表示、閲覧、復元、完全に削除します。明示的な依頼がある場合のみ purge を使用します。",
     "Title": "すべての会話",
     "Retry": "会話を読み込めませんでした。再試行",
     "Empty": "会話はまだありません",
@@ -111,7 +117,8 @@
     },
     "Workspace": {
       "Label": "ワークスペース",
-      "Active": "アクティブなワークスペース"
+      "Active": "アクティブなワークスペース",
+      "None": "ワークスペースなし"
     },
     "Rendering": {
       "Source": "ソース",
@@ -149,7 +156,7 @@
       "KeepRunning": "実行を続ける",
       "StopAndRestart": "停止して再開",
       "RunOnThisDesktop": "このデスクトップで実行",
-      "RunOnThisDesktopWithPeerId": "このデスクトップで実行（{{peerId}}）",
+      "OtherDevice": "別の端末",
       "ThisDevice": "このデバイス"
     },
     "ConfigError": {
@@ -461,6 +468,10 @@
     "ModelAdvanced": "API とモデルの詳細設定",
     "AgentMessageFormat": "会話の表示形式",
     "AgentMessageFormatDescription": "メッセージの表示と、アシスタントの返信に使う形式を選びます。",
+    "AgentSelectorStyle": "モデル選択のスタイル",
+    "AgentSelectorStyleDescription": "ホイール形式ではモデル、ワークスペース、実行デバイスを1つにまとめます。開いてスクロール、ドラッグ、クリックで選択したり、文字を入力して検索したりできます。",
+    "SelectorDropdowns": "従来のドロップダウン",
+    "SelectorRings": "ホイール形式",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "エージェント",
@@ -656,6 +667,7 @@
     "ContextSegments": "有効なコンテキストセグメント",
     "ContextStats": "有効なコンテキスト統計",
     "Edit": "プロンプト編集",
+    "EditDescription": "リクエストの内容を確認し、アシスタントやプロンプトを変更します。",
     "EditorModeTabs": "プロンプト編集モードのタブ",
     "Enabled": "有効化",
     "EnterFullScreen": "全画面表示に入る",

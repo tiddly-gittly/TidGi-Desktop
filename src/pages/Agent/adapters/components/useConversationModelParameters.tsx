@@ -1,10 +1,11 @@
 import { catalogModel, type ScopedAIConfigManagementResult, selectedAccount } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
-import { type ComposerAction, getModelParameterFields, getReasoningEffortLabels, ModelParameterFields } from '@memeloop/react-ui/agent';
+import { type ComposerAction, getModelParameterFields, getReasoningEffortLabels, ModelParameterFields, updateModelParameter } from '@memeloop/react-ui/agent';
 import TuneIcon from '@mui/icons-material/Tune';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import type { AgentModelParameters } from 'memeloop';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ComposerSelector } from './ComposerSelector';
 
 export function useConversationModelParameters(
   configManagement: ScopedAIConfigManagementResult,
@@ -25,7 +26,9 @@ export function useConversationModelParameters(
     setParametersOpen(false);
   }, [parameterContext]);
 
-  const action: ComposerAction | undefined = config && getModelParameterFields(selectedCatalogModel, provider).length > 0
+  const fields = getModelParameterFields(selectedCatalogModel, provider);
+  const effortLabels = getReasoningEffortLabels(i18n.language);
+  const action: ComposerAction | undefined = config && fields.length > 0
     ? {
       id: 'conversation-model-parameters',
       label: t('Preference.ModelParameters'),
@@ -40,6 +43,27 @@ export function useConversationModelParameters(
     : undefined;
   return {
     action,
+    selectors: config
+      ? fields.filter(field => field.key === 'reasoningEffort').map(field => (
+        <ComposerSelector<keyof typeof effortLabels | 'default'>
+          key={field.key}
+          testId='conversation-reasoning-effort'
+          icon={<TuneIcon />}
+          label={t('Preference.ReasoningEffort')}
+          disabled={busy}
+          disableClearable
+          options={['default' as const, ...field.options]}
+          value={config.parameters?.reasoningEffort ?? 'default'}
+          getOptionKey={option => option}
+          getOptionLabel={option => option === 'default' ? t('Preference.ModelDefault') : effortLabels[option]}
+          onChoose={option => {
+            if (!option) return;
+            const next = updateModelParameter(config.parameters ?? {}, field, option === 'default' ? '' : option);
+            void configManagement.handleParametersChange(next).catch(() => undefined);
+          }}
+        />
+      ))
+      : [],
     dialog: parametersOpen && action
       ? (
         <Dialog
@@ -61,7 +85,7 @@ export function useConversationModelParameters(
                 value={parameters}
                 onChange={setParameters}
                 disabled={busy}
-                reasoningEffortLabels={getReasoningEffortLabels(i18n.language)}
+                reasoningEffortLabels={effortLabels}
                 labels={{
                   reasoningEffort: t('Preference.ReasoningEffort'),
                   temperature: t('Preference.Temperature'),

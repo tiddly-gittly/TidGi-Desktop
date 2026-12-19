@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ISectionDefinition } from './types';
 
 const agentMessageFormatSchema = z.enum(['wikitext', 'markdown']);
+const agentSelectorStyleSchema = z.enum(['dropdowns', 'rings']);
 
 export const agentMessageFormatItem = {
   type: 'preference-enum',
@@ -15,6 +16,17 @@ export const agentMessageFormatItem = {
   zod: agentMessageFormatSchema,
 } satisfies ISectionDefinition['items'][number];
 
+export const agentSelectorStyleItem = {
+  type: 'preference-enum',
+  key: 'agentSelectorStyle',
+  titleKey: 'Preference.AgentSelectorStyle',
+  descriptionKey: 'Preference.AgentSelectorStyleDescription',
+  ns: 'agent',
+  enumValues: agentSelectorStyleSchema.options,
+  enumNames: ['Preference.SelectorDropdowns', 'Preference.SelectorRings'],
+  zod: agentSelectorStyleSchema,
+} satisfies ISectionDefinition['items'][number];
+
 export const aiAgentSection: ISectionDefinition = {
   id: 'aiAgent',
   titleKey: 'Preference.AIAgent',
@@ -22,6 +34,7 @@ export const aiAgentSection: ISectionDefinition = {
   Icon: StorageIcon,
   items: [
     agentMessageFormatItem,
+    agentSelectorStyleItem,
     {
       type: 'custom',
       componentId: 'aiAgent.workflows',

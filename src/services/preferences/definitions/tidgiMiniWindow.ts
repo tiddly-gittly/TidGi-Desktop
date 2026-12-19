@@ -1,10 +1,10 @@
-import PhonelinkIcon from '@mui/icons-material/Phonelink';
+import PictureInPictureAltIcon from '@mui/icons-material/PictureInPictureAlt';
 import type { ISectionDefinition } from './types';
 
 export const tidgiMiniWindowSection: ISectionDefinition = {
   id: 'tidgiMiniWindow',
   titleKey: 'Menu.TidGiMiniWindow',
-  Icon: PhonelinkIcon,
+  Icon: PictureInPictureAltIcon,
   items: [
     {
       type: 'custom',

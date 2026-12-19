@@ -16,7 +16,7 @@ const desktopClient: DesktopConversationDirectoryClient = {
   },
 };
 
-export function useConversationDirectory(open: boolean, client = desktopClient) {
+export function useConversationDirectory(open: boolean, client = desktopClient, trash = false) {
   const [page, setPage] = useState<ConversationListPageSuccess>();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -26,9 +26,10 @@ export function useConversationDirectory(open: boolean, client = desktopClient) 
     setLoading(true);
     setFailed(false);
     try {
-      let result = await client.list({ limit: 20, maxBytes: 256 * 1024, ...cursor });
+      const options = { limit: 20, maxBytes: 256 * 1024, ...(trash && { query: { scope: 'trash' as const } }) };
+      let result = await client.list({ ...options, ...cursor });
       if (current !== generation.current) return;
-      if (result.reset) result = await client.list({ limit: 20, maxBytes: 256 * 1024 });
+      if (result.reset) result = await client.list(options);
       if (current !== generation.current) return;
       if (result.reset) throw new Error('conversation_directory_reset');
       setPage(result);
@@ -37,10 +38,11 @@ export function useConversationDirectory(open: boolean, client = desktopClient) 
     } finally {
       if (current === generation.current) setLoading(false);
     }
-  }, [client]);
+  }, [client, trash]);
 
   useEffect(() => {
     if (!open) return;
+    setPage(undefined);
     // The observable sends an initial invalidation, so subscribing also loads
     // the current page without a read/subscribe race.
     const subscription = client.observe(() => {

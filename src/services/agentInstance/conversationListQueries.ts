@@ -13,6 +13,7 @@ interface ConversationListRow {
   avatarJson: string | null;
   shortNameJson: string | null;
   executionPeerIdJson: string | null;
+  lifecycleJson: string | null;
   lastMessagePreview: string | null;
   lastMessageTimestamp: number | null;
   messageCount: number | null;
@@ -45,6 +46,7 @@ function conversationMetaFromRow(row: ConversationListConcreteRow, localNodeId: 
   return {
     conversationId: row.conversationId,
     title: row.title,
+    ...(row.lifecycleJson && { lifecycle: JSON.parse(row.lifecycleJson) as ConversationMeta['lifecycle'] }),
     ...(row.shortNameJson ? { shortName: JSON.parse(row.shortNameJson) as string } : {}),
     ...(row.executionPeerIdJson ? { executionPeerId: JSON.parse(row.executionPeerIdJson) as string } : {}),
     ...(row.avatarJson ? { avatar: JSON.parse(row.avatarJson) as ConversationMeta['avatar'] } : {}),
@@ -76,6 +78,7 @@ export async function getConversationMeta(
   }
   const rows = await dataSource.query<ConversationListConcreteRow[]>(
     `SELECT instance.id AS conversationId,
+       (SELECT valueJson FROM conversation_metadata_fields WHERE conversationId = instance.id AND field = 'lifecycle') AS lifecycleJson,
        COALESCE(instance.name, instance.agentDefId) AS title,
        COALESCE(timeline.lastMessagePreview, '') AS lastMessagePreview,
        COALESCE(timeline.lastMessageTimestamp, 0) AS lastMessageTimestamp,
@@ -167,7 +170,11 @@ export async function getConversationListPage(
     }
   }
 
-  const filters = ['instance.volatile = 0', 'instance.closed = 0'];
+  const filters = ['instance.volatile = 0'];
+  if (query.scope === 'trash') {
+    filters.push(`instance.closed = 1 AND NOT EXISTS (SELECT 1 FROM conversation_metadata_fields AS state
+      WHERE state.conversationId = instance.id AND state.field = 'lifecycle' AND json_extract(state.valueJson, '$.state') = 'purged')`);
+  } else if (query.scope !== 'sync') filters.push('instance.closed = 0');
   const parameters: Array<string | number> = [];
   if (query.conversationIds !== undefined) {
     filters.push('instance.id IN (SELECT value FROM json_each(?))');
@@ -222,6 +229,7 @@ export async function getConversationListPage(
        WHERE ${filters.slice(0, filters.length - (cursor ? 1 : 0)).join(' AND ')}
      )
      SELECT filtered.id AS conversationId,
+       (SELECT valueJson FROM conversation_metadata_fields WHERE conversationId = filtered.id AND field = 'lifecycle') AS lifecycleJson,
        COALESCE(filtered.name, filtered.agentDefId) AS title,
        filtered.lastMessagePreview, filtered.lastMessageTimestamp,
        filtered.messageCount,

@@ -1,4 +1,5 @@
 export const CLOUD_HEARTBEAT_INTERVAL_MS = 60_000;
+export const DEVICE_SYNC_INTERVAL_MS = 60_000;
 
 export const CLOUD_DEVICE_FRESHNESS_MS = 3 * 60_000;
 

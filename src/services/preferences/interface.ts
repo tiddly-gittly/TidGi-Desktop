@@ -32,7 +32,9 @@ export interface INetworkProxyPreferences {
  */
 export interface IPreferences {
   agentMessageFormat: 'wikitext' | 'markdown';
+  agentSelectorStyle: 'dropdowns' | 'rings';
   agentWorkflowSettings: Record<string, WorkflowSettings>;
+  sharedModelShortcuts: Record<string, string[]>;
   agentInboxPreviewChars: number;
   mainAgentConversationId: string;
   aiGenerateBackupTitle: boolean;
@@ -89,6 +91,7 @@ export interface IPreferences {
 
 export enum PreferenceSections {
   developers = 'developers',
+  devices = 'devices',
   downloads = 'downloads',
   general = 'general',
   languages = 'languages',

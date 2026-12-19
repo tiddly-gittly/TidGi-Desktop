@@ -1,8 +1,10 @@
 import type { AgentExecutionTarget } from '@memeloop/react-ui/chat';
-import { Autocomplete, Box, createFilterOptions, TextField, Typography } from '@mui/material';
+import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
+import { Box, createFilterOptions, Typography } from '@mui/material';
 import type { RemoteAgentExecutionTarget } from 'memeloop';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { ComposerSelector } from './ComposerSelector';
 
 interface Props {
   targets: readonly AgentExecutionTarget[];
@@ -25,9 +27,10 @@ export function ExecutionTargetAutocomplete({ targets, active, disabled, onChang
   // Discovery may lose a peer while the coordinator still routes this conversation there.
   const value = selected ?? (active.kind === 'remote' ? { value: active, label: active.peerId, disabled: true } : null);
   return (
-    <Autocomplete<AgentExecutionTarget, false, boolean>
-      size='small'
-      autoHighlight
+    <ComposerSelector<AgentExecutionTarget>
+      icon={<DevicesOutlinedIcon />}
+      label={t('Chat.ExecutionTarget.Label')}
+      testId='conversation-execution-target-select'
       disableClearable
       disabled={disabled}
       options={selected || !value ? targets : [value, ...targets]}
@@ -35,20 +38,13 @@ export function ExecutionTargetAutocomplete({ targets, active, disabled, onChang
       getOptionKey={target => targetKey(target.value)}
       getOptionLabel={target => target.label}
       getOptionDisabled={target => !!target.disabled}
-      isOptionEqualToValue={(a, b) => targetKey(a.value) === targetKey(b.value)}
       filterOptions={filterTargets}
-      noOptionsText={t('Agent.Attachment.NoOptions')}
-      openText={t('translation:Open')}
-      closeText={t('ContextMenu.Close')}
-      data-testid='conversation-execution-target-select'
-      sx={{ width: 160 }}
-      onChange={(_event, target) => {
+      onChoose={target => {
         if (!target || target.disabled || targetKey(target.value) === targetKey(active)) return;
         void onChange(target.value).catch((error: unknown) => {
           void window.service.native.log('error', 'Failed to select execution target', { error });
         });
       }}
-      renderInput={props => <TextField {...props} label={t('Chat.ExecutionTarget.Label')} />}
       renderOption={({ key, ...props }, target) => (
         <Box
           component='li'

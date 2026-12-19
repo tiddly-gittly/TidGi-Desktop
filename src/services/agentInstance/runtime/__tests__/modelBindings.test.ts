@@ -1,4 +1,4 @@
-import type { ILLMProvider, ProviderAccountConfig } from 'memeloop';
+import type { ProviderAccountConfig } from 'memeloop';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { container } from '@services/container';
@@ -55,7 +55,6 @@ describe('createDesktopModelBindings', () => {
       wireModelId: 'deepseek/v4',
       apiMode: 'chat-completions',
     });
-    expect(bindings.fallbackProvider.name).toBe('test-provider');
     expect(bindings.defaultModelConfig).not.toHaveProperty('apiKey');
     expect(bindings.defaultModelConfig).not.toHaveProperty('baseURL');
   });
@@ -98,8 +97,6 @@ describe('createDesktopModelBindings', () => {
 
     expect(bindings.registry.list()).toEqual([]);
     expect(bindings.defaultModelConfig).toBeUndefined();
-    expect(bindings.fallbackProvider.name).toBe('desktop-unconfigured');
-    expect(bindings.fallbackProvider).toSatisfy((provider: ILLMProvider) => typeof provider.chat === 'function');
   });
 
   it('uses the title model and preserves user-specified context limits over the catalog', async () => {
@@ -121,6 +118,14 @@ describe('createDesktopModelBindings', () => {
       wireModelId: 'vendor/small',
       limit: { context: 258_000, output: 8192 },
     });
+  });
+
+  it('keeps a paired default on a host without accounts and never substitutes a local title model', async () => {
+    const remote = { providerId: 'shared', modelId: 'small', ownerPeerId: 'sender' };
+    vi.spyOn(externalAPIService, 'getProviderAccounts').mockResolvedValue([]);
+    vi.spyOn(externalAPIService, 'getAIConfig').mockResolvedValue({ default: remote, free: remote });
+    await expect(createDesktopModelBindings(externalAPIService)).resolves.toMatchObject({ defaultModelConfig: remote });
+    await expect(resolveDesktopSmallModelRoute(externalAPIService)).rejects.toThrow('peer_model_route_unavailable');
   });
 
   it('uses the configured default only if there is no title model', async () => {
@@ -160,6 +165,5 @@ describe('createDesktopModelBindings', () => {
 
     expect(bindings.registry.list()).toEqual([]);
     expect(bindings.defaultModelConfig).toBeUndefined();
-    expect(bindings.fallbackProvider.name).toBe('desktop-unconfigured');
   });
 });

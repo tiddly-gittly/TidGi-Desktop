@@ -586,7 +586,8 @@ describe('DeviceNetwork Cloud configuration', () => {
     authStore.set('provider.unrelated', 'provider-token');
 
     const first = new DeviceNetworkService({} as never, database);
-    const created = await first.getLocalIdentity();
+    const [created, concurrent] = await Promise.all([first.getLocalIdentity(), first.getLocalIdentity()]);
+    expect(concurrent.peerId).toBe(created.peerId);
     const serializedIdentity = authStore.secrets.get('device-network.identity.v1');
 
     expect(serializedIdentity).toBeTypeOf('string');
@@ -596,6 +597,10 @@ describe('DeviceNetwork Cloud configuration', () => {
     expect(authStore.secrets.get('provider.unrelated')).toBe('provider-token');
 
     const reloaded = new DeviceNetworkService({} as never, database);
+    authStore.set('device-network.identity.v1', '{}');
+    await expect(reloaded.getLocalIdentity()).rejects.toThrow('invalid_device_identity');
+    expect(authStore.get('device-network.identity.v1')).toBe('{}');
+    authStore.set('device-network.identity.v1', serializedIdentity!);
     await expect(reloaded.getLocalIdentity()).resolves.toMatchObject({
       peerId: created.peerId,
       publicKeyMultibase: created.publicKeyMultibase,

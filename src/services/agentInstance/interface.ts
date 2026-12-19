@@ -293,6 +293,8 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
    * @param agentId Agent instance ID
    */
   deleteAgent(agentId: string): Promise<void>;
+  restoreConversation(agentId: string): Promise<void>;
+  purgeConversation(agentId: string): Promise<void>;
 
   /**
    * Irreversibly discard one renderer preview and its disposable conversation
@@ -443,6 +445,8 @@ export const AgentInstanceServiceIPCDescriptor = {
     closeAgent: ProxyPropertyType.Function,
     createAgent: ProxyPropertyType.Function,
     deleteAgent: ProxyPropertyType.Function,
+    restoreConversation: ProxyPropertyType.Function,
+    purgeConversation: ProxyPropertyType.Function,
     discardVolatileAgentPreview: ProxyPropertyType.Function,
     commitAgentAttachmentUpload: ProxyPropertyType.Function,
     getAgentMetadata: ProxyPropertyType.Function,

@@ -20,7 +20,7 @@ import type { IWindowService } from '@services/windows/interface';
 import type { IWorkspace, IWorkspaceService } from '@services/workspaces/interface';
 import { wikiWorkspaceDefaultValues } from '@services/workspaces/interface';
 import type { IWorkspaceViewService } from '@services/workspacesView/interface';
-import type { Device, ModelAssignments, PairingSession, PortableLlmStreamPart, ProviderAccountConfig } from 'memeloop';
+import type { Device, ModelAssignments, PairingSession, PendingSettings, PortableLlmStreamPart, ProviderAccountConfig } from 'memeloop';
 import { BehaviorSubject } from 'rxjs';
 import { vi } from 'vitest';
 
@@ -131,6 +131,8 @@ export const serviceInstances: {
     listModelSharingPeers: vi.fn().mockResolvedValue([]),
     setModelSharing: vi.fn().mockResolvedValue(undefined),
     createPairingInvite: vi.fn().mockResolvedValue('{}'),
+    listSshTargets: vi.fn().mockResolvedValue([]),
+    pairViaSsh: vi.fn().mockResolvedValue('123456'),
     requestPairingFromInvite: vi.fn().mockResolvedValue(undefined),
     requestLocalPairing: vi.fn().mockResolvedValue(undefined),
     acceptPairing: vi.fn().mockResolvedValue(undefined),
@@ -146,6 +148,9 @@ export const serviceInstances: {
     syncWithDevice: vi.fn().mockResolvedValue(undefined),
     cloudStatus$: new BehaviorSubject<DeviceCloudConnectionStatus>(createInitialDeviceCloudConnectionStatus()),
     devices$: new BehaviorSubject<Device[]>([]),
+    syncReports$: new BehaviorSubject<Record<string, import('@services/deviceNetwork/interface').DeviceSyncReport>>({}),
+    pendingSettings$: new BehaviorSubject<PendingSettings[]>([]),
+    dismissSettings: vi.fn().mockResolvedValue(undefined),
     pairingSessions$: new BehaviorSubject<PairingSession[]>([]),
   },
   externalAPI: {

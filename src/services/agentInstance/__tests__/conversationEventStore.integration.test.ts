@@ -769,6 +769,15 @@ describe('Desktop canonical conversation event store', () => {
         },
         summary: { turnId: 'rank-summary-turn', content: 'bounded summary' },
       },
+      {
+        kind: 'omitted',
+        eventId: 'rank-local-tool',
+        conversationId: 'conversation',
+        originNodeId: 'rank-control',
+        originSequence: 4,
+        lamportClock: 10_003,
+        timestamp: 52,
+      },
     ]);
     const [integrity] = await dataSource.query<Array<{ checkpoints: number; mismatches: number }>>(
       `WITH ranked AS (

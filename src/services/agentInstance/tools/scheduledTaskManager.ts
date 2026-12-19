@@ -1,17 +1,10 @@
 /**
- * ScheduledTaskManager — Unified scheduling engine replacing the separate heartbeatManager and alarmClock modules.
- *
- * User-created tasks use one of two explicit schedule kinds:
- *   - "at": run once at a specific ISO datetime
- *   - "cron": recurring schedule with an optional IANA timezone
- *
- * All tasks are persisted to ScheduledTaskEntity so they survive app restarts.
- * Volatile agent instances (sub-agents / preview) are never scheduled.
- * Active-hours filtering skips runs outside the configured window.
+ * Desktop task persistence and management. Core owns occurrence planning,
+ * active hours and retries. Heartbeats follow the local assistant definition.
  */
 
 import { Cron } from 'croner';
-import { previewScheduledTaskCron } from 'memeloop';
+import { previewScheduledTaskCron, withinActiveHours } from 'memeloop';
 import type {
   AgentManagementCallOptions,
   CreateScheduledTaskInput,
@@ -25,11 +18,11 @@ import type {
 import { nanoid } from 'nanoid';
 import { In, Repository } from 'typeorm';
 
-import { MAX_TIMER_DELAY_MS, SCHEDULE_RETRY_BASE_MS, SCHEDULE_RETRY_MAX_MS } from '@/constants/agent';
 import { withAgentTransaction } from '@services/database/agentTransaction';
 import { ScheduledTaskEntity } from '@services/database/schema/agent';
 import { logger } from '@services/libs/log';
 import type { IAgentInstanceService } from '../interface';
+import { desktopScheduledExecution } from './scheduledExecution';
 
 interface DurableScheduledTaskPagePosition {
   updatedAt: string;
@@ -48,43 +41,11 @@ export type { CreateScheduledTaskInput, ScheduledTask } from 'memeloop';
 
 interface RuntimeEntry {
   task: Pick<ScheduledTaskEntity, 'id' | 'agentInstanceId'>;
-  /** croner Cron instance (only for cron-kind tasks) */
-  cronJob?: InstanceType<typeof Cron>;
-  /** setTimeout handle for one-shot tasks and the next heartbeat. */
+  /** Pending heartbeat. */
   timeoutHandle?: ReturnType<typeof setTimeout>;
 }
 
 // ─── Utility helpers ──────────────────────────────────────────────────────────
-
-function minutesInTimezone(date: Date, timezone?: string): number {
-  if (!timezone) return date.getHours() * 60 + date.getMinutes();
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date);
-  const hour = Number(parts.find(part => part.type === 'hour')?.value);
-  const minute = Number(parts.find(part => part.type === 'minute')?.value);
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) throw new Error('scheduled_task_invalid_timezone');
-  return hour * 60 + minute;
-}
-
-function isWithinActiveHours(task: ScheduledTaskEntity, now = new Date()): boolean {
-  if (!task.activeHoursStart || !task.activeHoursEnd) return true;
-  const timezone = task.schedule.kind === 'cron' ? task.schedule.timezone : undefined;
-  const currentMinutes = minutesInTimezone(now, timezone);
-
-  const parseTime = (t: string): number => {
-    const [h, m] = t.split(':').map(Number);
-    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
-  };
-
-  const start = parseTime(task.activeHoursStart);
-  const end = parseTime(task.activeHoursEnd);
-  if (start <= end) return currentMinutes >= start && currentMinutes <= end;
-  return currentMinutes >= start || currentMinutes <= end;
-}
 
 function entityToScheduledTask(entity: ScheduledTaskEntity): ScheduledTask {
   return {
@@ -123,6 +84,7 @@ function entityToScheduledTask(entity: ScheduledTaskEntity): ScheduledTask {
 // ─── Manager ─────────────────────────────────────────────────────────────────
 
 const activeEntries = new Map<string, RuntimeEntry>();
+let execution: ReturnType<typeof desktopScheduledExecution> | undefined;
 
 let scheduledTaskRepo: Repository<ScheduledTaskEntity> | null = null;
 let agentInstanceServiceReference: IAgentInstanceService | null = null;
@@ -130,7 +92,7 @@ let getLocalSchedulingIdentity: (() => Promise<{ peerId: string; deviceName?: st
 
 async function requireDurableAgentInstance(agentInstanceId: string, expectedDefinitionId?: string): Promise<Awaited<ReturnType<IAgentInstanceService['getAgentMetadata']>>> {
   const agent = await agentInstanceServiceReference?.getAgentMetadata(agentInstanceId);
-  if (!agent) throw new Error('scheduled_task_agent_unavailable');
+  if (!agent || agent.closed) throw new Error('scheduled_task_agent_unavailable');
   if (agent.volatile) throw new Error('scheduled_task_volatile_agent');
   if (expectedDefinitionId !== undefined && agent.agentDefId !== expectedDefinitionId) {
     throw new Error('scheduled_task_definition_mismatch');
@@ -146,178 +108,29 @@ export function initScheduledTaskManager(
   scheduledTaskRepo = repo;
   agentInstanceServiceReference = agentInstanceService;
   getLocalSchedulingIdentity = identityProvider;
+  execution?.stopAll();
+  execution = undefined;
 }
 
-// ─── Fire a task ─────────────────────────────────────────────────────────────
-
-type TaskFireOutcome = 'succeeded' | 'failed' | 'skipped';
-
-function isCurrentEntry(entry: RuntimeEntry): boolean {
-  return activeEntries.get(entry.task.id) === entry;
-}
-
-/** Match the schedule revision so an older attempt cannot overwrite newer execution metadata. */
-async function updateRunningTask(task: ScheduledTaskEntity, entry: RuntimeEntry, patch: Partial<ScheduledTaskEntity>): Promise<boolean> {
-  if (!isCurrentEntry(entry) || !scheduledTaskRepo) return false;
-  const result = await scheduledTaskRepo.update(
-    { id: task.id, executionRevision: task.executionRevision, enabled: true, state: 'active' },
-    patch,
-  );
-  if (!isCurrentEntry(entry) || result.affected !== 1) return false;
-  Object.assign(task, patch);
-  return true;
-}
-
-async function fireTask(task: ScheduledTaskEntity, entry: RuntimeEntry): Promise<TaskFireOutcome | undefined> {
-  if (!isCurrentEntry(entry)) return;
-  if (!isWithinActiveHours(task)) {
-    logger.debug('ScheduledTaskManager: skipped outside active hours', { taskId: task.id });
-    return 'skipped';
-  }
-
-  const service = agentInstanceServiceReference;
-  if (!service) {
-    logger.warn('ScheduledTaskManager: agentInstanceService not ready', { taskId: task.id });
-    return 'failed';
-  }
-
-  const message = task.payload?.message || `[Scheduled] Task "${task.name ?? task.id}" triggered.`;
-
-  try {
-    await requireDurableAgentInstance(task.agentInstanceId, task.agentDefinitionId);
-    if (!isCurrentEntry(entry)) return;
-    const scheduledFor = (task.nextRetryAt ?? task.nextRunAt ?? new Date()).getTime();
-    await service.executeLocalAgentMessage({
-      target: { kind: 'local' },
-      provenance: {
-        conversationId: task.agentInstanceId,
-        definitionId: task.agentDefinitionId,
-        requestId: `scheduled-task:${task.id}:${scheduledFor}:request`,
-        turnId: `scheduled-task:${task.id}:${scheduledFor}:turn`,
-      },
-      message,
-    });
-    logger.info('ScheduledTaskManager: task fired', { taskId: task.id, agentInstanceId: task.agentInstanceId });
-  } catch (error) {
-    if (!isCurrentEntry(entry)) return;
-    logger.error('ScheduledTaskManager: failed to send message', { taskId: task.id, error });
-    const now = new Date();
-    const lastError = error instanceof Error ? error.message : String(error);
-    if (
-      !await updateRunningTask(task, entry, {
-        lastRunStatus: 'failed',
-        lastError,
-        lastFailureAt: now,
-        consecutiveFailures: (task.consecutiveFailures ?? 0) + 1,
-      })
-    ) return;
-    return 'failed';
-  }
-
-  // Update DB counters
-  if (isCurrentEntry(entry)) {
-    const newRunCount = task.runCount + 1;
-    const now = new Date();
-
-    const update: Partial<ScheduledTaskEntity> = {
-      runCount: newRunCount,
-      lastRunAt: now,
-      lastRunStatus: 'succeeded',
-      // TypeORM intentionally ignores `undefined` update values. Persist NULL
-      // so a task which succeeds after a transient failure no longer exposes
-      // stale failure metadata in the scheduler UI or synchronized projection.
-      lastError: null,
-      lastFailureAt: null,
-      consecutiveFailures: 0,
-      nextRetryAt: null,
-    };
-
-    const maxRunsReached = task.maxRuns != null && newRunCount >= task.maxRuns;
-    if (task.schedule.kind === 'at' || task.deleteAfterRun || maxRunsReached) {
-      if (await updateRunningTask(task, entry, { ...update, enabled: false, state: 'completed' }) && isCurrentEntry(entry)) cancelEntry(task.id);
-      return 'succeeded';
-    }
-
-    if (!await updateRunningTask(task, entry, update)) return;
-  }
-  return 'succeeded';
-}
-
-// ─── Schedule a runtime entry ─────────────────────────────────────────────────
-
-function retryDelay(task: ScheduledTaskEntity): number {
-  return Math.min(
-    SCHEDULE_RETRY_MAX_MS,
-    SCHEDULE_RETRY_BASE_MS * 2 ** Math.max(0, (task.consecutiveFailures ?? 1) - 1),
+async function getExecution(canSchedule?: (id: string) => Promise<boolean>) {
+  if (execution) return execution;
+  const { peerId } = await getLocalSchedulingIdentity!();
+  return execution ??= desktopScheduledExecution(
+    scheduledTaskRepo!,
+    peerId,
+    agentInstanceServiceReference!,
+    entityToScheduledTask,
+    canSchedule ?? (async id => {
+      const agent = await agentInstanceServiceReference!.getAgentMetadata(id);
+      return !!agent && !agent.volatile && !agent.closed;
+    }),
   );
 }
 
-function scheduleAtEntry(task: ScheduledTaskEntity, wakeAt: Date, entry: RuntimeEntry): void {
-  if (!isCurrentEntry(entry)) return;
-  task.nextRunAt = wakeAt;
-  const remaining = Math.max(0, wakeAt.getTime() - Date.now());
-  const delay = Math.min(remaining, MAX_TIMER_DELAY_MS);
-  const handle = setTimeout(() => {
-    if (!isCurrentEntry(entry)) return;
-    if (remaining > MAX_TIMER_DELAY_MS) {
-      scheduleAtEntry(task, wakeAt, entry);
-      return;
-    }
-    void fireTask(task, entry).then(async outcome => {
-      if (!isCurrentEntry(entry) || outcome === undefined || outcome === 'succeeded') return;
-      const nextRetryAt = new Date(Date.now() + (outcome === 'failed' ? retryDelay(task) : SCHEDULE_RETRY_BASE_MS));
-      if (await updateRunningTask(task, entry, { nextRetryAt, nextRunAt: nextRetryAt })) {
-        scheduleAtEntry(task, nextRetryAt, entry);
-      }
-    }).catch((error: unknown) => {
-      logger.error('ScheduledTaskManager: failed to persist task outcome', { taskId: task.id, error });
-    });
-  }, delay);
-  handle.unref?.();
-  entry.timeoutHandle = handle;
-}
-
-function scheduleEntry(task: ScheduledTaskEntity): void {
-  cancelEntry(task.id);
-
-  if (!task.enabled || task.state !== 'active') return;
-
-  const entry: RuntimeEntry = { task };
-  activeEntries.set(task.id, entry);
-  const schedule = task.schedule;
-
-  if (schedule.kind === 'at') {
-    const atSchedule = schedule;
-    const wakeAt = task.nextRetryAt ?? new Date(atSchedule.wakeAtISO);
-    scheduleAtEntry(task, wakeAt, entry);
-  } else if (schedule.kind === 'cron') {
-    const cronSchedule = schedule;
-    try {
-      const cronJob = new Cron(cronSchedule.expression, {
-        timezone: cronSchedule.timezone,
-        protect: true,
-      }, async () => {
-        // Return the promise to Croner. `protect: true` can prevent overlapping
-        // agent turns only while it can observe that the previous callback is
-        // still pending; a fire-and-forget callback defeats that guarantee.
-        await fireTask(task, entry);
-        if (!isCurrentEntry(entry)) return;
-        const nextRunAt = cronJob.nextRun() ?? undefined;
-        if (nextRunAt) await updateRunningTask(task, entry, { nextRunAt });
-      });
-      task.nextRunAt = cronJob.nextRun() ?? undefined;
-      entry.cronJob = cronJob;
-    } catch (error) {
-      cancelEntry(task.id);
-      logger.error('ScheduledTaskManager: invalid cron expression', { expression: cronSchedule.expression, error });
-    }
-  }
-
-  if (scheduledTaskRepo && task.nextRunAt) {
-    void updateRunningTask(task, entry, { nextRunAt: task.nextRunAt }).catch((error: unknown) => {
-      logger.error('ScheduledTaskManager: failed to persist next run time', { taskId: task.id, error });
-    });
-  }
+async function scheduleEntry(task: ScheduledTaskEntity): Promise<void> {
+  await (await getExecution()).upsert(entityToScheduledTask(task));
+  const current = await scheduledTaskRepo!.findOne({ where: { id: task.id } });
+  if (current) Object.assign(task, current);
 }
 
 function validateActiveHours(start?: string | null, end?: string | null): void {
@@ -358,9 +171,9 @@ function validateSchedule(task: Pick<ScheduledTaskEntity, 'schedule' | 'schedule
 // ─── Cancel an active entry ───────────────────────────────────────────────────
 
 function cancelEntry(taskId: string): void {
+  execution?.remove(taskId);
   const entry = activeEntries.get(taskId);
   if (!entry) return;
-  if (entry.cronJob) entry.cronJob.stop();
   if (entry.timeoutHandle) clearTimeout(entry.timeoutHandle);
   activeEntries.delete(taskId);
 }
@@ -368,40 +181,13 @@ function cancelEntry(taskId: string): void {
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
- * Restore all persisted tasks for non-volatile instances on app startup.
+ * Restore timers for active, durable conversations on app startup.
  * Called from AgentInstanceService.initialize().
  */
 export async function restoreScheduledTasks(
-  repo: Repository<ScheduledTaskEntity>,
-  isVolatile: (agentInstanceId: string) => Promise<boolean>,
+  canSchedule: (agentInstanceId: string) => Promise<boolean>,
 ): Promise<void> {
-  const tasks = await repo.find({ where: { enabled: true, state: 'active' } });
-  let restored = 0;
-
-  for (const task of tasks) {
-    if (await isVolatile(task.agentInstanceId)) continue;
-    try {
-      validateSchedule(task);
-    } catch (error) {
-      cancelEntry(task.id);
-      await repo.update(task.id, {
-        enabled: false,
-        state: 'paused',
-        lastRunStatus: 'failed',
-        lastError: error instanceof Error ? error.message : String(error),
-        lastFailureAt: new Date(),
-      });
-      logger.warn('ScheduledTaskManager: disabled invalid persisted task', { taskId: task.id, error });
-      continue;
-    }
-
-    scheduleEntry(task);
-    restored++;
-  }
-
-  if (restored > 0) {
-    logger.info('ScheduledTaskManager: restored tasks', { count: restored });
-  }
+  await (await getExecution(canSchedule)).restore();
 }
 
 /** Add a new task (persists to DB + starts timer). */
@@ -455,7 +241,7 @@ export async function addTask(input: CreateScheduledTaskInput, options: AgentMan
   });
 
   if (saved.enabled) {
-    scheduleEntry(saved);
+    await scheduleEntry(saved);
   }
 
   logger.info('ScheduledTaskManager: task added', { taskId: saved.id, kind: saved.scheduleKind });
@@ -493,7 +279,7 @@ export async function updateTask(
   const updated = await scheduledTaskRepo.findOneByOrFail({ id: taskId });
 
   cancelEntry(updated.id);
-  if (updated.enabled) scheduleEntry(updated);
+  if (updated.enabled) await scheduleEntry(updated);
 
   logger.info('ScheduledTaskManager: task updated', { taskId: entity.id });
   return entityToScheduledTask(updated);
@@ -538,7 +324,7 @@ export async function updateTaskScoped(
     return updated;
   });
   cancelEntry(entity.id);
-  if (entity.enabled) scheduleEntry(entity);
+  if (entity.enabled) await scheduleEntry(entity);
   logger.info('ScheduledTaskManager: task updated', { taskId: entity.id });
   return entityToScheduledTask(entity);
 }
@@ -624,6 +410,10 @@ function applyTaskUpdate(
 
 function mutableTaskFields(entity: ScheduledTaskEntity): Partial<ScheduledTaskEntity> {
   return {
+    occurrenceId: null,
+    occurrenceScheduledFor: null,
+    occurrenceAttempt: 0,
+    consecutiveFailures: 0,
     name: entity.name,
     scheduleKind: entity.scheduleKind,
     schedule: entity.schedule,
@@ -868,6 +658,8 @@ async function ensureScheduledTaskRevisionSchema(repository: Repository<Schedule
 
 /** Stop all timers (for app shutdown). */
 export function stopAllScheduledTasks(): void {
+  execution?.stopAll();
+  execution = undefined;
   for (const [id] of activeEntries) cancelEntry(id);
   logger.info('ScheduledTaskManager: all tasks stopped');
 }
@@ -885,6 +677,7 @@ export function getCronPreviewDates(expression: string, timezone?: string, count
  * Cancel all tasks for an agent instance (used on closeAgent / deleteAgent).
  */
 export async function cancelTasksForAgent(agentInstanceId: string): Promise<void> {
+  execution?.cancelConversation(agentInstanceId);
   for (const [id, entry] of activeEntries) {
     if (entry.task.agentInstanceId === agentInstanceId) {
       cancelEntry(id);
@@ -936,17 +729,7 @@ export function startHeartbeat(
   const run = async (): Promise<void> => {
     if (activeEntries.get(entry.task.id) !== entry) return;
     try {
-      if (config.activeHoursStart && config.activeHoursEnd) {
-        const now = new Date();
-        const currentMinutes = now.getHours() * 60 + now.getMinutes();
-        const [sh, sm] = config.activeHoursStart.split(':').map(Number);
-        const [eh, em] = config.activeHoursEnd.split(':').map(Number);
-        const start = (sh ?? 0) * 60 + (sm ?? 0);
-        const end = (eh ?? 0) * 60 + (em ?? 0);
-        if (start <= end ? !(currentMinutes >= start && currentMinutes <= end) : !(currentMinutes >= start || currentMinutes <= end)) {
-          return;
-        }
-      }
+      if (!withinActiveHours(config, new Date())) return;
       const fireIdentity = new Date().toISOString();
       await agentInstanceService.executeLocalAgentMessage({
         target: { kind: 'local' },

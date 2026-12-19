@@ -1,5 +1,9 @@
+import { container } from '@services/container';
+import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import { logger } from '@services/libs/log';
-import { collectPortableLlmTextResponse, type PortableLlmRequest } from 'memeloop';
+import serviceIdentifier from '@services/serviceIdentifier';
+import { collectPortableLlmTextResponse, type PortableLlmRequest, prepareModelRequest } from 'memeloop';
+import { resolvePeerModelRoute } from 'memeloop/device-network';
 
 import type { IExternalAPIService } from './interface';
 
@@ -12,6 +16,15 @@ export async function waitForAIStreamResult(
   try {
     const selection = aiConfig.free;
     if (!selection) return undefined;
+    if (selection.ownerPeerId) {
+      const network = container.get<IDeviceNetworkService>(serviceIdentifier.DeviceNetwork);
+      const route = await resolvePeerModelRoute(network, selection);
+      if (route) {
+        const signal = options?.requestTimeoutMs ? AbortSignal.timeout(options.requestTimeoutMs) : undefined;
+        const { request } = prepareModelRequest({ route, messages: [{ role: 'user', content: prompt }], stream: true, signal });
+        return (await collectPortableLlmTextResponse(await route.provider.chat(request), signal)).trim() || undefined;
+      }
+    }
     const account = (await externalAPIService.getProviderAccounts()).find(candidate => candidate.providerId === selection.providerId);
     const route = account?.models.find(candidate => candidate.modelId === selection.modelId);
     if (!account || !route) return undefined;

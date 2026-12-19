@@ -74,9 +74,9 @@ describe('NewModelDialog', () => {
     expect(screen.getByRole('checkbox', { name: 'Preference.ToolCalling' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Preference.StructuredOutput' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Preference.TemperatureSupport' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Preference.ReasoningEffortMinimal' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Preference.ReasoningEffortLow' })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Preference.ReasoningEffortHigh' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Minimal' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Low' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'High' })).toBeChecked();
 
     expect(screen.getByTestId('save-new-model-button')).toBeEnabled();
     fireEvent.click(screen.getByTestId('save-new-model-button'));
@@ -132,8 +132,8 @@ describe('NewModelDialog', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Preference.Reasoning' }));
     await user.click(screen.getByRole('checkbox', { name: 'Preference.StructuredOutput' }));
     await user.click(screen.getByRole('checkbox', { name: 'Preference.TemperatureSupport' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Preference.ReasoningEffortMinimal' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Preference.ReasoningEffortHigh' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Extra high' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Maximum' }));
     await user.click(screen.getByTestId('save-new-model-button'));
 
     await waitFor(() => {
@@ -144,7 +144,7 @@ describe('NewModelDialog', () => {
           reasoning: true,
           structuredOutput: true,
           temperature: true,
-          reasoningEfforts: ['minimal', 'high'],
+          reasoningEfforts: ['xhigh', 'max'],
           limit: { context: 128_000, input: 120_000, output: 8192 },
         }),
       );

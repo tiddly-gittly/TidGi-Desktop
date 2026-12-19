@@ -9,6 +9,7 @@ import type { IPreferences } from '../interface';
  */
 export const customPreferenceFieldSchemas = {
   agentWorkflowSettings: z.record(z.string(), z.record(z.string(), z.union([z.string(), z.boolean(), z.number()]))),
+  sharedModelShortcuts: z.record(z.string(), z.array(z.string())),
   mainAgentConversationId: z.string(),
   aiGenerateBackupTitleTimeout: z.number(),
   downloadPath: z.string(),
