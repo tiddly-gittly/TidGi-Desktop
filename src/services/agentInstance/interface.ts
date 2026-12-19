@@ -93,6 +93,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   saveConversationEditDraft(input: import('memeloop').ConversationDraftWrite): Promise<number>;
   forkConversation(input: import('memeloop').ConversationForkRequest): Promise<string>;
   getConversationBranches(conversationId: string, messageIds: readonly string[]): Promise<import('memeloop').ConversationBranchState[]>;
+  conversationWorkspaceChanged$: Observable<{ conversationId: string; workspaceId: string | null }>;
   getConversationWorkspace(conversationId: string): Promise<string | null | undefined>;
   setConversationWorkspace(conversationId: string, workspaceId: string | null): Promise<void>;
   /** Canonical repository point read used by retry and on-demand detail paths. */
@@ -498,6 +499,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     saveConversationEditDraft: ProxyPropertyType.Function,
     forkConversation: ProxyPropertyType.Function,
     getConversationBranches: ProxyPropertyType.Function,
+    conversationWorkspaceChanged$: ProxyPropertyType.Value$,
     getConversationWorkspace: ProxyPropertyType.Function,
     setConversationWorkspace: ProxyPropertyType.Function,
     writeAgentAttachmentChunk: ProxyPropertyType.Function,

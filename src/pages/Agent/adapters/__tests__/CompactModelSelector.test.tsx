@@ -1,11 +1,11 @@
 import type { ScopedAIConfigManagementResult } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
+import { SelectorRings } from '@memeloop/react-ui/agent';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SharedModelAccount } from 'memeloop/device-network';
 import React from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CompactModelSelector } from '../components/CompactModelSelector';
-import { SelectorRings } from '../components/SelectorRings/SelectorRings';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const accounts: SharedModelAccount[] = ['personal', 'work'].map(providerId => ({

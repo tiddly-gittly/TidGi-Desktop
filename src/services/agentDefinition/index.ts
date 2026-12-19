@@ -17,7 +17,10 @@ import type { IDatabaseService } from '@services/database/interface';
 import { AgentDefinitionEntity, AgentInstanceEntity, ScheduledTaskEntity } from '@services/database/schema/agent';
 import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
+import type { IWorkspaceService } from '@services/workspaces/interface';
 import type { AgentTemplateSource, IAgentDefinitionService } from './interface';
+import { readWorkflowScope, workflowChoice, workflowChoices } from './workflowChoices';
+import { isScopedWorkflow, matchesWorkflowScope } from './workflowScope';
 
 const GENERAL_ASSISTANT_ID = 'memeloop:general-assistant';
 const DESKTOP_WIKI_PROFILE_ID = 'memeloop:frontend-ui-ux';
@@ -106,6 +109,8 @@ export class AgentDefinitionService implements IAgentDefinitionService {
   private readonly databaseService!: IDatabaseService;
   @inject(serviceIdentifier.AgentBrowser)
   private readonly agentBrowserService!: IAgentBrowserService;
+  @inject(serviceIdentifier.Workspace)
+  private readonly workspaceService!: IWorkspaceService;
 
   private templateSource: AgentTemplateSource | undefined;
   public readonly workflowChanged$ = new Subject<string>();
@@ -201,6 +206,7 @@ export class AgentDefinitionService implements IAgentDefinitionService {
       isCustomized: true,
       approvedScriptDigest: null,
     }));
+    if (entity.scriptReference) this.workflowChanged$.next(entity.id);
     return projectAgentDefinition(entity);
   }
 
@@ -209,7 +215,9 @@ export class AgentDefinitionService implements IAgentDefinitionService {
     const existing = await this.agentDefRepository!.findOne({ where: { id: agent.id } });
     if (!existing) throw new Error(`Agent definition not found: ${agent.id}`);
     const workflowChanged = (agent.loopId !== undefined && agent.loopId !== existing.loopId) ||
-      (agent.scriptReference !== undefined && !isEqual(agent.scriptReference, existing.scriptReference));
+      (agent.scriptReference !== undefined && !isEqual(agent.scriptReference, existing.scriptReference)) ||
+      (agent.metadata !== undefined && !isEqual(agent.metadata, existing.metadata)) ||
+      (agent.name !== undefined && agent.name !== existing.name);
     if (agent.scriptReference !== undefined && existing.approvedScriptDigest) {
       const digest = agent.scriptReference.kind === 'source'
         ? await digestNormalizedScript(normalizeScript(agent.scriptReference.source))
@@ -282,13 +290,33 @@ export class AgentDefinitionService implements IAgentDefinitionService {
     return (await this.agentDefRepository!.find()).map(projectAgentDefinition);
   }
 
-  public async getAgentDef(definitionId?: string): Promise<AgentDefinition | undefined> {
+  public async getWorkflowChoices(conversationId: string, expectedDefinitionId: string) {
+    this.ensureRepositories();
+    if (typeof conversationId !== 'string' || !conversationId || typeof expectedDefinitionId !== 'string' || !expectedDefinitionId) return [];
+    const manager = this.dataSource!.manager;
+    if (!await manager.getRepository(AgentInstanceEntity).existsBy({ id: conversationId, agentDefId: expectedDefinitionId })) return [];
+    const scope = await readWorkflowScope(manager, conversationId, this.workspaceService);
+    const profiles = await this.agentDefRepository!.find({
+      select: { id: true, name: true, loopId: true, agentFrameworkID: true, scriptReference: true, approvedScriptDigest: true, metadata: true },
+      order: { id: 'ASC' },
+    });
+    return workflowChoices(profiles, expectedDefinitionId, scope);
+  }
+
+  public async getAgentDef(definitionId?: string, conversationId?: string): Promise<AgentDefinition | undefined> {
     this.ensureRepositories();
     if (!definitionId) {
+      if (conversationId !== undefined) throw new Error('Conversation definition unavailable');
       const all = await this.getAgentDefs();
       return all.length > 0 ? all[0] : undefined;
     }
     const entity = await this.agentDefRepository!.findOne({ where: { id: definitionId } });
+    if (entity && conversationId !== undefined && isScopedWorkflow(entity)) {
+      const scope = await readWorkflowScope(this.dataSource!.manager, conversationId, this.workspaceService);
+      // Core falls back to raw storage on a null resolver result. Reject before it can load the module.
+      if (!matchesWorkflowScope(entity, scope)) throw new Error('Workflow unavailable in this conversation workspace');
+      if (entity.scriptReference && !await workflowChoice(entity, scope)) throw new Error('Workflow not approved for this conversation');
+    }
     return entity ? projectAgentDefinition(entity) : undefined;
   }
 

@@ -439,6 +439,8 @@
     "NewTab": "Nouvel onglet"
   },
   "Workflow": {
+    "Label": "Flux de travail",
+    "OutOfScope": "Indisponible dans cet espace de travail. Sélectionnez le flux par défaut.",
     "Title": "Flux de travail",
     "Description": "Choisissez le mode d’envoi et les règles de compression de chaque flux.",
     "Default": "Flux par défaut de l’agent",

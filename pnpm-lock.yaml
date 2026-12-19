@@ -66,8 +66,8 @@ importers:
         specifier: 0.3.9
         version: 0.3.9(memeloop@0.3.29(@ai-sdk/anthropic@4.0.21(zod@4.4.3))(@ai-sdk/deepseek@3.0.13(zod@4.4.3))(@ai-sdk/openai-compatible@3.0.14(zod@4.4.3))(@ai-sdk/openai@4.0.20(zod@4.4.3))(ollama-ai-provider-v2@4.0.1(ai@7.0.37(zod@4.4.3))(zod@4.4.3)))
       '@memeloop/react-ui':
-        specifier: 0.2.22
-        version: 0.2.22(8c736b493cc58f992dff783945cad723)
+        specifier: 0.2.23
+        version: 0.2.23(b529286daeaecb9c2294f140ee13f83e)
       '@modelcontextprotocol/sdk':
         specifier: ^1.29.0
         version: 1.29.0(supports-color@10.2.2)(zod@4.4.3)
@@ -2186,8 +2186,8 @@ packages:
     peerDependencies:
       memeloop: ^0.3.24
 
-  '@memeloop/react-ui@0.2.22':
-    resolution: {integrity: sha512-Mdc3pwmvPnGrM0nYb9iaSmZE0ycxqUr1/qdSKw6ZHzU5unrRrdSCKm/Kn7ILhSIEXCbFvuoCYSoaDgUc0OpjBQ==}
+  '@memeloop/react-ui@0.2.23':
+    resolution: {integrity: sha512-nmmJG9/qaesVpMHJIBbp0upAPoonW3F/a9/kYjFJk7IbxB+7HhxF1bejkkeasofZsbYwSfOsegDVM8z3mkHq1w==}
     peerDependencies:
       '@assistant-ui/react': ^0.15.16
       '@emotion/react': '>=11.0.0 <12.0.0'
@@ -11786,7 +11786,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@memeloop/react-ui@0.2.22(8c736b493cc58f992dff783945cad723)':
+  '@memeloop/react-ui@0.2.23(b529286daeaecb9c2294f140ee13f83e)':
     dependencies:
       '@assistant-ui/react': 0.15.16(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(immer@11.1.15)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.6.0(react@19.2.8))
       '@emotion/react': 11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2)

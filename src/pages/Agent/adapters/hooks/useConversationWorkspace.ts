@@ -45,6 +45,9 @@ export function useConversationWorkspace(conversationId: string) {
         });
       }
     });
+    subscription.add(window.observables.agentInstance.conversationWorkspaceChanged$.subscribe(change => {
+      if (change.conversationId === conversationId && generation.current === current) setSelection(change);
+    }));
     return () => {
       generation.current += 1;
       subscription.unsubscribe();

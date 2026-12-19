@@ -2,7 +2,7 @@ import { inject, injectable } from 'inversify';
 import type { MessageDetailPageRequest, MessageDetailTextPage } from 'memeloop/conversation';
 import path from 'node:path';
 import { BehaviorSubject, Observable, Subject } from 'rxjs';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { createDesktopConversationInbox, searchMentionableConversations } from './conversationInboxHost';
 import { readMessageDetailPage } from './messageDetailQueries';
 import type { DesktopConversationInbox } from './runtime/conversationInbox';
@@ -11,13 +11,14 @@ import { USER_DATA_FOLDER } from '@/constants/appPaths';
 import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
 import type { IAgentBrowserService } from '@services/agentBrowser/interface';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
+import { isScopedWorkflow } from '@services/agentDefinition/workflowScope';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 
 import { withAgentTransaction } from '@services/database/agentTransaction';
 import type { IDatabaseService } from '@services/database/interface';
-import { AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from '@services/database/schema/agent';
+import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from '@services/database/schema/agent';
 import { ConversationForkEntity, ConversationWorkspaceChoiceEntity } from '@services/database/schema/conversationEditing';
-import { ConversationMetadataFieldEntity, ConversationTimelineStateEntity } from '@services/database/schema/conversationEvent';
+import { AgentRunStateEntity, ConversationMetadataFieldEntity, ConversationTimelineStateEntity } from '@services/database/schema/conversationEvent';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import type { IGitService } from '@services/git/interface';
 import { logger } from '@services/libs/log';
@@ -878,6 +879,8 @@ export class AgentInstanceService implements IAgentInstanceService {
   public async listAgentWorkflows(): Promise<DesktopWorkflow[]> {
     const workflows = new Map<string, DesktopWorkflow>();
     for (const definition of await this.agentDefinitionService.getAgentDefs()) {
+      // Global preferences have no conversation scope. Capability inspection imports the script.
+      if (isScopedWorkflow(definition)) continue;
       const workflowId = desktopWorkflowId(definition);
       const existing = workflows.get(workflowId);
       if (existing) {
@@ -1517,6 +1520,8 @@ export class AgentInstanceService implements IAgentInstanceService {
     return editingStore.getConversationBranches(this.dataSource!, conversationId, messageIds);
   }
 
+  public readonly conversationWorkspaceChanged$ = new Subject<{ conversationId: string; workspaceId: string | null }>();
+
   public async getConversationWorkspace(conversationId: string): Promise<string | null | undefined> {
     this.ensureRepositories();
     return (await this.dataSource!.getRepository(ConversationWorkspaceChoiceEntity).findOne({ where: { conversationId } }))?.workspaceId;
@@ -1524,12 +1529,27 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async setConversationWorkspace(conversationId: string, workspaceId: string | null): Promise<void> {
     this.ensureRepositories();
-    if (!await this.getAgentMetadata(conversationId)) throw new Error('conversation_not_found');
     if (workspaceId !== null) {
       const workspace = await this.workspaceService.get(workspaceId);
-      if (!workspace || !isWikiWorkspace(workspace)) throw new Error('conversation_workspace_not_found');
+      if (!workspace || workspace.id !== workspaceId || !isWikiWorkspace(workspace) || workspace.isSubWiki) throw new Error('conversation_workspace_not_found');
     }
-    await this.dataSource!.getRepository(ConversationWorkspaceChoiceEntity).save({ conversationId, workspaceId });
+    const changed = await withAgentTransaction(this.dataSource!, async manager => {
+      const conversation = await manager.getRepository(AgentInstanceEntity).findOneBy({ id: conversationId });
+      if (!conversation) throw new Error('conversation_not_found');
+      const choices = manager.getRepository(ConversationWorkspaceChoiceEntity);
+      if ((await choices.findOneBy({ conversationId }))?.workspaceId === workspaceId) return false;
+      const profile = await manager.getRepository(AgentDefinitionEntity).findOne({ where: { id: conversation.agentDefId }, select: { metadata: true } });
+      if (profile && isScopedWorkflow(profile)) {
+        const busy = conversation.status.state === 'working' || await manager.getRepository(AgentRunStateEntity).existsBy({
+          conversationId,
+          state: In(['accepted', 'queued', 'running']),
+        });
+        if (busy) throw new Error('Wait for the current workflow to finish before changing workspaces');
+      }
+      await choices.save({ conversationId, workspaceId });
+      return true;
+    });
+    if (changed) this.conversationWorkspaceChanged$.next({ conversationId, workspaceId });
   }
 
   public deleteAgent(agentId: string): Promise<void> {
@@ -1632,7 +1652,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     const agent = await this.getAgentMetadata(agentId);
     if (!agent) throw new Error(`Agent instance not found: ${agentId}`);
     if (agent.agentDefId !== definitionId) throw new Error('agent conversation definition mismatch');
-    const definition = await this.agentDefinitionService.getAgentDef(agent.agentDefId);
+    const definition = await this.agentDefinitionService.getAgentDef(agent.agentDefId, agentId);
     if (!definition) throw new Error(`Agent definition not found: ${agent.agentDefId}`);
     if (remoteRequest.attachment?.kind === 'committed') {
       await this.assertAgentAttachmentAuthorized(agentId, remoteRequest.attachment.reference, false);
@@ -1850,7 +1870,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     if (!agent || agent.closed || agent.agentDefId !== request.definitionId) {
       throw new Error('agent conversation definition mismatch');
     }
-    const definition = await this.agentDefinitionService.getAgentDef(request.definitionId);
+    const definition = await this.agentDefinitionService.getAgentDef(request.definitionId, request.conversationId);
     if (!definition) throw new Error('agent definition not found');
     const instanceModel = request.modelConfig ?? agent.modelConfig;
     if (instanceModel === undefined && definition.modelConfig === undefined) {

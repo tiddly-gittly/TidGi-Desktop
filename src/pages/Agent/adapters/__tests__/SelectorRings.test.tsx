@@ -1,11 +1,12 @@
+import { arcGeometry, ComposerSelector as SharedComposerSelector, pickerGeometry, SelectorRings } from '@memeloop/react-ui/agent';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
+import { NEVER } from 'rxjs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComposerSelector } from '../components/ComposerSelector';
 import { ExecutionTargetAutocomplete } from '../components/ExecutionTargetAutocomplete';
-import { arcGeometry, pickerGeometry } from '../components/SelectorRings/geometry';
-import { SelectorRings } from '../components/SelectorRings/SelectorRings';
+import { useWorkflowSelector } from '../components/useWorkflowSelector';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -37,6 +38,11 @@ const trigger = () => screen.getByTestId('agent-selector-trigger');
 const wheel = () => screen.getByRole('listbox', { name: 'Workspace' });
 const search = () => screen.getByRole('combobox', { name: 'Workspace' });
 
+function WorkflowPicker({ rings }: { rings: boolean }) {
+  const selector = useWorkflowSelector({ tabId: 'tab', conversationId: 'existing', definitionId: 'first', workspaceId: 'wiki', disabled: false });
+  return rings ? <SelectorRings>{selector}</SelectorRings> : selector;
+}
+
 describe('Composer wheel picker', () => {
   beforeAll(() => {
     // The global Algolia mock disables event delegation on MUI's portal container.
@@ -46,6 +52,72 @@ describe('Composer wheel picker', () => {
     return () => {
       Object.assign(document.body, { addEventListener, removeEventListener });
     };
+  });
+
+  it.each([true, false])('searches distinct workflows and uses the prompt switch transaction (rings: %s)', async rings => {
+    const switchChatAssistant = vi.fn().mockResolvedValue({});
+    const getWorkflowChoices = vi.fn().mockResolvedValue([
+      { key: 'a', definitionId: 'first', assistant: 'First', scriptName: 'Draft' },
+      { key: 'b', definitionId: 'second', assistant: 'Second', scriptName: 'Review' },
+    ]);
+    const { service, observables } = window;
+    Object.assign(window, {
+      service: { agentDefinition: { getWorkflowChoices }, agentBrowser: { switchChatAssistant } },
+      observables: { agentDefinition: { workflowChanged$: NEVER } },
+    });
+    try {
+      const user = userEvent.setup();
+      render(<WorkflowPicker rings={rings} />);
+      if (rings) await user.click(await screen.findByTestId('agent-selector-trigger'));
+      const field = await screen.findByRole('combobox', { name: 'Workflow.Label' });
+      expect(getWorkflowChoices).toHaveBeenCalledWith('existing', 'first');
+      expect(field).toHaveValue('Draft · First');
+      await user.type(field, 'review');
+      expect(document.getElementById(field.getAttribute('aria-controls')!)).toHaveTextContent('Review · Second');
+      await user.keyboard('{Enter}');
+      await waitFor(() => {
+        expect(switchChatAssistant).toHaveBeenCalledWith({
+          tabId: 'tab',
+          expectedConversationId: 'existing',
+          expectedDefinitionId: 'first',
+          definitionId: 'second',
+          workflow: { currentKey: 'a', targetKey: 'b', scope: { workspaceId: 'wiki' } },
+        });
+      });
+    } finally {
+      Object.assign(window, { service, observables });
+    }
+  });
+
+  it.each([true, false])('keeps a blocked workspace binding visible only for recovery (rings: %s)', async rings => {
+    const switchChatAssistant = vi.fn().mockResolvedValue({});
+    const getWorkflowChoices = vi.fn().mockResolvedValue([
+      { key: 'out-of-scope', definitionId: 'first', assistant: '', unavailable: true },
+      { key: 'default', definitionId: 'memeloop:general-assistant', assistant: 'General', builtinId: 'builtin:agent-tool-loop/default' },
+    ]);
+    const { service, observables } = window;
+    Object.assign(window, {
+      service: { agentDefinition: { getWorkflowChoices }, agentBrowser: { switchChatAssistant } },
+      observables: { agentDefinition: { workflowChanged$: NEVER } },
+    });
+    try {
+      const user = userEvent.setup();
+      render(<WorkflowPicker rings={rings} />);
+      if (rings) await user.click(await screen.findByTestId('agent-selector-trigger'));
+      const field = await screen.findByRole('combobox', { name: 'Workflow.Label' });
+      expect(field).toHaveValue('Workflow.OutOfScope');
+      expect(switchChatAssistant).not.toHaveBeenCalled();
+      await user.type(field, 'general');
+      await user.keyboard('{Enter}');
+      expect(switchChatAssistant).toHaveBeenCalledWith(expect.objectContaining({
+        expectedConversationId: 'existing',
+        expectedDefinitionId: 'first',
+        definitionId: 'memeloop:general-assistant',
+        workflow: { currentKey: 'out-of-scope', targetKey: 'default', scope: { workspaceId: 'wiki' } },
+      }));
+    } finally {
+      Object.assign(window, { service, observables });
+    }
   });
 
   it.each([[3, 1184, 703], [3, 320, 550], [4, 500, 620], [4, 400, 470], [4, 320, 550], [5, 960, 720]])(
@@ -87,7 +159,7 @@ describe('Composer wheel picker', () => {
     render(
       <SelectorRings>
         {['model', 'workspace', 'device'].map(label => (
-          <ComposerSelector<string>
+          <SharedComposerSelector<string>
             key={label}
             testId={label}
             label={label}

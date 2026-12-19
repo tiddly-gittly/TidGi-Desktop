@@ -67,7 +67,7 @@ export async function resolveDesktopAgentDefinition(options: {
   agentDefinitionService: IAgentDefinitionService;
   messageFormat?: IPreferences['agentMessageFormat'];
 }): Promise<AgentDefinition | null> {
-  const definition = await options.agentDefinitionService.getAgentDef(options.definitionId);
+  const definition = await options.agentDefinitionService.getAgentDef(options.definitionId, options.agentId);
   if (!definition) return null;
   const instance = await options.agentInstanceService.getAgentMetadata(options.agentId);
   if (instance?.closed) return null;

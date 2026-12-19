@@ -24,6 +24,7 @@ import { defaultWorkflowId } from '@services/agentInstance/workflowSettings';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
 import { getDefaultAgentDefinitionId } from '../defaults';
 import { AgentDefinitionService } from '../index';
+import { workflowChoices } from '../workflowChoices';
 
 let database: DataSource;
 let definitions: AgentDefinitionService;
@@ -49,6 +50,30 @@ afterEach(async () => {
 });
 
 describe('Desktop loop definition persistence and execution', () => {
+  it('offers distinct approved scripts in scope, not prompt variants or unapproved code', async () => {
+    const scriptReference = { kind: 'builtin' as const, id: defaultWorkflowId };
+    await definitions.createAgentDef(definition('legacy'));
+    await definitions.createAgentDef(definition('a', { scriptReference }));
+    await definitions.createAgentDef(definition(getDefaultAgentDefinitionId(), { scriptReference }));
+    await definitions.createAgentDef(definition('current', { scriptReference, systemPrompt: 'Different prompt' }));
+    const source = "export default function run(ctx) { ctx.finish('ready'); }";
+    await definitions.createAgentDef(definition('untrusted', { scriptReference: { kind: 'source', source } }));
+    const list = async (current: string, workspaceId?: string) =>
+      workflowChoices(await database.getRepository(AgentDefinitionEntity).find({ order: { id: 'ASC' } }), current, { workspaceId });
+    expect(await list('current')).toEqual([]);
+    for (const id of ['b', 'c', 'temp-preview']) {
+      await definitions.createAgentDef(definition(id));
+      await definitions.saveAgentLoopScript({ id, loopId: 'agent-tool-loop', source, metadata: { workspaceId: 'here' } });
+    }
+    expect(await list('current', 'elsewhere')).toEqual([]);
+    expect(await list('legacy', 'here')).toEqual([]);
+    const choices = await list('current', 'here');
+    expect(choices.map(item => item.definitionId)).toEqual(['current', 'b']);
+    expect(JSON.stringify(choices)).not.toContain(source);
+    const returning = await list('c', 'here');
+    expect(returning.map(item => item.definitionId)).toEqual([getDefaultAgentDefinitionId(), 'c']);
+  });
+
   it('lists one shared builtin, isolates legacy profiles and picks up saved workflow replacements', async () => {
     const scriptReference = { kind: 'builtin' as const, id: defaultWorkflowId };
     await definitions.createAgentDef(definition('legacy'));

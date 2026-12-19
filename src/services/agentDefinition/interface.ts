@@ -14,6 +14,20 @@ export interface AgentTemplateTiddlerSource {
 
 export type AgentTemplateSource = () => Promise<AgentTemplateTiddlerSource[]>;
 
+export interface WorkflowChoice {
+  key: string;
+  definitionId: string;
+  assistant: string;
+  scriptName?: string;
+  builtinId?: string;
+  unavailable?: boolean;
+}
+
+export interface WorkflowScope {
+  workspaceId?: string;
+  workspaceName?: string;
+}
+
 export interface IAgentDefinitionService {
   workflowChanged$: Observable<string>;
   initialize(): Promise<void>;
@@ -23,7 +37,8 @@ export interface IAgentDefinitionService {
   saveAgentLoopScript(input: { id: string; loopId: string; source: string; metadata?: Record<string, unknown> }): Promise<AgentDefinition>;
   getLoopScriptPolicy(): AgentLoopScriptPolicy;
   getAgentDefs(): Promise<AgentDefinition[]>;
-  getAgentDef(id?: string): Promise<AgentDefinition | undefined>;
+  getWorkflowChoices(conversationId: string, expectedDefinitionId: string): Promise<WorkflowChoice[]>;
+  getAgentDef(id?: string, conversationId?: string): Promise<AgentDefinition | undefined>;
   getAgentTemplates(): Promise<AgentDefinition[]>;
   deleteAgentDef(id: string): Promise<void>;
 }
@@ -38,6 +53,7 @@ export const AgentDefinitionServiceIPCDescriptor = {
     updateAgentDef: ProxyPropertyType.Function,
     saveAgentLoopScript: ProxyPropertyType.Function,
     getAgentDefs: ProxyPropertyType.Function,
+    getWorkflowChoices: ProxyPropertyType.Function,
     getAgentDef: ProxyPropertyType.Function,
     getAgentTemplates: ProxyPropertyType.Function,
     deleteAgentDef: ProxyPropertyType.Function,

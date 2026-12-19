@@ -439,6 +439,8 @@
     "NewTab": "New Tab"
   },
   "Workflow": {
+    "Label": "Workflow",
+    "OutOfScope": "Unavailable in this workspace. Select the default workflow.",
     "Title": "Workflows",
     "Description": "Choose how to send messages and compact conversations for each workflow.",
     "Default": "Default agent workflow",

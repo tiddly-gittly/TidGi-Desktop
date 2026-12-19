@@ -10,6 +10,7 @@ import {
   AgentChatShell,
   AgentSessionProvider,
   type ComposerAction,
+  SelectorRings,
   useAgentSession,
   useAgentSessionChatAdapter,
   type WikiAttachmentOption,
@@ -39,9 +40,9 @@ import { CompactModelSelector } from './components/CompactModelSelector';
 import { ComposerSelector } from './components/ComposerSelector';
 import { ExecutionTargetAutocomplete } from './components/ExecutionTargetAutocomplete';
 import { GenerateConversationTitleButton } from './components/GenerateConversationTitleButton';
-import { SelectorRings } from './components/SelectorRings/SelectorRings';
 import { useConversationModelParameters } from './components/useConversationModelParameters';
 import { useDesktopWorkflowActions } from './components/useDesktopWorkflowActions';
+import { useWorkflowSelector } from './components/useWorkflowSelector';
 import { createSecureBrowserUuid } from './createSecureBrowserUuid';
 import { createDesktopAgentConversationClient } from './DesktopAgentConversationClient';
 import { createDesktopFileAttachmentSource } from './DesktopAgentExecutionCoordinator';
@@ -403,7 +404,7 @@ function DesktopAgentChatView({
     executionPeerId: peerId,
   });
   const modelParameters = useConversationModelParameters(modelConfig, adapter.isRunning);
-  const workflow = useDesktopWorkflowActions(tab.agentId, activeAgentDefinitionId, resolveErrorPresentation, peerId);
+  const workflow = useDesktopWorkflowActions(tab.agentId, activeAgentDefinitionId, resolveErrorPresentation, peerId, conversationWorkspace.selectedWorkspace);
   const capabilities = workflow.workflow;
   const chatAdapter = useMemo((): WebMemeLoopChatAdapter => ({
     ...adapter,
@@ -448,9 +449,18 @@ function DesktopAgentChatView({
     },
   ];
   const rings = preferences?.agentSelectorStyle === 'rings';
+  const workflowSelector = useWorkflowSelector({
+    tabId: tab.id,
+    conversationId: tab.agentId,
+    definitionId: targets.isReady && !peerId && !conversationWorkspace.loading ? snapshot.agent?.agentDefId : undefined,
+    workspaceId: chatWorkspaceId,
+    workspaceName: conversationWorkspace.selectedWorkspace?.name,
+    disabled: adapter.isRunning,
+  });
   const selectors = [
     <CompactModelSelector key='model' configManagement={modelConfig} shortcuts={preferences?.sharedModelShortcuts} disabled={adapter.isRunning} />,
     ...(rings ? modelParameters.selectors : []),
+    ...(workflowSelector ? [workflowSelector] : []),
     <ComposerSelector<string>
       key='workspace'
       icon={<FolderOpenOutlinedIcon />}
@@ -523,7 +533,13 @@ function DesktopAgentChatView({
           },
         }}
         toolbar={{
-          primary: rings ? <SelectorRings disabled={adapter.isRunning}>{selectors}</SelectorRings> : undefined,
+          primary: rings
+            ? (
+              <SelectorRings disabled={adapter.isRunning} labels={{ selectorRings: t('Preference.SelectorRings'), close: t('ContextMenu.Close') }}>
+                {selectors}
+              </SelectorRings>
+            )
+            : undefined,
           secondary: rings ? undefined : selectors,
           loading: adapter.isLoading,
           status: snapshot.agent?.status.progress

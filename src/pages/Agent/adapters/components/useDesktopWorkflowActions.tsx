@@ -34,7 +34,13 @@ async function loadWorkflow(conversationId: string, peerId?: string): Promise<De
   return remote ?? {};
 }
 
-export function useDesktopWorkflowActions(conversationId: string, definitionId: string, resolveErrorPresentation: ResolveErrorPresentation, peerId?: string) {
+export function useDesktopWorkflowActions(
+  conversationId: string,
+  definitionId: string,
+  resolveErrorPresentation: ResolveErrorPresentation,
+  peerId?: string,
+  workspace?: { id: string; name: string },
+) {
   const { i18n } = useTranslation('agent');
   const [workflow, setWorkflow] = useState<DesktopConversationWorkflow>({});
   const labels = getGoalPanelLabels(i18n.language);
@@ -74,7 +80,7 @@ export function useDesktopWorkflowActions(conversationId: string, definitionId: 
     return () => {
       subscription.unsubscribe();
     };
-  }, [conversationId, definitionId, peerId]);
+  }, [conversationId, definitionId, peerId, workspace?.id, workspace?.name]);
 
   const actions: ComposerAction[] = declarations.map(action => ({
     id: `workflow-action-${action.id}`,
