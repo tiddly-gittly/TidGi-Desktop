@@ -25,7 +25,8 @@ export default defineConfig({
 
     server: {
       deps: {
-        inline: [/@memeloop\/react-ui/],
+        // Load the real IPC dispatcher against the test Electron transport, not the Node binary stub.
+        inline: [/@memeloop\/react-ui/, /electron-ipc-cat[\\/]dist[\\/](?:client|server)\.js/],
       },
     },
 

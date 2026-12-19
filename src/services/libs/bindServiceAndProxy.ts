@@ -89,6 +89,7 @@ import type { IWorkspaceViewService } from '@services/workspacesView/interface';
 import { WorkspaceViewServiceIPCDescriptor } from '@services/workspacesView/interface';
 import { ExternalAPIService } from '../externalAPI';
 import { ExternalAPIServiceIPCDescriptor, type IExternalAPIService } from '../externalAPI/interface';
+import { registerCredentialProxy } from './credentialIPC';
 
 export function bindServiceAndProxy(): void {
   container.bind<IAgentBrowserService>(serviceIdentifier.AgentBrowser).to(AgentBrowserService).inSingletonScope();
@@ -155,20 +156,20 @@ export function bindServiceAndProxy(): void {
   registerProxy(agentDefinitionService, AgentDefinitionServiceIPCDescriptor);
   registerProxy(agentInstanceService, AgentInstanceServiceIPCDescriptor);
   registerProxy(analyticsService, AnalyticsServiceIPCDescriptor);
-  registerProxy(authService, AuthenticationServiceIPCDescriptor);
+  registerCredentialProxy(authService, AuthenticationServiceIPCDescriptor, windowService);
   registerProxy(contextService, ContextServiceIPCDescriptor);
-  registerProxy(databaseService, DatabaseServiceIPCDescriptor);
+  registerCredentialProxy(databaseService, DatabaseServiceIPCDescriptor, windowService);
   registerProxy(deepLinkService, DeepLinkServiceIPCDescriptor);
-  registerProxy(deviceNetworkService, DeviceNetworkServiceIPCDescriptor);
-  registerProxy(externalAPIService, ExternalAPIServiceIPCDescriptor);
+  registerCredentialProxy(deviceNetworkService, DeviceNetworkServiceIPCDescriptor, windowService);
+  registerCredentialProxy(externalAPIService, ExternalAPIServiceIPCDescriptor, windowService);
   registerProxy(gitService, GitServiceIPCDescriptor);
   registerProxy(gitServerService, GitServerServiceIPCDescriptor);
   registerProxy(htmlWikiService, HtmlWikiServiceIPCDescriptor);
-  registerProxy(logViewerService, LogViewerServiceIPCDescriptor);
+  registerCredentialProxy(logViewerService, LogViewerServiceIPCDescriptor, windowService);
   registerProxy(menuService, MenuServiceIPCDescriptor);
-  registerProxy(nativeService, NativeServiceIPCDescriptor);
+  registerCredentialProxy(nativeService, NativeServiceIPCDescriptor, windowService);
   registerProxy(notificationService, NotificationServiceIPCDescriptor);
-  registerProxy(preferenceService, PreferenceServiceIPCDescriptor);
+  registerCredentialProxy(preferenceService, PreferenceServiceIPCDescriptor, windowService);
   registerProxy(syncService, SyncServiceIPCDescriptor);
   registerProxy(systemPreferenceService, SystemPreferenceServiceIPCDescriptor);
   registerProxy(themeService, ThemeServiceIPCDescriptor);

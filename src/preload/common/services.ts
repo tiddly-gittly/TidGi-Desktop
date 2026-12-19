@@ -18,6 +18,7 @@ import { DeviceNetworkServiceIPCDescriptor, type IDeviceNetworkService } from '@
 import { ExternalAPIServiceIPCDescriptor, type IExternalAPIService } from '@services/externalAPI/interface';
 import { GitServiceIPCDescriptor, type IGitService } from '@services/git/interface';
 import { HtmlWikiServiceIPCDescriptor, type IHtmlWikiService } from '@services/htmlWiki/interface';
+import { rendererDescriptor } from '@services/libs/rendererServicePolicy';
 import { type ILogViewerService, LogViewerServiceIPCDescriptor } from '@services/logViewer/interface';
 import { type IMenuService, MenuServiceIPCDescriptor } from '@services/menu/interface';
 import { type INativeService, NativeServiceIPCDescriptor } from '@services/native/interface';
@@ -34,24 +35,27 @@ import { type IWikiGitWorkspaceService, WikiGitWorkspaceServiceIPCDescriptor } f
 import { type IWindowService, WindowServiceIPCDescriptor } from '@services/windows/interface';
 import { type IWorkspaceService, WorkspaceServiceIPCDescriptor } from '@services/workspaces/interface';
 import { type IWorkspaceViewService, WorkspaceViewServiceIPCDescriptor } from '@services/workspacesView/interface';
+import { windowName } from './browserViewMetaData';
+
+const visible = (descriptor: Parameters<typeof rendererDescriptor>[0]) => rendererDescriptor(descriptor, windowName);
 
 export const agentBrowser = createProxy<AsyncifyProxy<IAgentBrowserService>>(AgentBrowserServiceIPCDescriptor);
 export const agentDefinition = createProxy<AsyncifyProxy<IAgentDefinitionService>>(AgentDefinitionServiceIPCDescriptor);
 export const agentInstance = createProxy<AsyncifyProxy<IAgentInstanceService>>(AgentInstanceServiceIPCDescriptor);
 export const analytics = createProxy<IAnalyticsService>(AnalyticsServiceIPCDescriptor);
-export const auth = createProxy<IAuthenticationService>(AuthenticationServiceIPCDescriptor);
+export const auth = createProxy<IAuthenticationService>(visible(AuthenticationServiceIPCDescriptor));
 export const context = createProxy<IContextService>(ContextServiceIPCDescriptor);
 export const deepLink = createProxy<IDeepLinkService>(DeepLinkServiceIPCDescriptor);
-export const deviceNetwork = createProxy<IDeviceNetworkService>(DeviceNetworkServiceIPCDescriptor);
-export const externalAPI = createProxy<IExternalAPIService>(ExternalAPIServiceIPCDescriptor);
-export const database = createProxy<IDatabaseService>(DatabaseServiceIPCDescriptor);
+export const deviceNetwork = createProxy<IDeviceNetworkService>(visible(DeviceNetworkServiceIPCDescriptor));
+export const externalAPI = createProxy<IExternalAPIService>(visible(ExternalAPIServiceIPCDescriptor));
+export const database = createProxy<IDatabaseService>(visible(DatabaseServiceIPCDescriptor));
 export const git = createProxy<IGitService>(GitServiceIPCDescriptor);
 export const htmlWiki = createProxy<IHtmlWikiService>(HtmlWikiServiceIPCDescriptor);
-export const logViewer = createProxy<ILogViewerService>(LogViewerServiceIPCDescriptor);
+export const logViewer = createProxy<ILogViewerService>(visible(LogViewerServiceIPCDescriptor));
 export const menu = createProxy<IMenuService>(MenuServiceIPCDescriptor);
-export const native = createProxy<INativeService>(NativeServiceIPCDescriptor);
+export const native = createProxy<INativeService>(visible(NativeServiceIPCDescriptor));
 export const notification = createProxy<INotificationService>(NotificationServiceIPCDescriptor);
-export const preference = createProxy<IPreferenceService>(PreferenceServiceIPCDescriptor);
+export const preference = createProxy<IPreferenceService>(visible(PreferenceServiceIPCDescriptor));
 export const sync = createProxy<ISyncService>(SyncServiceIPCDescriptor);
 export const systemPreference = createProxy<ISystemPreferenceService>(SystemPreferenceServiceIPCDescriptor);
 export const theme = createProxy<IThemeService>(ThemeServiceIPCDescriptor);
@@ -69,17 +73,17 @@ export const descriptors = {
   agentDefinition: AgentDefinitionServiceIPCDescriptor,
   agentInstance: AgentInstanceServiceIPCDescriptor,
   analytics: AnalyticsServiceIPCDescriptor,
-  auth: AuthenticationServiceIPCDescriptor,
+  auth: visible(AuthenticationServiceIPCDescriptor),
   context: ContextServiceIPCDescriptor,
   deepLink: DeepLinkServiceIPCDescriptor,
-  deviceNetwork: DeviceNetworkServiceIPCDescriptor,
+  deviceNetwork: visible(DeviceNetworkServiceIPCDescriptor),
   git: GitServiceIPCDescriptor,
   htmlWiki: HtmlWikiServiceIPCDescriptor,
-  logViewer: LogViewerServiceIPCDescriptor,
+  logViewer: visible(LogViewerServiceIPCDescriptor),
   menu: MenuServiceIPCDescriptor,
-  native: NativeServiceIPCDescriptor,
+  native: visible(NativeServiceIPCDescriptor),
   notification: NotificationServiceIPCDescriptor,
-  preference: PreferenceServiceIPCDescriptor,
+  preference: visible(PreferenceServiceIPCDescriptor),
   sync: SyncServiceIPCDescriptor,
   systemPreference: SystemPreferenceServiceIPCDescriptor,
   theme: ThemeServiceIPCDescriptor,
@@ -91,6 +95,6 @@ export const descriptors = {
   window: WindowServiceIPCDescriptor,
   workspace: WorkspaceServiceIPCDescriptor,
   workspaceView: WorkspaceViewServiceIPCDescriptor,
-  externalAPI: ExternalAPIServiceIPCDescriptor,
-  database: DatabaseServiceIPCDescriptor,
+  externalAPI: visible(ExternalAPIServiceIPCDescriptor),
+  database: visible(DatabaseServiceIPCDescriptor),
 };
