@@ -8,23 +8,30 @@ import { type IpcMain, ipcMain, type IpcMainEvent } from 'electron';
 import { ProxyPropertyType, type Request, RequestType, ResponseType } from 'electron-ipc-cat/common';
 import { registerProxy } from 'electron-ipc-cat/server';
 import type { ProviderAccountConfig } from 'memeloop';
+import { EventEmitter } from 'node:events';
 import { map, Observable } from 'rxjs';
 import { appWindows, mayExposeServiceMember, type ProtectedDescriptor } from './rendererServicePolicy';
 
 type WindowRegistry = Pick<IWindowService, 'get'>;
 
-// A reload can reuse both WebContents and its main frame. Invalidate pending
-// replies on a new document, before touching the old IPC event's senderFrame.
-const documents = new WeakMap<IpcMainEvent['sender'], symbol>();
+// ipc-cat ties subscriptions to sender destruction. A reload can reuse both
+// WebContents and its main frame, so give each document its own sender lifetime.
+const documents = new WeakMap<IpcMainEvent['sender'], EventEmitter>();
 function currentDocument(sender: IpcMainEvent['sender']) {
   const existing = documents.get(sender);
   if (existing) return existing;
-  const id = Symbol();
-  documents.set(sender, id);
-  sender.once('did-navigate', () => {
+  const lifetime = new EventEmitter();
+  const dispose = () => {
+    sender.removeListener('did-navigate', dispose);
+    sender.removeListener('destroyed', dispose);
     documents.delete(sender);
-  });
-  return id;
+    lifetime.emit('destroyed');
+    lifetime.removeAllListeners();
+  };
+  documents.set(sender, lifetime);
+  sender.once('did-navigate', dispose);
+  sender.once('destroyed', dispose);
+  return lifetime;
 }
 
 function rendererName(event: IpcMainEvent, windows: WindowRegistry, entry: string): WindowNames {
@@ -160,12 +167,12 @@ export function createCredentialIPC(service: object, descriptor: ProtectedDescri
       }
     }
     // ipc-cat normally replies to WebContents, which may have navigated by the time a read resolves.
-    const documentId = currentDocument(event.sender);
+    const lifetime = currentDocument(event.sender);
     const sender = {
-      once: event.sender.once.bind(event.sender),
-      removeListener: event.sender.removeListener.bind(event.sender),
+      once: lifetime.once.bind(lifetime),
+      removeListener: lifetime.removeListener.bind(lifetime),
       send: (id: string, result: unknown) => {
-        if (documents.get(event.sender) !== documentId || event.sender.isDestroyed() || frame.isDestroyed()) return;
+        if (documents.get(event.sender) !== lifetime || event.sender.isDestroyed() || frame.isDestroyed()) return;
         if (rendererName(event, windows, entry) === name && event.sender.mainFrame === frame) {
           event.reply(id, result);
         }

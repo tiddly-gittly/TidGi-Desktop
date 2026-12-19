@@ -141,6 +141,13 @@ describe('credential IPC', () => {
     }
     expect(JSON.stringify(full.mock.calls)).toContain('private-ref');
     expect(JSON.stringify(desktop.mock.calls)).toContain('private-ref');
+    expect(service.providerAccounts$.observed).toBe(true);
+    wiki.emit('did-navigate');
+    expect(service.providerAccounts$.observed).toBe(false);
+    call(wiki, 'providerAccounts$', [], wiki.mainFrame, RequestType.Subscribe);
+    expect(service.providerAccounts$.observed).toBe(true);
+    wiki.emit('destroyed');
+    expect(service.providerAccounts$.observed).toBe(false);
   });
 
   it('does not give a Wiki utility process the settings route, even for raw service calls', async () => {
