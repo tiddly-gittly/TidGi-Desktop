@@ -33,6 +33,7 @@ import {
   CloudDeviceFetchClient,
   type CloudDeviceRecord,
   cloudRecordToDevice,
+  CONVERSATION_TOOLS_RPC_REGISTRATIONS,
   createDeviceModelStreamHandler,
   type Device,
   DEVICE_MODEL_PROTOCOL,
@@ -84,7 +85,7 @@ import type { DeviceName, MobileProfile } from './interface';
 import { boundListenPorts, listenAddresses, readListenPorts } from './listenPorts';
 import { TrustedPeerRequests } from './trustedPeerRequests';
 
-const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, deviceNamesMethod, profileMethod, settingsOfferMethod];
+const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, ...CONVERSATION_TOOLS_RPC_REGISTRATIONS, deviceNamesMethod, profileMethod, settingsOfferMethod];
 
 interface DesktopCloudConfiguration {
   cloudUrl: string;
@@ -748,8 +749,12 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     return this.started ? await listSharedModelAccounts(this) : [];
   }
 
+  public getTrustedDevice(peerId: string): TrustedDeviceRecord | undefined {
+    return locallyPairedRecord(this.core?.getTrustedDevice(peerId));
+  }
+
   private canShareModels(peerId: string): boolean {
-    const record = locallyPairedRecord(this.core?.getTrustedDevice(peerId));
+    const record = this.getTrustedDevice(peerId);
     return !!record && !record.locallyUnpaired && record.revokedAt === undefined && peerId !== this.identity?.peerId;
   }
 

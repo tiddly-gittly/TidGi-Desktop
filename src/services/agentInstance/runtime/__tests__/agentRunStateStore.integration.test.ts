@@ -183,6 +183,36 @@ describe('DesktopAgentRunStateStore', () => {
     await runtime.dispose();
   });
 
+  it('executes a Wiki branch once across simultaneous admissions and replay after reopening the runtime', async () => {
+    const executed = vi.fn();
+    const context = createRuntimeContext(async function*(input: AgentLoopInput) {
+      executed(input.persistedUserMessage?.metadata?.memeloopBranch);
+      yield { type: 'thinking', data: 'done' };
+    });
+    const branch = { rootConversationId: 'source', rootMessageId: 'original', variantConversationId: 'child', variantMessageId: 'replacement' };
+    const request = {
+      conversationId: 'child',
+      definitionId: 'definition-1',
+      requestPeerId: 'wiki-origin',
+      requestId: 'fork-request',
+      turnId: 'replacement',
+      message: 'edited',
+      userMessage: { content: 'edited', parts: [{ type: 'text' as const, text: 'edited' }], metadata: { memeloopBranch: branch } },
+    };
+    const runtime = createMemeLoopRuntime(context, { runStateStore: store });
+    const [first, second] = await Promise.all([runtime.sendMessage(request), runtime.sendMessage(structuredClone(request))]);
+    expect(second.runId).toBe(first.runId);
+    await waitForState(runtime, first.runId, 'completed');
+    await runtime.dispose();
+    const reopened = createMemeLoopRuntime(context, { runStateStore: new DesktopAgentRunStateStore(dataSource) });
+    try {
+      expect((await reopened.sendMessage(structuredClone(request))).runId).toBe(first.runId);
+      expect(executed).toHaveBeenCalledExactlyOnceWith(branch);
+    } finally {
+      await reopened.dispose();
+    }
+  });
+
   it('persists cancellation and never allows a late generator completion to overwrite it', async () => {
     let release!: () => void;
     const pendingGeneration = new Promise<void>(resolve => {

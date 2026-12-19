@@ -22,6 +22,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentInstanceService } from '@services/agentInstance';
 import { defaultWorkflowId } from '@services/agentInstance/workflowSettings';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
+import { ConversationWorkspaceChoiceEntity } from '@services/database/schema/conversationEditing';
+import { AgentRunStateEntity, ConversationMetadataFieldEntity } from '@services/database/schema/conversationEvent';
 import { getDefaultAgentDefinitionId } from '../defaults';
 import { AgentDefinitionService } from '../index';
 import { workflowChoices } from '../workflowChoices';
@@ -37,7 +39,7 @@ beforeEach(async () => {
   database = new DataSource({
     type: 'better-sqlite3',
     database: ':memory:',
-    entities: [AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity],
+    entities: [AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ConversationWorkspaceChoiceEntity, AgentRunStateEntity, ConversationMetadataFieldEntity],
     synchronize: true,
   });
   await database.initialize();

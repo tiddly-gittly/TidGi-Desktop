@@ -1,0 +1,165 @@
+// @vitest-environment node
+import 'reflect-metadata';
+import { AgentRunStateEntity } from '@services/database/schema/conversationEvent';
+import { WikiToolReceiptEntity } from '@services/database/schema/wikiToolReceipt';
+import { createConversationToolsRpcClient } from 'memeloop/device-network';
+import { DataSource } from 'typeorm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WikiToolAccess } from './consent';
+import { createWikiToolRuntime } from './runtime';
+import type { WikiToolDescriptor } from './tools';
+
+const tool: WikiToolDescriptor = {
+  title: 'Set status',
+  name: 'setStatus',
+  description: 'Update the board',
+  location: 'wiki',
+  revision: 'version-one',
+  parameters: { type: 'object' },
+};
+const scope = { conversationId: 'board', runId: 'turn' };
+const call = { ...scope, name: tool.name, expectedRevision: tool.revision, callId: 'one', args: { status: 'done' } };
+let database: DataSource;
+beforeEach(async () => {
+  database = await new DataSource({
+    type: 'better-sqlite3',
+    database: ':memory:',
+    entities: [WikiToolReceiptEntity, AgentRunStateEntity],
+    synchronize: true,
+  }).initialize();
+});
+afterEach(async () => {
+  await database.destroy();
+});
+
+function owner() {
+  const state = { peer: 'executor', binding: 'executor' as string | undefined, trusted: true, wiki: 'notes', revision: tool.revision, stopped: false };
+  const execute = vi.fn(async () => ({ status: 'done' }));
+  const confirm = vi.fn(async (_access: WikiToolAccess, _signal: AbortSignal) => true);
+  const host = {
+    database,
+    confirm,
+    execute,
+    instances: {
+      getAgentMetadata: async () => ({ executionPeerId: state.binding }),
+      getConversationWorkspace: async () => state.wiki,
+    },
+    workspaces: { get: async () => ({ name: 'Notes', id: state.wiki, wikiFolderLocation: 'notes' }) },
+    wiki: { getWorker: () => ({}), wikiOperationInServer: async () => ({ summary: '', revision: 'empty' }) },
+    discover: vi.fn(async () => [{ ...tool, revision: state.revision }]),
+    network: {
+      authorizeAgentRpc: async () => state.trusted,
+      getLocalIdentity: async () => ({ peerId: 'owner' }),
+      sendRpc: async () => ({
+        status: {
+          ...scope,
+          turnId: 'user',
+          requestId: 'request',
+          requestPeerId: 'owner',
+          definitionId: 'assistant',
+          payloadDigest: 'example',
+          state: 'running',
+          acceptedAt: 0,
+          updatedAt: 1,
+          ...(state.stopped && { cancelRequestedAt: 1 }),
+        },
+      }),
+    },
+  };
+  const connect = () => {
+    const runtime = createWikiToolRuntime(host as unknown as Parameters<typeof createWikiToolRuntime>[0]);
+    return createConversationToolsRpcClient({
+      peerId: 'owner',
+      sendRpc: async (_peer, method, parameters, options) => runtime.rpc({ remotePeerId: state.peer, method, parameters, signal: options?.signal }),
+    });
+  };
+  return { connect, execute, confirm, state, host };
+}
+
+describe('paired Wiki tool calls', () => {
+  it('replays a completed receipt after reconnect, with matching arguments and current authority', async () => {
+    const { connect, state, execute, confirm, host } = owner();
+    const client = connect();
+    expect(await client.list(scope)).toEqual([expect.objectContaining({ name: tool.name, revision: tool.revision })]);
+    expect(await client.execute(call)).toEqual({ status: 'done' });
+    state.revision = 'updated';
+    expect(await connect().execute(call)).toEqual({ status: 'done' });
+    await expect(client.execute({ ...call, args: { status: 'todo' } })).rejects.toThrow();
+    state.trusted = false;
+    await expect(client.execute(call)).rejects.toThrow('rpc_permission_denied');
+    state.trusted = true;
+    state.stopped = true;
+    await expect(client.list(scope)).rejects.toThrow('rpc_permission_denied');
+    state.stopped = false;
+    state.peer = 'other';
+    await expect(client.list(scope)).rejects.toThrow('rpc_permission_denied');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(host.discover).toHaveBeenCalledOnce();
+  });
+
+  it('uses the local directory for preview while keeping expired and invalid runs out of that directory', async () => {
+    const { state, host } = owner();
+    state.binding = 'owner';
+    const runtime = createWikiToolRuntime(host as unknown as Parameters<typeof createWikiToolRuntime>[0]);
+    expect(await runtime.resolve('board', 'expired')).toEqual([]);
+    expect(await runtime.resolve('board', '')).toEqual([]);
+    expect(host.discover).not.toHaveBeenCalled();
+    expect(await runtime.resolve('board')).toHaveLength(1);
+  });
+
+  it('prevents a pending write from running twice and checks changes made while approving', async () => {
+    const { connect, state, execute, confirm } = owner();
+    const client = connect();
+    const started = Promise.withResolvers<boolean>();
+    const approved = Promise.withResolvers<boolean>();
+    confirm.mockImplementationOnce(() => {
+      started.resolve(true);
+      return approved.promise;
+    });
+    const pending = client.execute(call);
+    await started.promise;
+    await expect(connect().execute(call)).rejects.toThrow();
+    state.wiki = 'other';
+    approved.resolve(true);
+    await expect(pending).rejects.toThrow();
+    state.revision = 'updated';
+    await expect(client.execute({ ...call, callId: 'two' })).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('rechecks a cleared execution peer after approval before dispatching to the Wiki', async () => {
+    const { connect, state, confirm, execute } = owner();
+    confirm.mockImplementationOnce(async () => {
+      state.binding = undefined;
+      return true;
+    });
+    await expect(connect().execute(call)).rejects.toThrow('rpc_permission_denied');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('closes the pending consent dialog on Stop and asks again for a new call', async () => {
+    const { connect, confirm, execute } = owner();
+    const client = connect();
+    const opened = Promise.withResolvers<AbortSignal>();
+    confirm.mockImplementationOnce(async (_, signal) => {
+      opened.resolve(signal);
+      return new Promise<boolean>(resolve => {
+        signal.addEventListener('abort', () => {
+          resolve(false);
+        }, { once: true });
+      });
+    });
+    const stop = new AbortController();
+    const pending = client.execute(call, stop.signal);
+    const review = await opened.promise;
+    stop.abort();
+    await expect(pending).rejects.toThrow();
+    expect(review.aborted).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+    await client.execute({ ...call, callId: 'next' });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledOnce();
+  });
+});

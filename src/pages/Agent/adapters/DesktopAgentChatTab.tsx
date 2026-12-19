@@ -42,7 +42,7 @@ import { ExecutionTargetAutocomplete } from './components/ExecutionTargetAutocom
 import { GenerateConversationTitleButton } from './components/GenerateConversationTitleButton';
 import { useConversationModelParameters } from './components/useConversationModelParameters';
 import { useDesktopWorkflowActions } from './components/useDesktopWorkflowActions';
-import { useWorkflowSelector } from './components/useWorkflowSelector';
+import { SuspendedWikiWorkflowNotice, useWorkflowSelector } from './components/useWorkflowSelector';
 import { createSecureBrowserUuid } from './createSecureBrowserUuid';
 import { createDesktopAgentConversationClient } from './DesktopAgentConversationClient';
 import { createDesktopFileAttachmentSource } from './DesktopAgentExecutionCoordinator';
@@ -513,6 +513,13 @@ function DesktopAgentChatView({
             </Button>
           )}
         </Alert>
+      )}
+      {peerId && (
+        <SuspendedWikiWorkflowNotice
+          key={`${tab.agentId}:${activeAgentDefinitionId}:${chatWorkspaceId ?? ''}`}
+          conversationId={tab.agentId}
+          definitionId={activeAgentDefinitionId}
+        />
       )}
       <AgentChatShell
         adapter={chatAdapter}

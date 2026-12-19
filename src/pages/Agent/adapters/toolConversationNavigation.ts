@@ -39,9 +39,9 @@ export async function seekDesktopToolConversation(
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
-  const message = await window.service.agentInstance.getAgentMessage(request.messageId);
+  const message = await window.service.agentInstance.getAgentMessageIdentity(request.conversationId, request.messageId);
   signal.throwIfAborted();
-  if (!message || message.conversationId !== request.conversationId) throw new Error('agent_conversation_message_not_found');
+  if (message?.messageId !== request.messageId || !message.turnId) throw new Error('agent_conversation_message_not_found');
   const result = await controller.seekToMessage(message.messageId, message.turnId, undefined, { expectedRevision: revision, signal });
   signal.throwIfAborted();
   if (result?.reset) {

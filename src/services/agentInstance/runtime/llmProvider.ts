@@ -24,6 +24,8 @@ export class MemeLoopDesktopLLMProvider implements ILLMProvider {
       providerId: string;
       externalAPIService: IExternalAPIService;
       sharedInference?: boolean;
+      wikiConversationId?: string;
+      wikiExecutorPeerId?: string;
     },
   ) {
     this.name = options.providerId;
@@ -34,11 +36,16 @@ export class MemeLoopDesktopLLMProvider implements ILLMProvider {
     const { conversationId } = request;
     if (!conversationId && !this.options.sharedInference) throw typedRuntimeError('INVALID_REQUEST', false, request);
     if (request.providerId !== this.name) throw typedRuntimeError('INVALID_REQUEST', false, request);
+    if (this.options.wikiConversationId !== undefined && (conversationId !== this.options.wikiConversationId || this.options.sharedInference)) {
+      throw typedRuntimeError('INVALID_REQUEST', false, request);
+    }
     let chunkCount = 0;
     try {
       for await (
         const part of this.options.externalAPIService.generatePortableLlm(request, {
           ...(this.options.sharedInference ? { omitLogs: true } : { agentInstanceId: conversationId }),
+          ...(this.options.wikiConversationId !== undefined && { omitLogs: true }),
+          ...(this.options.wikiExecutorPeerId !== undefined && { wikiExecutorPeerId: this.options.wikiExecutorPeerId }),
           awaitLogs: true,
           requestTimeoutMs: 120_000,
         })

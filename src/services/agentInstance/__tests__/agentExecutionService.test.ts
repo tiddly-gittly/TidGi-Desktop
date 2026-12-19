@@ -1,11 +1,45 @@
-import type { AgentInstanceState, AgentLoopStep, MemeLoopRuntimeUpdate } from 'memeloop';
+import type { AgentInstanceState, AgentLoopStep, MemeLoopRunStatus, MemeLoopRuntimeUpdate } from 'memeloop';
 import { resolveAgentToolLoopTerminalState } from 'memeloop';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AgentInstanceService } from '../index';
+import { observeRun, waitForTerminalRun } from '../runtime/observeRun';
 import * as scheduledTaskManager from '../tools/scheduledTaskManager';
 
 describe('AgentInstanceService durable execution IPC', () => {
+  it('captures completion during the initial status read without querying each streamed step', async () => {
+    const target = { conversationId: 'chat', runId: 'run' };
+    let emit!: (update: MemeLoopRuntimeUpdate) => void;
+    const release = vi.fn();
+    const runtime = {
+      subscribeToUpdates(_: string, listener: typeof emit) {
+        emit = listener;
+        return release;
+      },
+    };
+    const status: MemeLoopRunStatus = {
+      ...target,
+      definitionId: 'agent',
+      requestId: 'request',
+      requestPeerId: 'self',
+      turnId: 'root',
+      state: 'running',
+      acceptedAt: 0,
+      updatedAt: 1,
+      payloadDigest: 'a'.repeat(64),
+    };
+    const first = Promise.withResolvers<MemeLoopRunStatus>();
+    const read = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(status).mockResolvedValue({ ...status, state: 'completed' });
+    const result = waitForTerminalRun(observeRun(runtime, target, read));
+    emit({ ...target, type: 'cancelled', runId: 'other' });
+    for (let index = 0; index < 100; index++) emit({ ...target, type: 'agent-step', step: { type: 'thinking', data: {} } });
+    emit({ ...target, type: 'agent-done' });
+    first.resolve(status);
+    expect((await result).state).toBe('completed');
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   const attachmentReference = {
     contentHash: `sha256:${'a'.repeat(64)}`,
     filename: 'authorized.png',

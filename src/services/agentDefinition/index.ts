@@ -15,10 +15,14 @@ import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
 import type { IAgentBrowserService } from '@services/agentBrowser/interface';
 import type { IDatabaseService } from '@services/database/interface';
 import { AgentDefinitionEntity, AgentInstanceEntity, ScheduledTaskEntity } from '@services/database/schema/agent';
+import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
+import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
-import type { AgentTemplateSource, IAgentDefinitionService } from './interface';
+import type { AgentTemplateSource, IAgentDefinitionService, WikiWorkflowSelection } from './interface';
+import { assertProfileReference, WikiWorkflowBindings } from './wikiWorkflowBindings';
+import { confirmWikiWorkflow } from './wikiWorkflowConsent';
 import { readWorkflowScope, workflowChoice, workflowChoices } from './workflowChoices';
 import { isScopedWorkflow, matchesWorkflowScope } from './workflowScope';
 
@@ -78,6 +82,7 @@ function createDesktopBuiltinAgentDefinitions(): AgentDefinition[] {
 const defaultAgentsList = createDesktopBuiltinAgentDefinitions();
 
 function projectAgentDefinition(entity: AgentDefinitionEntity): AgentDefinition {
+  assertProfileReference(entity.scriptReference ?? undefined);
   const loopId = entity.loopId ??
     (entity.agentFrameworkID === 'agent-tool-loop' || entity.agentFrameworkID === 'agent-agent-loop' ? entity.agentFrameworkID : undefined);
   return {
@@ -111,7 +116,12 @@ export class AgentDefinitionService implements IAgentDefinitionService {
   private readonly agentBrowserService!: IAgentBrowserService;
   @inject(serviceIdentifier.Workspace)
   private readonly workspaceService!: IWorkspaceService;
+  @inject(serviceIdentifier.Wiki)
+  private readonly wikiService!: IWikiService;
+  @inject(serviceIdentifier.DeviceNetwork)
+  private readonly deviceNetwork!: IDeviceNetworkService;
 
+  private wikiWorkflows?: WikiWorkflowBindings;
   private templateSource: AgentTemplateSource | undefined;
   public readonly workflowChanged$ = new Subject<string>();
 
@@ -127,6 +137,12 @@ export class AgentDefinitionService implements IAgentDefinitionService {
       await this.databaseService.initializeDatabase(MEME_LOOP_DATABASE_KEY);
       this.dataSource = await this.databaseService.getDatabase(MEME_LOOP_DATABASE_KEY);
       this.agentDefRepository = this.dataSource.getRepository(AgentDefinitionEntity);
+      this.wikiWorkflows = new WikiWorkflowBindings(this.dataSource, {
+        workspaces: this.workspaceService,
+        wiki: this.wikiService,
+        localPeerId: async () => (await this.deviceNetwork.getLocalIdentity()).peerId,
+        confirm: confirmWikiWorkflow,
+      });
       await this.initializeDefaultAgents();
       if (this.agentBrowserService) await this.agentBrowserService.initialize();
     } catch (error) {
@@ -200,6 +216,7 @@ export class AgentDefinitionService implements IAgentDefinitionService {
 
   public async createAgentDef(agent: AgentDefinition): Promise<AgentDefinition> {
     this.ensureRepositories();
+    assertProfileReference(agent.scriptReference);
     if (!agent.id) agent.id = nanoid();
     const entity = await this.agentDefRepository!.save(this.agentDefRepository!.create({
       ...agent,
@@ -212,6 +229,7 @@ export class AgentDefinitionService implements IAgentDefinitionService {
 
   public async updateAgentDef(agent: Partial<AgentDefinition> & { id: string }): Promise<AgentDefinition> {
     this.ensureRepositories();
+    assertProfileReference(agent.scriptReference);
     const existing = await this.agentDefRepository!.findOne({ where: { id: agent.id } });
     if (!existing) throw new Error(`Agent definition not found: ${agent.id}`);
     const workflowChanged = (agent.loopId !== undefined && agent.loopId !== existing.loopId) ||
@@ -261,6 +279,7 @@ export class AgentDefinitionService implements IAgentDefinitionService {
     entity.loopId = input.loopId;
     entity.agentFrameworkID = input.loopId;
     entity.scriptReference = { kind: 'source', source: input.source, name: `${input.id}.mjs` };
+    assertProfileReference(entity.scriptReference);
     if (input.metadata !== undefined) entity.metadata = input.metadata;
     entity.approvedScriptDigest = await digestNormalizedScript(normalizeScript(input.source));
     entity.isCustomized = true;
@@ -269,14 +288,15 @@ export class AgentDefinitionService implements IAgentDefinitionService {
     return projectAgentDefinition(entity);
   }
 
-  public getLoopScriptPolicy(): AgentLoopScriptPolicy {
+  public getLoopScriptPolicy(purpose: 'runtime' | 'preferences' = 'runtime'): AgentLoopScriptPolicy {
     return {
       allowSource: true,
       allowSpecifier: false,
       scriptLoadGate: {
-        admitScriptLoad: async ({ digest }) => {
+        admitScriptLoad: async ({ digest, reference }) => {
           this.ensureRepositories();
-          const approved = await this.agentDefRepository!.existsBy({ approvedScriptDigest: digest });
+          const approved = await this.wikiWorkflows?.admit(reference, purpose === 'preferences') ??
+            await this.agentDefRepository!.existsBy({ approvedScriptDigest: digest });
           return approved
             ? { allowed: true, trustClass: 'trusted', checkpointAccepted: true }
             : { allowed: false, reason: 'Apply this source in the local agent script editor before running it.' };
@@ -290,6 +310,23 @@ export class AgentDefinitionService implements IAgentDefinitionService {
     return (await this.agentDefRepository!.find()).map(projectAgentDefinition);
   }
 
+  public async getWorkflowPreferenceProfiles() {
+    this.ensureRepositories();
+    const profiles = await this.agentDefRepository!.find();
+    const result: Array<{ definition: AgentDefinition; wikiName?: string }> = [];
+    for (const profile of profiles) {
+      // A global digest match on a different profile is not this profile's approval.
+      if (isScopedWorkflow(profile)) continue;
+      if (profile.scriptReference?.kind === 'source' && !await workflowChoice(profile, {})) continue;
+      result.push({ definition: projectAgentDefinition(profile) });
+    }
+    if (this.wikiWorkflows) {
+      const byId = new Map(profiles.map(profile => [profile.id, profile]));
+      result.push(...await this.wikiWorkflows.preferenceProfiles(byId, projectAgentDefinition));
+    }
+    return result;
+  }
+
   public async getWorkflowChoices(conversationId: string, expectedDefinitionId: string) {
     this.ensureRepositories();
     if (typeof conversationId !== 'string' || !conversationId || typeof expectedDefinitionId !== 'string' || !expectedDefinitionId) return [];
@@ -300,7 +337,21 @@ export class AgentDefinitionService implements IAgentDefinitionService {
       select: { id: true, name: true, loopId: true, agentFrameworkID: true, scriptReference: true, approvedScriptDigest: true, metadata: true },
       order: { id: 'ASC' },
     });
-    return workflowChoices(profiles, expectedDefinitionId, scope);
+    const ordinary = await workflowChoices(profiles, expectedDefinitionId, scope);
+    const current = profiles.find(profile => profile.id === expectedDefinitionId);
+    return current && this.wikiWorkflows ? this.wikiWorkflows.choices(conversationId, current, scope, ordinary) : ordinary;
+  }
+
+  public async selectWikiWorkflow(request: WikiWorkflowSelection): Promise<boolean> {
+    if (!this.wikiWorkflows) throw new Error('Wiki workflow service unavailable');
+    const selected = await this.wikiWorkflows.select(request);
+    if (selected) this.workflowChanged$.next(request.expectedDefinitionId);
+    return selected;
+  }
+
+  public async hasLocalWikiWorkflow(conversationId: string, expectedDefinitionId: string): Promise<boolean> {
+    if (typeof conversationId !== 'string' || !conversationId || typeof expectedDefinitionId !== 'string' || !expectedDefinitionId) return false;
+    return this.wikiWorkflows?.hasLocalBinding(conversationId, expectedDefinitionId) ?? false;
   }
 
   public async getAgentDef(definitionId?: string, conversationId?: string): Promise<AgentDefinition | undefined> {
@@ -317,7 +368,9 @@ export class AgentDefinitionService implements IAgentDefinitionService {
       if (!matchesWorkflowScope(entity, scope)) throw new Error('Workflow unavailable in this conversation workspace');
       if (entity.scriptReference && !await workflowChoice(entity, scope)) throw new Error('Workflow not approved for this conversation');
     }
-    return entity ? projectAgentDefinition(entity) : undefined;
+    if (!entity) return undefined;
+    const base = projectAgentDefinition(entity);
+    return conversationId && this.wikiWorkflows ? this.wikiWorkflows.resolve(base, conversationId) : base;
   }
 
   public async deleteAgentDef(id: string): Promise<void> {

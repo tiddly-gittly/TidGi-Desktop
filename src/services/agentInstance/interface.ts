@@ -92,6 +92,9 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   getPendingConversationBranchReplacement(conversationId: string): Promise<import('memeloop').PendingLocalChatMessage | null>;
   saveConversationEditDraft(input: import('memeloop').ConversationDraftWrite): Promise<number>;
   forkConversation(input: import('memeloop').ConversationForkRequest): Promise<string>;
+  stageWikiBranch(input: import('memeloop').ConversationForkRequest, draftRevision: number): Promise<string>;
+  preparePendingWikiBranch(conversationId: string): Promise<import('./wikiBranchSubmission').WikiBranchSubmission | null>;
+  acknowledgeWikiBranch(handle: MemeLoopRunHandle, finished?: boolean): Promise<void>;
   getConversationBranches(conversationId: string, messageIds: readonly string[]): Promise<import('memeloop').ConversationBranchState[]>;
   conversationWorkspaceChanged$: Observable<{ conversationId: string; workspaceId: string | null }>;
   getConversationWorkspace(conversationId: string): Promise<string | null | undefined>;
@@ -124,6 +127,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   ): Promise<AgentRuntimeView>;
   /** Main-process only; deliberately omitted from the renderer IPC descriptor. */
   getDurableAgentRuntime(): Promise<MemeLoopRuntime>;
+  getWikiToolRpcHandler(): import('memeloop/device-network').DeviceRpcHandler;
   /** Main-process coordinator used by authenticated device RPC. */
   getGoalClient(): GoalClient;
   restoreGoals(): Promise<void>;
@@ -156,6 +160,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   executeAgentRunForRenderer(request: AgentDeviceRpcRunTurnRequest): Promise<RendererAgentRunResult<MemeLoopRunHandle>>;
   /** Read the restart-safe terminal/progress state of one durable local run. */
   getAgentRunStatus(runId: string): Promise<MemeLoopRunStatus | undefined>;
+  subscribeToAgentRunStatus(conversationId: string, runId: string): Observable<MemeLoopRunStatus | undefined>;
   /** Cancel one exact durable run without cancelling unrelated conversation work. */
   cancelAgentRun(runId: string): Promise<boolean>;
 
@@ -230,7 +235,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   getAgentMessageIdentity(
     agentId: string,
     messageId: string,
-  ): Promise<ConversationMessageIdentity | null>;
+  ): Promise<(ConversationMessageIdentity & { turnId: string }) | null>;
   /** One host-bounded presentation field page; never hydrates the canonical message. */
   readAgentMessageDetailPage(request: MessageDetailPageRequest): Promise<MessageDetailTextPage | null>;
   /** Bounded canonical ChatMessage byte range for detail/export streaming. */
@@ -484,6 +489,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     prepareAgentDeviceRpcRunTurnForRenderer: ProxyPropertyType.Function,
     releasePromptPreviewAuditSession: ProxyPropertyType.Function,
     subscribeToAgentUpdates: ProxyPropertyType.Function$,
+    subscribeToAgentRunStatus: ProxyPropertyType.Function$,
     subscribeToConversationUpdates: ProxyPropertyType.Function$,
     subscribeToConversationListUpdates: ProxyPropertyType.Function$,
     getTurnChangedFiles: ProxyPropertyType.Function,
@@ -498,6 +504,9 @@ export const AgentInstanceServiceIPCDescriptor = {
     loadConversationEditSource: ProxyPropertyType.Function,
     saveConversationEditDraft: ProxyPropertyType.Function,
     forkConversation: ProxyPropertyType.Function,
+    stageWikiBranch: ProxyPropertyType.Function,
+    preparePendingWikiBranch: ProxyPropertyType.Function,
+    acknowledgeWikiBranch: ProxyPropertyType.Function,
     getConversationBranches: ProxyPropertyType.Function,
     conversationWorkspaceChanged$: ProxyPropertyType.Value$,
     getConversationWorkspace: ProxyPropertyType.Function,

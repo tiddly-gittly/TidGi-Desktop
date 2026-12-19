@@ -12,6 +12,7 @@ import type { IWindowService } from '@services/windows/interface';
 import { WindowNames } from '@services/windows/WindowProperties';
 import type { ITiddlerFields } from 'tiddlywiki';
 import type { ChatBoundNote, RelatedChatChange } from '../executor/scripts/common';
+import { takeWikiToolAction } from './wikiToolAction';
 
 const sendNoWait = sendToMainWindowNoWait;
 const sendAndWait = sendToMainWindowAndAwait;
@@ -91,6 +92,12 @@ export const getSendWikiOperationsToBrowser = (workspaceID: string) => (({
 
   [WikiChannel.dispatchEvent]: async (content: string): Promise<string | undefined> => {
     return await sendAndWait(WikiChannel.dispatchEvent, workspaceID, [content]);
+  },
+
+  [WikiChannel.executeWikiToolAction]: async (permit: object) => {
+    const payload = takeWikiToolAction(workspaceID, permit);
+    const timeout = 10_000;
+    return await sendAndWait<string | null>(WikiChannel.executeWikiToolAction, workspaceID, [payload, Date.now() + timeout], { timeout });
   },
 
   [WikiChannel.invokeActionsByTag]: async (tag: string, data: Record<string, unknown>): Promise<string | undefined> => {

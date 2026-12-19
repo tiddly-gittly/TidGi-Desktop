@@ -46,7 +46,7 @@ import type { IWikiWorkspace } from '@services/workspaces/interface';
 import { IZxWorkerMessage, ZxWorkerControlActions } from '../interface';
 import type { ITiddlerRoutingInfo } from '../plugin/watchFileSystemAdaptor/tiddlerRoutingInfo';
 import { executeScriptInTWContext, executeScriptInZxScriptContext, extractTWContextScripts, type IVariableContextList } from '../plugin/zxPlugin';
-import { wikiOperationsInWikiWorker } from '../wikiOperations/executor/wikiOperationInServer';
+import { wikiOperationRpc } from '../wikiOperations/executor/wikiOperationInServer';
 import { getWikiInstance } from './globals';
 import { extractWikiHTML, packetHTMLFromWikiFolder } from './htmlWiki';
 import { ipcServerRoutesMethods } from './ipcServerRoutes';
@@ -185,7 +185,7 @@ const wikiWorker = {
     const response = await fetch(url);
     return await response.text();
   },
-  wikiOperation: wikiOperationsInWikiWorker.wikiOperation.bind(wikiOperationsInWikiWorker),
+  ...wikiOperationRpc,
   getMemoryUsage: async () => {
     const mem = process.memoryUsage();
     const toMB = (bytes: number): number => Math.round(bytes / 1024 / 1024);

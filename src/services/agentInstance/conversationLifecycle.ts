@@ -47,6 +47,7 @@ export async function applyConversationLifecycle(manager: EntityManager, events:
         'agent_instance_messages',
         'conversation_edit_drafts',
         'conversation_workspace_choices',
+        'wiki_tool_receipts',
       ]
     ) {
       await manager.query(`DELETE FROM ${table} WHERE conversationId = ?`, [id]);

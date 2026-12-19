@@ -439,7 +439,16 @@
     "NewTab": "Nouvel onglet"
   },
   "Workflow": {
+    "LocalOnly": "Cet appareil uniquement",
+    "RemoteSuspended": "Le flux Wiki local est suspendu. L’appareil distant utilise son propre flux. Revenez sur cet appareil pour vérifier la version locale.",
     "Label": "Flux de travail",
+    "Help": "Détermine comment l’assistant traite les messages, utilise les outils et gère le contexte.",
+    "Unavailable": "Flux du Wiki modifié ou indisponible. Vérifiez la nouvelle version ou rétablissez le flux initial.",
+    "SwitchFailed": "Impossible de changer de flux. Vérifiez l’espace de travail et réessayez.",
+    "TrustWarning": "Faire confiance à ce flux du Wiki ? Son JavaScript s’exécute avec les droits de l’application, y compris l’accès aux fichiers et au réseau. Les autorisations déclarées ne limitent pas son exécution. N’approuvez que du code de confiance.",
+    "TrustVersion": "Approuver cette version",
+    "CodeVersion": "Version",
+    "DeclaredPermissions": "Autorisations déclarées",
     "OutOfScope": "Indisponible dans cet espace de travail. Sélectionnez le flux par défaut.",
     "Title": "Flux de travail",
     "Description": "Choisissez le mode d’envoi et les règles de compression de chaque flux.",
@@ -1099,6 +1108,26 @@
       "SplitView": "Affichage divisé",
       "WikiEmbed": "Wiki"
     }
+  },
+  "Wizard": {
+    "WikiProvider": {
+      "Title": "Accès du wiki aux modèles",
+      "Warning": "Autoriser ce wiki à utiliser un compte local ? Si vous choisissez ce fournisseur et lancez une requête ici, l’appareil d’exécution jumelé peut demander à cet appareil d’envoyer des messages à l’adresse ci-dessous. Des frais peuvent s’appliquer. L’appareil jumelé ne reçoit pas la clé API.",
+      "Workspace": "Espace de travail",
+      "Provider": "Fournisseur",
+      "Plugin": "Extension",
+      "Endpoint": "Adresse du service",
+      "Models": "Modèles",
+      "Current": "Compte actuel",
+      "NoMatch": "Aucun compte correspondant. Dans les paramètres IA, activez un compte compatible OpenAI ayant exactement cette URL de base et enregistrez une clé API.",
+      "Authorize": "Autoriser",
+      "Revoke": "Révoquer l’accès",
+      "Next": "Autres comptes"
+    }
+  },
+  "WikiTool": {
+    "Confirm": "Autoriser cette conversation à exécuter {{tool}} dans {{workspace}} jusqu’à la fermeture de TidGi ?",
+    "Requester": "Appareil demandeur"
   },
   "ToolApproval": {
     "Add": "Ajouter",

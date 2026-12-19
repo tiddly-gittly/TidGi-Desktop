@@ -5,6 +5,7 @@
  * You can use wrapped method in `services/wiki/index.ts` 's `wikiOperation()` instead. Available operations are registered in `src/services/wiki/wikiOperations.ts`
  */
 import { WikiChannel } from '@/constants/channels';
+import type { BrowserWikiAction } from '@services/agentInstance/wikiExtensions/toolsWorker';
 import { wikiOperationScripts } from '@services/wiki/wikiOperations/executor/scripts/web';
 import { ipcRenderer, webFrame } from 'electron';
 import type { ITiddlerFields, Tiddler } from 'tiddlywiki';
@@ -68,6 +69,17 @@ export const wikiOperations = {
   },
   [WikiChannel.dispatchEvent]: async (_nonceReceived: number, actionMessage: string) => {
     await executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.dispatchEvent](actionMessage));
+  },
+  [WikiChannel.executeWikiToolAction]: async (nonce: number, payload: BrowserWikiAction, expires: number) => {
+    // No idle retry: an unavailable Wiki must not perform a delayed side effect.
+    const channel = WikiChannel.executeWikiToolAction;
+    try {
+      const value: unknown = await webFrame.executeJavaScript(wikiOperationScripts[channel](payload, expires));
+      ipcRenderer.send(channel, nonce, value);
+    } catch (error) {
+      // Don't log tool inputs or template source via the generic error handler.
+      ipcRenderer.send(channel, nonce, undefined, new Error(error instanceof Error ? error.message : 'Wiki action failed'));
+    }
   },
   [WikiChannel.invokeActionsByTag]: async (_nonceReceived: number, tag: string, stringifiedData: string) => {
     await executeTWJavaScriptWhenIdle(wikiOperationScripts[WikiChannel.invokeActionsByTag](tag, stringifiedData));

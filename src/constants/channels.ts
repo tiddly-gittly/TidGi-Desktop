@@ -58,6 +58,7 @@ export enum WikiChannel {
   createProgress = 'wiki-create-progress',
   deleteTiddler = 'wiki-delete-tiddler',
   dispatchEvent = 'wiki-send-action-message',
+  executeWikiToolAction = 'wiki-execute-tool-action',
   generalNotification = 'wiki-notification-tiddly-git',
   getTiddler = 'wiki-get-tiddler',
   getTiddlerText = 'wiki-get-tiddler-text',

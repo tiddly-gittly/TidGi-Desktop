@@ -44,14 +44,15 @@ export async function sendToMainWindowAndAwait<T = string[]>(
     let timeoutHandle: NodeJS.Timeout;
     if (options?.timeout !== undefined) {
       timeoutHandle = setTimeout(() => {
+        ipcMain.removeListener(type, listener);
         reject(new Error(`${type} for ${workspaceID} in sendToMainWindowAndAwait Timeout after ${String(options.timeout)}ms`));
       }, options.timeout);
     }
     /**
      * Use nonce to prevent data racing
      */
-    const listener = (_event: Electron.IpcMainEvent, nonceReceived: number, value: T, error?: Error): void => {
-      if (nonce === nonceReceived) {
+    const listener = (event: Electron.IpcMainEvent, nonceReceived: number, value: T, error?: Error): void => {
+      if (nonce === nonceReceived && event.sender === browserView.webContents) {
         clearTimeout(timeoutHandle);
         ipcMain.removeListener(type, listener);
         if (error === undefined) {

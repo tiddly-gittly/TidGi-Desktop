@@ -88,6 +88,28 @@ describe('Wiki shutdown lifecycle', () => {
     mocks.getLoadedViewEnsure.mockResolvedValue(undefined);
   });
 
+  it('does not let renderer IPC route names select private worker methods', async () => {
+    const wiki = createWikiService();
+    const getWorker = vi.spyOn(wiki, 'getWorker');
+    for (const route of ['runWikiTool', 'cancelWikiTool', 'executeWikiTool', 'wikiOperation', 'constructor', ['runWikiTool']]) {
+      await expect(wiki.callWikiIpcServerRoute('pending', route as 'getSaveStatus')).rejects.toThrow('Unknown Wiki IPC route');
+    }
+    expect(getWorker).not.toHaveBeenCalled();
+  });
+
+  it('never queues an approved browser action for a read-only workspace or replacement worker', async () => {
+    const wiki = createWikiService();
+    const getWorker = vi.spyOn(wiki, 'getWorker').mockReturnValue({} as WikiWorker);
+    const send = () => wiki.wikiOperationInBrowser(WikiChannel.executeWikiToolAction, 'pending', [{}]);
+    mocks.getWorkspace.mockResolvedValueOnce({ wikiFolderLocation: 'notes', readOnlyMode: true });
+    await expect(send()).rejects.toThrow('rpc_permission_denied');
+    getWorker.mockReturnValueOnce({} as WikiWorker);
+    await expect(send()).rejects.toThrow('rpc_resource_not_found');
+    getWorker.mockReturnValue(undefined);
+    await expect(send()).rejects.toThrow('rpc_resource_not_found');
+    expect(mocks.getLoadedViewEnsure).not.toHaveBeenCalled();
+  });
+
   it('sends HTML wiki browser operations without waiting for a nonexistent Node worker', async () => {
     vi.useFakeTimers();
     mocks.getWorkspace.mockResolvedValue({ id: 'html', wikiFolderLocation: '/wikis/wiki.html', workspaceType: 'html' });

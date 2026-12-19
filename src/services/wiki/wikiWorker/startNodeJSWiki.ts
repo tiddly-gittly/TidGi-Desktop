@@ -214,7 +214,7 @@ async function bootWiki(
   ipcServerRoutes.setHomePath(homePath);
   ipcServerRoutes.setWikiInstance(wikiInstance);
   ipcServerRoutes.setSubWikiPaths(subWikis.map(subWiki => subWiki.wikiFolderLocation));
-  wikiOperationsInWikiWorker.setWikiInstance(wikiInstance);
+  wikiOperationsInWikiWorker.setWikiInstance(wikiInstance, workspace.id, readOnlyMode ? 'readonly' : 'persistent');
   observer.next({
     type: 'control',
     actions: WikiControlActions.booted,

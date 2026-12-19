@@ -18,6 +18,9 @@ import type {
   PromptPreviewAuditReleaseRequest,
   PromptPreviewPreparedExecution,
   PromptPreviewPrepareRequest,
+  RequestToolApprovalOptions,
+  ToolApprovalRequest,
+  ToolApprovalRequestInput,
   ToolApprovalResolution,
 } from 'memeloop';
 import {
@@ -41,11 +44,15 @@ import type { HostDeviceNetworkRuntimeOptions, IDeviceNetworkService } from '@se
 import { resolveProviderCatalogModel } from '@services/externalAPI/callProviderAPI';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { hasUsableProviderCredential, hasUsableProviderCredentialReference } from '@services/externalAPI/providerCredentials';
+import { i18n } from '@services/libs/i18n';
 import { logger } from '@services/libs/log';
 import type { IPreferences } from '@services/preferences/interface';
+import { dialog } from 'electron';
 import type { DataSource } from 'typeorm';
 import type { IAgentInstanceService } from '../interface';
 import { DesktopPromptPreviewService } from '../promptPreview';
+import { registerWikiModelProviders } from '../wikiExtensions/providers';
+import { isWikiModelProviderId } from '../wikiExtensions/providersDirectory';
 import { createDesktopImageToolHost } from './imageTools';
 import { MemeLoopDesktopLLMProvider } from './llmProvider';
 import { DesktopLoopCheckpointStore } from './loopCheckpointStore';
@@ -131,11 +138,61 @@ export function createDesktopAgentDefinitionResolver(options: {
     });
 }
 
+/** Keep approval details in the trusted main process, outside synced chat history. */
+class DesktopToolApprovalBroker extends ToolApprovalBroker {
+  private readonly dialogs = new Map<string, AbortController>();
+  private queue = Promise.resolve();
+
+  public constructor() {
+    super({ runtimeId: crypto.randomUUID() });
+    this.onApprovalRequest(request => {
+      const controller = new AbortController();
+      this.dialogs.set(request.approvalId, controller);
+      this.queue = this.queue.then(() => this.confirm(request, controller.signal));
+    });
+  }
+
+  public override requestApproval(request: ToolApprovalRequestInput, options?: RequestToolApprovalOptions) {
+    const pending = super.requestApproval(request, options);
+    const { approvalId } = request;
+    const controller = this.dialogs.get(approvalId);
+    // Cancellation, timeout, IPC resolution and disposal all settle the same promise.
+    return pending.finally(() => {
+      if (controller && this.dialogs.get(approvalId) === controller) this.dialogs.delete(approvalId);
+      controller?.abort();
+    });
+  }
+
+  private async confirm(request: ToolApprovalRequest, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    let decision: ToolApprovalResolution['decision'] = 'deny';
+    try {
+      const { toolName, agentId, conversationId, runId, parameters } = request;
+      const display = (value: unknown) => JSON.stringify(value, null, 2).replace(/[\p{Cf}\p{Zl}\p{Zp}]/gu, character => `\\u{${character.codePointAt(0)?.toString(16)}}`);
+      const result = await dialog.showMessageBox({
+        type: 'question',
+        title: i18n.t('agent:ToolApproval.RequireApproval'),
+        message: `${i18n.t('agent:ToolApproval.Tool')}: ${display(toolName)}`,
+        detail: display({ agentId, conversationId, runId, parameters }),
+        buttons: [i18n.t('agent:ToolApproval.Deny'), i18n.t('agent:ToolApproval.Allow')],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        signal,
+      });
+      if (result.response === 1) decision = 'allow';
+    } catch {
+      if (!signal.aborted) logger.warn('[agent] Tool approval dialog failed; denying request');
+    }
+    if (!signal.aborted) this.resolveApproval({ ...request, decision });
+  }
+}
+
 export class MemeLoopDesktopRuntime {
   private readonly storage: IAgentInstanceService;
   private readonly toolRegistry = new MemeLoopDesktopToolRegistry();
   private readonly promptPreviewService: DesktopPromptPreviewService;
-  private readonly toolApprovals = new ToolApprovalBroker({ runtimeId: crypto.randomUUID() });
+  private readonly toolApprovals = new DesktopToolApprovalBroker();
   private coreRuntimePromise: Promise<MemeLoopRuntime> | undefined;
 
   public constructor(
@@ -145,6 +202,7 @@ export class MemeLoopDesktopRuntime {
       getMessageFormat: () => IPreferences['agentMessageFormat'];
       getWorkflowSettings?: AgentFrameworkContext['getWorkflowSettings'];
       workflowKnowledge?: AgentFrameworkContext['workflowKnowledge'];
+      resolveConversationTools?: AgentFrameworkContext['resolveConversationTools'];
       externalAPIService: IExternalAPIService;
       deviceNetworkService: IDeviceNetworkService;
       notifyTransientMessage: (message: ChatMessage) => void | Promise<void>;
@@ -279,12 +337,17 @@ export class MemeLoopDesktopRuntime {
     return {
       storage: this.storage,
       imageTools: createDesktopImageToolHost(this.options),
-      resolvePeerModelRoute: selection => resolvePeerModelRoute(this.options.deviceNetworkService, selection),
-      resolveModelBindings: async () => {
+      resolvePeerModelRoute: (selection, conversationId) => resolvePeerModelRoute(this.options.deviceNetworkService, selection, conversationId),
+      resolveModelBindings: async (conversationId, selection) => {
         const { registry: modelProviderRegistry, defaultModelConfig } = await this.createModelBindings();
+        if (conversationId && selection && isWikiModelProviderId(selection.providerId)) {
+          await registerWikiModelProviders(modelProviderRegistry, this.options.externalAPIService, conversationId);
+        }
         return { modelProviderRegistry, defaultModelConfig };
       },
       tools: this.toolRegistry,
+      resolveConversationTools: this.options.resolveConversationTools,
+      runtimeId: this.toolApprovals.runtimeId,
       toolApprovals: this.toolApprovals,
       ...remoteNetworkContext,
       // A portable orchestration client is fixed to one peer. Until Desktop

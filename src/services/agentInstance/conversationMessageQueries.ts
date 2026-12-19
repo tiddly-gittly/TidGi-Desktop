@@ -82,10 +82,10 @@ export async function getMessageIdentity(
   conversationId: string,
   messageId: string,
   options?: { signal?: AbortSignal },
-): Promise<ConversationMessageIdentity | null> {
+): Promise<(ConversationMessageIdentity & { turnId: string }) | null> {
   options?.signal?.throwIfAborted();
-  const [row] = await dataSource.query<Array<ConversationMessageIdentity>>(
-    `SELECT message.messageId, message.timestamp, message.lamportClock, message.originNodeId
+  const [row] = await dataSource.query<Array<ConversationMessageIdentity & { turnId: string }>>(
+    `SELECT message.messageId, message.turnId, message.timestamp, message.lamportClock, message.originNodeId
      FROM agent_instance_messages AS message
      WHERE message.conversationId = ? AND message.messageId = ?
        AND ${visibleMessagePredicate('message')}

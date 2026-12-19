@@ -1,7 +1,7 @@
 import { inject, injectable } from 'inversify';
 import type { MessageDetailPageRequest, MessageDetailTextPage } from 'memeloop/conversation';
 import path from 'node:path';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, from, Observable, Subject, switchMap } from 'rxjs';
 import { DataSource, In, Repository } from 'typeorm';
 import { createDesktopConversationInbox, searchMentionableConversations } from './conversationInboxHost';
 import { readMessageDetailPage } from './messageDetailQueries';
@@ -138,6 +138,9 @@ import { changedConversationIdentities, hydrateConversationIdentity } from './co
 import { localLifecycle } from './conversationLifecycle';
 import { DesktopAgentRunStateStore } from './runtime/agentRunStateStore';
 import { DesktopGoalStore } from './runtime/goalStore';
+import { observeRun, waitForTerminalRun } from './runtime/observeRun';
+import * as wikiBranches from './wikiBranchSubmission';
+import { createWikiToolRuntime } from './wikiExtensions/runtime';
 
 import * as repo from './agentRepository';
 import * as conversationEventQueries from './conversationEventQueries';
@@ -243,6 +246,7 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   private frameworkSchemas: Map<string, Record<string, unknown>> = new Map();
   private memeLoopRuntime: MemeLoopDesktopRuntime | null = null;
+  private wikiTools?: ReturnType<typeof createWikiToolRuntime>;
   private goalCoordinator: GoalCoordinator | undefined;
   private activeDurableRunIds = new Map<string, Set<string>>();
   private durableErrorPersistence = new Map<string, Promise<void>>();
@@ -570,7 +574,10 @@ export class AgentInstanceService implements IAgentInstanceService {
     callOptions?.signal?.throwIfAborted();
     const result = await this.getAgentMessageIdentity(conversationId, messageId);
     callOptions?.signal?.throwIfAborted();
-    return result;
+    if (!result) return null;
+    // Keep the portable storage/RPC identity exact; turnId is renderer-only.
+    const { turnId: _turnId, ...identity } = result;
+    return identity;
   }
 
   public async readMessageDetailPage(request: MessageDetailPageRequest, callOptions?: { signal?: AbortSignal }) {
@@ -800,9 +807,25 @@ export class AgentInstanceService implements IAgentInstanceService {
     return this.getConversationInbox().send(input);
   }
 
+  private getWikiTools() {
+    this.ensureRepositories();
+    return this.wikiTools ??= createWikiToolRuntime({
+      database: this.dataSource!,
+      instances: this,
+      workspaces: this.workspaceService,
+      wiki: this.wikiService,
+      network: this.deviceNetworkService,
+    });
+  }
+
+  public getWikiToolRpcHandler() {
+    return this.getWikiTools().rpc;
+  }
+
   private getMemeLoopRuntime(): MemeLoopDesktopRuntime {
     if (!this.memeLoopRuntime) {
       this.memeLoopRuntime = new MemeLoopDesktopRuntime({
+        resolveConversationTools: (conversationId, runId) => this.getWikiTools().resolve(conversationId, runId),
         agentInstanceService: this,
         agentDefinitionService: this.agentDefinitionService,
         getMessageFormat: () => this.preferenceService.getPreferences().agentMessageFormat,
@@ -868,7 +891,7 @@ export class AgentInstanceService implements IAgentInstanceService {
   public async getConversationWorkflowCapabilities(conversationId: string, definitionId?: string): Promise<DesktopConversationWorkflow> {
     const conversation = await this.getAgentMetadata(conversationId);
     if (!conversation || (definitionId !== undefined && conversation.agentDefId !== definitionId)) return {};
-    const definition = await this.agentDefinitionService.getAgentDef(conversation.agentDefId);
+    const definition = await this.agentDefinitionService.getAgentDef(conversation.agentDefId, conversationId);
     if (!definition) return {};
     const workflowId = desktopWorkflowId(definition);
     const capabilities = await this.getMemeLoopRuntime().getLoopCapabilities(conversationId, conversation.agentDefId);
@@ -878,26 +901,24 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async listAgentWorkflows(): Promise<DesktopWorkflow[]> {
     const workflows = new Map<string, DesktopWorkflow>();
-    for (const definition of await this.agentDefinitionService.getAgentDefs()) {
-      // Global preferences have no conversation scope. Capability inspection imports the script.
-      if (isScopedWorkflow(definition)) continue;
+    for (const { definition, wikiName } of await this.agentDefinitionService.getWorkflowPreferenceProfiles()) {
       const workflowId = desktopWorkflowId(definition);
       const existing = workflows.get(workflowId);
       if (existing) {
-        existing.agents.push(definition.name);
+        if (!existing.agents.includes(definition.name)) existing.agents.push(definition.name);
         existing.knowledgeAvailable ||= hasKnowledgeTools(definition);
         continue;
       }
       try {
         const capabilities = await resolveAgentLoopCapabilities({
           storage: this,
-          loopScriptPolicy: this.agentDefinitionService.getLoopScriptPolicy(),
+          loopScriptPolicy: this.agentDefinitionService.getLoopScriptPolicy('preferences'),
           resolveAgentDefinition: async () => definition,
         }, { definitionId: definition.id });
         const reference = definition.scriptReference;
         const scriptName = reference?.kind === 'source' ? reference.name?.trim() : undefined;
         // The editor's generated file name is an internal identifier, not a display name.
-        const name = scriptName && scriptName !== `${definition.id}.mjs` ? scriptName : definition.name;
+        const name = wikiName ?? (scriptName && scriptName !== `${definition.id}.mjs` ? scriptName : definition.name);
         workflows.set(workflowId, { ...capabilities, workflowId, name, agents: [definition.name], knowledgeAvailable: hasKnowledgeTools(definition) });
       } catch (error) {
         logger.warn('Could not inspect agent workflow', { definitionId: definition.id, error });
@@ -1109,7 +1130,7 @@ export class AgentInstanceService implements IAgentInstanceService {
   public async getAgentMessageIdentity(
     agentId: string,
     messageId: string,
-  ): Promise<ConversationMessageIdentity | null> {
+  ): Promise<(ConversationMessageIdentity & { turnId: string }) | null> {
     this.ensureRepositories();
     return conversationMessageQueries.getMessageIdentity(this.dataSource!, agentId, messageId);
   }
@@ -1515,6 +1536,23 @@ export class AgentInstanceService implements IAgentInstanceService {
     return editingStore.forkConversation(this.dataSource!, input, originNodeId);
   }
 
+  public async stageWikiBranch(input: import('memeloop').ConversationForkRequest, draftRevision: number) {
+    this.ensureRepositories();
+    const { peerId } = await this.deviceNetworkService.getLocalIdentity();
+    return editingStore.forkConversation(this.dataSource!, input, peerId, draftRevision);
+  }
+
+  public async preparePendingWikiBranch(conversationId: string) {
+    this.ensureRepositories();
+    const { peerId } = await this.deviceNetworkService.getLocalIdentity();
+    return wikiBranches.preparePendingWikiBranch(this.dataSource!, conversationId, peerId, input => this.prepareAgentDeviceRpcRunTurn(input));
+  }
+
+  public async acknowledgeWikiBranch(handle: MemeLoopRunHandle, finished = false) {
+    this.ensureRepositories();
+    await wikiBranches.acknowledgeWikiBranch(this.dataSource!, handle, finished);
+  }
+
   public async getConversationBranches(conversationId: string, messageIds: readonly string[]) {
     this.ensureRepositories();
     return editingStore.getConversationBranches(this.dataSource!, conversationId, messageIds);
@@ -1578,6 +1616,7 @@ export class AgentInstanceService implements IAgentInstanceService {
   }
 
   private async stopConversation(agentId: string): Promise<void> {
+    this.wikiTools?.close(agentId);
     stopHeartbeat(agentId);
     await cancelTasksForAgent(agentId);
     await this.goalCoordinator?.pauseConversation(agentId);
@@ -1702,7 +1741,7 @@ export class AgentInstanceService implements IAgentInstanceService {
       if (remoteRequest.attachment?.kind === 'committed') {
         this.getAttachmentUploadStore().consumeCommittedScope(agentId, remoteRequest.attachment.reference);
       }
-      const terminal = await this.waitForDurableRun(handle.runId, options?.signal);
+      const terminal = await this.waitForDurableRun(handle, options?.signal);
       if (terminal.state === 'failed') {
         await this.updateAgentStatusBestEffort(agentId, { state: 'failed', modified: new Date() });
         terminalStatusPersisted = true;
@@ -1775,38 +1814,14 @@ export class AgentInstanceService implements IAgentInstanceService {
     return beforeCommitMap;
   }
 
-  private async waitForDurableRun(runId: string, signal?: AbortSignal): Promise<MemeLoopRunStatus> {
-    const runtime = await this.getDurableAgentRuntime();
-    let cancellationRequested = false;
-    const cancel = () => {
-      if (cancellationRequested) return;
-      cancellationRequested = true;
-      void runtime.cancelRun(runId);
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    try {
-      for (;;) {
-        signal?.throwIfAborted();
-        const status = await runtime.getRunStatus(runId);
-        signal?.throwIfAborted();
-        if (!status) throw new Error('durable_agent_run_disappeared');
-        if (status.state === 'failed') await this.persistDurableRunError(status);
-        if (status.state === 'completed' || status.state === 'failed' || status.state === 'cancelled') return status;
-        await new Promise<void>((resolve, reject) => {
-          const onAbort = () => {
-            clearTimeout(timer);
-            reject(signal?.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'));
-          };
-          const timer = setTimeout(() => {
-            signal?.removeEventListener('abort', onAbort);
-            resolve();
-          }, 100);
-          signal?.addEventListener('abort', onAbort, { once: true });
-        });
-      }
-    } finally {
-      signal?.removeEventListener('abort', cancel);
-    }
+  public subscribeToAgentRunStatus(conversationId: string, runId: string) {
+    return from(this.getDurableAgentRuntime()).pipe(
+      switchMap(runtime => observeRun(runtime, { conversationId, runId }, id => this.getAgentRunStatus(id))),
+    );
+  }
+
+  private waitForDurableRun({ conversationId, runId }: MemeLoopRunHandle, signal?: AbortSignal) {
+    return waitForTerminalRun(this.subscribeToAgentRunStatus(conversationId, runId), signal);
   }
 
   private runTurnRequestFromPersistedUserRoot(
@@ -1853,7 +1868,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     const handle = await runtime.continueConversation({ conversationId, requestId });
     this.trackDurableRun(conversationId, handle.runId);
     await this.updateAgentStatusBestEffort(conversationId, { state: 'working', modified: new Date() });
-    void this.waitForDurableRun(handle.runId).then(status =>
+    void this.waitForDurableRun(handle).then(status =>
       this.updateAgentStatusBestEffort(conversationId, {
         state: status.state === 'cancelled' ? 'canceled' : status.state === 'failed' ? 'failed' : 'completed',
         modified: new Date(),

@@ -11,6 +11,7 @@ import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity 
 import { AgentBrowserTabEntity } from '@services/database/schema/agentBrowser';
 import { ConversationWorkspaceChoiceEntity } from '@services/database/schema/conversationEditing';
 import * as eventEntities from '@services/database/schema/conversationEvent';
+import { WikiWorkflowBindingEntity } from '@services/database/schema/wikiWorkflowBinding';
 import type { IWikiWorkspace } from '@services/workspaces/interface';
 import {
   type AgentDefinition,
@@ -58,7 +59,15 @@ describe('persisted prompt-editor assistant selection', () => {
       type: 'better-sqlite3',
       database: databasePath,
       synchronize: true,
-      entities: [AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, AgentBrowserTabEntity, ConversationWorkspaceChoiceEntity, ...Object.values(eventEntities)],
+      entities: [
+        AgentDefinitionEntity,
+        AgentInstanceEntity,
+        AgentInstanceMessageEntity,
+        AgentBrowserTabEntity,
+        ConversationWorkspaceChoiceEntity,
+        WikiWorkflowBindingEntity,
+        ...Object.values(eventEntities),
+      ],
     }).initialize();
     await dataSource.getRepository(AgentDefinitionEntity).save([oldDefinition, nextDefinition]);
     const previous = createAgentInstanceFromDefinition(oldDefinition, { id: request.expectedConversationId });

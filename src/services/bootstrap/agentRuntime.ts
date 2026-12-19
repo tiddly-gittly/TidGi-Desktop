@@ -3,6 +3,7 @@ import type { IAgentDefinitionService } from '@services/agentDefinition/interfac
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
 import { createDesktopImageToolHost } from '@services/agentInstance/runtime/imageTools';
 import { createDesktopModelSource } from '@services/agentInstance/runtime/runtime';
+import { createWikiConversationModelHost } from '@services/agentInstance/wikiExtensions/providersHost';
 import type { IAuthenticationService } from '@services/auth/interface';
 import { container } from '@services/container';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
@@ -13,7 +14,7 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWikiService } from '@services/wiki/interface';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
 import { createAgentRuntimeDeviceRpcHandler, type DeviceCapabilities } from 'memeloop';
-import { listExecutionModelAccounts } from 'memeloop/device-network';
+import { isConversationToolsRpcMethod, listExecutionModelAccounts } from 'memeloop/device-network';
 import { createDesktopConversationModelParameters } from './conversationModelParameters';
 import { createDesktopScheduledTaskRpcHandler } from './scheduledTaskRpcStore';
 import { getWorkspaceImportBaseUrl } from './workspaceImportAddress';
@@ -107,7 +108,7 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
     authorize: request => deviceNetworkService.authorizeAgentRpc(request),
   });
   deviceNetworkService.configureRuntime({
-    modelSource,
+    modelSource: { ...modelSource, conversation: createWikiConversationModelHost(agentInstanceService, deviceNetworkService, externalAPIService) },
     buildCapabilities: async () => buildDeviceNetworkCapabilities(workspaceService),
     syncStorage: agentInstanceService,
     rpcHandler: createDesktopWorkspaceImportRpcHandler({
@@ -115,7 +116,7 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
       authorize: request => deviceNetworkService.authorizeAgentRpc(request),
       getBaseUrl: (workspace, request) => getWorkspaceImportBaseUrl(workspace, request.remoteMultiaddr, request.signal),
       getUserName: workspace => container.get<IAuthenticationService>(serviceIdentifier.Authentication).getUserName(workspace),
-    }, agentRpcHandler),
+    }, request => isConversationToolsRpcMethod(request.method) ? agentInstanceService.getWikiToolRpcHandler()(request) : agentRpcHandler(request)),
   });
 
   await initializeTemplateBackends(agentDefinitionService, wikiService, workspaceService);

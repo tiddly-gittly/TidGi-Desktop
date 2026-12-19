@@ -26,6 +26,7 @@ import {
   ConversationTimelineStateEntity,
   ConversationTurnTombstoneEntity,
 } from '@services/database/schema/conversationEvent';
+import { WikiToolReceiptEntity } from '@services/database/schema/wikiToolReceipt';
 import { updateAgent } from '../agentRepository';
 import { appendLocalConversationEvent, insertConversationEventsIfAbsent } from '../conversationEventStore';
 import { getConversationListPage } from '../conversationListQueries';
@@ -69,6 +70,7 @@ describe('revisioned conversation directory paging', () => {
         ConversationEditDraftEntity,
         ConversationForkEntity,
         ConversationWorkspaceChoiceEntity,
+        WikiToolReceiptEntity,
         ConversationAttachmentReferenceEntity,
         ConversationEventEntity,
         ConversationEventSequenceEntity,

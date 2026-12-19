@@ -439,7 +439,16 @@
     "NewTab": "New Tab"
   },
   "Workflow": {
+    "LocalOnly": "This device only",
+    "RemoteSuspended": "This device’s Wiki workflow is paused. The remote device uses its own workflow. Switch back to recheck the local version.",
     "Label": "Workflow",
+    "Help": "Determines how the assistant handles messages, uses tools and manages context.",
+    "Unavailable": "Wiki workflow changed or unavailable. Review the new version or restore the original workflow.",
+    "SwitchFailed": "Could not switch workflows. Check the current workspace and try again.",
+    "TrustWarning": "Trust this Wiki workflow? It runs local JavaScript with Desktop privileges, including file and network access. Declared permissions are not a sandbox. Approve only code you trust.",
+    "TrustVersion": "Trust this version",
+    "CodeVersion": "Version",
+    "DeclaredPermissions": "Declared permissions",
     "OutOfScope": "Unavailable in this workspace. Select the default workflow.",
     "Title": "Workflows",
     "Description": "Choose how to send messages and compact conversations for each workflow.",
@@ -1083,6 +1092,26 @@
       "SplitView": "Split view",
       "WikiEmbed": "Wiki"
     }
+  },
+  "Wizard": {
+    "WikiProvider": {
+      "Title": "Wiki model access",
+      "Warning": "Allow this Wiki to use a local account? When you select this provider and start a turn here, a paired executor can ask this device to send messages to the endpoint below. Charges may apply. The executor never receives the API key.",
+      "Workspace": "Workspace",
+      "Provider": "Provider",
+      "Plugin": "Plugin",
+      "Endpoint": "Endpoint",
+      "Models": "Models",
+      "Current": "Current account",
+      "NoMatch": "No matching account. In AI settings, enable an OpenAI-compatible account with this exact base URL and a saved API key.",
+      "Authorize": "Allow",
+      "Revoke": "Revoke access",
+      "Next": "More accounts"
+    }
+  },
+  "WikiTool": {
+    "Confirm": "Allow this conversation to run {{tool}} in {{workspace}} until you quit TidGi?",
+    "Requester": "Requesting device"
   },
   "ToolApproval": {
     "Add": "Add",

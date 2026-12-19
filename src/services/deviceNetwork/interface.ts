@@ -78,7 +78,7 @@ export interface HostDeviceNetworkRuntimeOptions {
   buildCapabilities?: () => Promise<DeviceCapabilities>;
   rpcHandler?: DeviceRpcHandler;
   syncStorage?: FullAgentStorage;
-  modelSource?: Pick<Parameters<typeof createDeviceModelStreamHandler>[0], 'listAccounts' | 'resolveLocal'>;
+  modelSource?: Pick<Parameters<typeof createDeviceModelStreamHandler>[0], 'listAccounts' | 'resolveLocal' | 'conversation'>;
 }
 
 /** Core Cloud snapshot plus Desktop-only display metadata. */
@@ -124,6 +124,8 @@ export interface IDeviceNetworkService extends Omit<CoreDeviceNetworkService, 'o
   abortOperation(operationId: string): Promise<void>;
   finishOperation(operationId: string): Promise<void>;
   getLocalIdentity(): Promise<PublicDeviceIdentity>;
+  /** Main-process only: the executor must use an existing local pairing for tool callbacks. */
+  getTrustedDevice(peerId: string): TrustedDeviceRecord | undefined;
   listSharedModelAccounts(): Promise<SharedModelAccount[]>;
   listModelSharingPeers(): Promise<string[]>;
   setModelSharing(peerId: string, enabled: boolean): Promise<void>;

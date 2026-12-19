@@ -439,7 +439,16 @@
     "NewTab": "新建標籤頁"
   },
   "Workflow": {
+    "LocalOnly": "僅本機",
+    "RemoteSuspended": "本機的 Wiki 工作流已暫停，遠端裝置使用自己的工作流。切回本機後將重新驗證本機版本。",
     "Label": "工作流程",
+    "Help": "決定智慧助理如何處理訊息、使用工具及整理上下文。",
+    "Unavailable": "Wiki 工作流程已變更或無法使用。請審查新版本或還原原本的工作流程。",
+    "SwitchFailed": "無法切換工作流程，請檢查目前的工作區後再試。",
+    "TrustWarning": "信任這個 Wiki 工作流程嗎？它會在本機以桌面應用程式的權限執行 JavaScript，可存取檔案及網路。宣告的權限不限制程式碼的實際行為。請只核准可信任的程式碼。",
+    "TrustVersion": "信任此版本",
+    "CodeVersion": "版本",
+    "DeclaredPermissions": "宣告的權限",
     "OutOfScope": "目前的工作區無法使用此工作流程，請選擇預設工作流程。",
     "Title": "工作流程",
     "Description": "為各個工作流程設定預設傳送方式和對話壓縮策略。",
@@ -1083,6 +1092,26 @@
       "SplitView": "分屏展示",
       "WikiEmbed": "維基"
     }
+  },
+  "Wizard": {
+    "WikiProvider": {
+      "Title": "Wiki 模型授權",
+      "Warning": "允許此 Wiki 使用本機帳戶嗎？當你選取此提供者並在本機發起對話時，已配對的執行裝置可要求本機向下方位址傳送訊息，可能產生費用。執行裝置不會收到 API 金鑰。",
+      "Workspace": "工作區",
+      "Provider": "提供者",
+      "Plugin": "外掛程式",
+      "Endpoint": "服務位址",
+      "Models": "模型",
+      "Current": "目前帳戶",
+      "NoMatch": "找不到相符的帳戶。請在 AI 設定中啟用相容於 OpenAI 的帳戶，確認基礎網址與上方完全一致，並儲存 API 金鑰。",
+      "Authorize": "允許使用",
+      "Revoke": "撤銷授權",
+      "Next": "更多帳戶"
+    }
+  },
+  "WikiTool": {
+    "Confirm": "允許此對話在「{{workspace}}」執行「{{tool}}」嗎？授權持續到退出太記。",
+    "Requester": "請求裝置"
   },
   "ToolApproval": {
     "Add": "新增",

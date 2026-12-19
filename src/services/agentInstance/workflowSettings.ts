@@ -14,6 +14,8 @@ export interface DesktopConversationWorkflow extends LoopScriptCapabilities {
 }
 
 export const defaultWorkflowId = 'builtin:agent-tool-loop/default';
+export const wikiWorkflowModulePrefix = 'tidgi-approved-wiki-';
+const wikiBindingName = /^([0-9a-f]{64})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.mjs$/u;
 
 export function writableKnowledgeWorkspace(workspace: IWorkspace | undefined): workspace is IWikiWorkspace {
   return !!workspace && 'wikiFolderLocation' in workspace && !workspace.readOnlyMode && !workspace.hibernated && !workspace.isSubWiki;
@@ -34,7 +36,14 @@ export function hasKnowledgeTools(profile: Pick<LoopProfile, 'agentTools' | 'age
 export function desktopWorkflowId(profile: Pick<LoopProfile, 'id' | 'loopId' | 'scriptReference'>): string {
   const reference = profile.scriptReference;
   if (!reference) return `legacy:${profile.loopId ?? 'agent-tool-loop'}`;
-  if (reference.kind === 'source') return `profile:${profile.id}`;
+  if (reference.kind === 'source') {
+    // Only the declaration identity is shared. The suffix identifies one local approval, not its settings.
+    if (reference.name?.startsWith(wikiWorkflowModulePrefix)) {
+      const hash = wikiBindingName.exec(reference.name.slice(wikiWorkflowModulePrefix.length))?.[1];
+      if (hash) return `wiki:${hash}`;
+    }
+    return `profile:${profile.id}`;
+  }
   if (reference.kind === 'specifier') return `specifier:${reference.specifier}`;
   return reference.id;
 }

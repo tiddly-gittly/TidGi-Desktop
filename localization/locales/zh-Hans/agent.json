@@ -440,7 +440,16 @@
     "NewTab": "新建标签页"
   },
   "Workflow": {
+    "LocalOnly": "仅本机",
+    "RemoteSuspended": "本机的 Wiki 工作流已暂停，远程设备使用自己的工作流。切回本机后将重新校验本地版本。",
     "Label": "工作流",
+    "Help": "决定智能体怎样处理消息、使用工具和整理上下文。",
+    "Unavailable": "Wiki 工作流已更改或不可用。请审核新版本或恢复原工作流。",
+    "SwitchFailed": "无法切换工作流，请检查当前工作区后重试。",
+    "TrustWarning": "信任这个 Wiki 工作流吗？它将在本机以桌面应用的权限运行 JavaScript，可访问文件和网络。声明的权限并不限制代码实际行为。请仅批准你信任的代码。",
+    "TrustVersion": "信任此版本",
+    "CodeVersion": "版本",
+    "DeclaredPermissions": "声明的权限",
     "OutOfScope": "当前工作区无法使用此工作流，请选择默认工作流。",
     "Title": "工作流",
     "Description": "按工作流设置默认发送方式和对话压缩策略。",
@@ -1074,6 +1083,26 @@
       "SplitView": "分屏展示",
       "WikiEmbed": "Wiki"
     }
+  },
+  "Wizard": {
+    "WikiProvider": {
+      "Title": "Wiki 模型授权",
+      "Warning": "允许此 Wiki 使用本机账户吗？当你选中此提供商并在本机发起对话时，已配对的执行设备可请求本机向下方地址发送消息，可能产生费用。执行设备不会收到 API 密钥。",
+      "Workspace": "工作区",
+      "Provider": "提供商",
+      "Plugin": "插件",
+      "Endpoint": "服务地址",
+      "Models": "模型",
+      "Current": "当前账户",
+      "NoMatch": "没有匹配的账户。请在 AI 设置中启用兼容 OpenAI 的账户，确保基础地址与上方完全一致，并保存 API 密钥。",
+      "Authorize": "允许使用",
+      "Revoke": "撤销授权",
+      "Next": "更多账户"
+    }
+  },
+  "WikiTool": {
+    "Confirm": "允许此对话在「{{workspace}}」运行「{{tool}}」吗？授权持续到退出太记。",
+    "Requester": "请求设备"
   },
   "ToolApproval": {
     "Add": "添加",
