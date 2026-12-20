@@ -27,7 +27,7 @@ handleUtilityProcessMessages({
   },
 });
 tw.boot.boot(() => {
-  const adaptor: { saveTiddler(...args: Parameters<FileSystemAdaptor['saveTiddler']>): void } = tw.syncadaptor!;
+  const adaptor: { saveTiddler(...parameters: Parameters<FileSystemAdaptor['saveTiddler']>): void } = tw.syncadaptor!;
   const save = adaptor.saveTiddler.bind(adaptor);
   adaptor.saveTiddler = (tiddler, callback, options) => {
     save(tiddler, (...result) => {
