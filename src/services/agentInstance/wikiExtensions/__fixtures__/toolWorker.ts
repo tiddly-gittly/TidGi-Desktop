@@ -1,3 +1,4 @@
+import type { FileSystemAdaptor } from '@services/wiki/plugin/watchFileSystemAdaptor/FileSystemAdaptor';
 import { wikiOperationRpc, wikiOperationsInWikiWorker } from '@services/wiki/wikiOperations/executor/wikiOperationInServer';
 import { handleUtilityProcessMessages } from 'electron-ipc-cat/host';
 import { createRequire } from 'node:module';
@@ -26,7 +27,7 @@ handleUtilityProcessMessages({
   },
 });
 tw.boot.boot(() => {
-  const adaptor = tw.syncadaptor!;
+  const adaptor: { saveTiddler(...args: Parameters<FileSystemAdaptor['saveTiddler']>): void } = tw.syncadaptor!;
   const save = adaptor.saveTiddler.bind(adaptor);
   adaptor.saveTiddler = (tiddler, callback, options) => {
     save(tiddler, (...result) => {
