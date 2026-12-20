@@ -1963,6 +1963,22 @@ export class AgentInstanceService implements IAgentInstanceService {
     }
   }
 
+  public async getActiveAgentRun(conversationId: string): Promise<MemeLoopRunHandle | undefined> {
+    const localPeerId = await this.getLocalNodeId();
+    const meta = await this.getAgentConversationMeta(localPeerId, conversationId);
+    if (
+      !meta?.definitionId || meta.conversationId !== conversationId || (meta.lifecycle && meta.lifecycle.state !== 'active') ||
+      (meta.executionPeerId && meta.executionPeerId !== localPeerId)
+    ) return undefined;
+    const store = new DesktopAgentRunStateStore(this.dataSource!);
+    const select = () => store.getActiveRunHandle(conversationId, meta.definitionId, localPeerId);
+    const candidate = await select();
+    if (!candidate) return undefined;
+    // Core's status read waits for startup recovery, which can retire or promote queued work.
+    const status = await (await this.getDurableAgentRuntime()).getRunStatus(candidate.runId);
+    return status?.state === 'running' ? candidate : select();
+  }
+
   public async getAgentRunStatus(runId: string): Promise<MemeLoopRunStatus | undefined> {
     const status = await (await this.getDurableAgentRuntime()).getRunStatus(runId);
     if (status?.state === 'failed') await this.persistDurableRunError(status);

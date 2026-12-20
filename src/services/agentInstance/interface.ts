@@ -158,6 +158,8 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   continueAgentConversation(conversationId: string, requestId: string): Promise<MemeLoopRunHandle>;
   /** Renderer-facing clone-safe counterpart of executeAgentRun. */
   executeAgentRunForRenderer(request: AgentDeviceRpcRunTurnRequest): Promise<RendererAgentRunResult<MemeLoopRunHandle>>;
+  /** Reattach to local work after reopening a view. Observe the handle for its live state. */
+  getActiveAgentRun(conversationId: string): Promise<MemeLoopRunHandle | undefined>;
   /** Read the restart-safe terminal/progress state of one durable local run. */
   getAgentRunStatus(runId: string): Promise<MemeLoopRunStatus | undefined>;
   subscribeToAgentRunStatus(conversationId: string, runId: string): Observable<MemeLoopRunStatus | undefined>;
@@ -459,6 +461,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     pinConversationModelConfig: ProxyPropertyType.Function,
     setConversationExecutionPeer: ProxyPropertyType.Function,
     regenerateConversationTitle: ProxyPropertyType.Function,
+    getActiveAgentRun: ProxyPropertyType.Function,
     getAgentRunStatus: ProxyPropertyType.Function,
     getAgentMessagePage: ProxyPropertyType.Function,
     getAgentMessageIdentity: ProxyPropertyType.Function,
