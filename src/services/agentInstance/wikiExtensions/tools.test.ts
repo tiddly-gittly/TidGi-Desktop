@@ -13,7 +13,7 @@ import { runInNewContext } from 'node:vm';
 import type { ITiddlyWiki } from 'tiddlywiki';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { wikiPromptTags } from './guide';
-import { executeWikiTool, listWikiTools } from './tools';
+import { executeWikiHook, executeWikiTool, listWikiHooks, listWikiTools } from './tools';
 
 const { TiddlyWiki } = createRequire(import.meta.url)('tiddlywiki') as { TiddlyWiki: () => ITiddlyWiki };
 const declaration = {
@@ -22,6 +22,20 @@ const declaration = {
   parameters: JSON.stringify({ type: 'object', properties: { message: { type: 'string' } }, required: ['message'], additionalProperties: false }),
 };
 const moduleTitle = '$:/test/registered.js';
+const hookTitle = '$:/plugins/test/tools/Review';
+const hookModule = '$:/plugins/test/tools/review.js';
+const hookDeclaration = { title: hookTitle, tags: ['$:/tags/AI/Hook'], 'ai-hook': 'agent.beforeTurnEnd@1', 'ai-entry': hookModule };
+const hookCode = `exports.execute = async (input, { $tw, workspaceId, signal }) => {
+  if (input === 'wait') {
+    $tw.wiki.addTiddler({ title: 'Hook running', text: workspaceId });
+    await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    $tw.wiki.addTiddler({ title: 'Hook stopped', text: workspaceId });
+    return 'too late';
+  }
+  if (input === 'pass') return;
+  return input === 'context' ? [workspaceId, $tw.wiki.getTiddlerText('Hook state')] : input;
+};`;
+const workspaceState = new Map<string, { hibernated?: boolean; readOnlyMode?: boolean }>();
 const actionTitle = 'Action "]] value';
 const workers = new Map<string, WikiOperationsInWikiWorker>();
 const waitForPendingSaves = vi.fn(async (_id: string) => {});
@@ -38,7 +52,7 @@ const dispatch = vi.fn((channel: WikiChannel.executeWikiToolAction, workspaceId:
   return runInNewContext(script, { $tw: view, window: { meta: () => ({ workspace: { id: 'one' } }) } }) as unknown;
 });
 
-async function boot(workspaceId: string) {
+async function boot(workspaceId: string, hookSource = hookCode) {
   const instance = TiddlyWiki();
   instance.boot.argv = [directory, '--version'];
   instance.preloadTiddler({
@@ -59,6 +73,8 @@ async function boot(workspaceId: string) {
     text: JSON.stringify({
       tiddlers: {
         Shadow: { ...declaration, title: 'Shadow', name: 'server', kind: 'module', module: moduleTitle },
+        [hookTitle]: hookDeclaration,
+        [hookModule]: { title: hookModule, type: 'application/javascript', 'module-type': 'ai-hook', text: hookSource },
         ViewAction: { title: 'ViewAction', text: '<$action-setfield $tiddler="$:/temp/mark" text=<<arg-message>>/>' },
       },
     }),
@@ -91,6 +107,7 @@ beforeAll(async () => {
   view = await boot('view');
   vi.spyOn(container, 'get').mockReturnValue({
     getWorker: (id: string) => workers.get(id),
+    get: async (id: string) => ({ id, wikiFolderLocation: directory, ...workspaceState.get(id) }),
     waitForPendingSaves,
     wikiOperationInBrowser: dispatch,
     async wikiOperationInServer(channel: keyof WikiOperationsInWikiWorker['wikiOperationsInServer'], workspaceId: string, args: unknown[]) {
@@ -111,6 +128,123 @@ async function tool(name: string) {
   if (!descriptor) throw new Error(`Missing ${name}`);
   return descriptor;
 }
+
+describe('running Wiki hook modules', () => {
+  it('discovers booted plugin shadows in TW order without executing JS or exposing a renderer operation', async () => {
+    const first = { ...hookDeclaration, title: 'First', 'list-before': hookTitle };
+    tw.wiki.addTiddlers([
+      first,
+      { ...hookDeclaration, title: 'Draft', 'draft.of': hookTitle, 'draft.title': hookTitle },
+      { ...hookDeclaration, title: 'No version', 'ai-hook': 'agent.beforeTurnEnd' },
+      { ...hookDeclaration, title: 'Tool module', 'ai-entry': moduleTitle },
+      { ...hookDeclaration, title: 'Package', 'ai-entry': 'node:fs' },
+      { ...hookDeclaration, title: 'Relative', 'ai-entry': './review.js' },
+      { ...hookDeclaration, title: 'Suffix', 'ai-entry': hookModule.slice(0, -3) },
+      { ...hookDeclaration, title: 'New', 'ai-entry': 'new.js' },
+      { title: 'new.js', type: 'application/javascript', 'module-type': 'ai-hook', text: hookCode },
+    ]);
+    const hooks = await listWikiHooks('one');
+    expect(hooks.map(item => item.title)).toEqual(['First', hookTitle]);
+    expect(hooks[1]).toEqual({ title: hookTitle, point: 'agent.beforeTurnEnd@1', revision: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(tw.modules.titles[hookModule].exports).toBeFalsy();
+    const worker = workers.get('one')!;
+    for (const method of ['listWikiHooks', 'runWikiHook', 'executeWikiHook']) {
+      expect(() => {
+        Reflect.apply(worker.wikiOperation, worker, [method, 'call', hooks[1], {}]);
+      }).toThrow('no useful handler');
+    }
+    tw.wiki.deleteTiddler(first.title);
+  });
+
+  it('discovers custom versioned names and pins the exact point when a declaration changes', async () => {
+    const id = 'custom-hooks';
+    const { wiki } = await boot(id);
+    const points = ['research.beforePublish@1', 'research.beforePublish@12', 'agent.beforeTurnEnd@2', 'my-plugin.发布_前@3'];
+    const invalid = ['', '@1', 'review', 'review@', 'review@0', 'review@01', 'review@-1', 'review@1.2', 'review@1@2', 'two words@1', ' review@1'];
+    wiki.addTiddlers([...points, ...invalid].map((point, index) => ({ ...hookDeclaration, title: `Hook ${index}`, 'ai-hook': point })));
+    const hooks = await listWikiHooks(id);
+    expect(hooks.map(hook => hook.point).sort()).toEqual([...points, hookDeclaration['ai-hook']].sort());
+    const original = hooks.find(hook => hook.point === points[0])!;
+    await expect(executeWikiHook(id, original, { count: 2 })).resolves.toEqual({ count: 2 });
+    wiki.setText(original.title, 'ai-hook', undefined, 'research.beforePublish@2');
+    await expect(executeWikiHook(id, original, {})).rejects.toThrow(/changed/);
+    const updated = (await listWikiHooks(id)).find(hook => hook.title === original.title)!;
+    expect(updated.point).toBe('research.beforePublish@2');
+    expect(updated.revision).not.toBe(original.revision);
+    await expect(executeWikiHook(id, updated, false)).resolves.toBe(false);
+  });
+
+  it('binds the live Wiki and rejects forged descriptors, other workspaces and same-text shadow overrides', async () => {
+    const [hook] = await listWikiHooks('two');
+    other.wiki.addTiddler({ title: 'Hook state', text: 'local' });
+    await expect(executeWikiHook('two', structuredClone(hook), 'context')).resolves.toEqual(['two', 'local']);
+    for (const value of [false, null, 0, '']) await expect(executeWikiHook('two', hook, value)).resolves.toBe(value);
+    await expect(executeWikiHook('two', hook, 'pass')).resolves.toBeUndefined();
+    await expect(executeWikiHook('one', hook, {})).rejects.toThrow(/changed/);
+    await expect(executeWikiHook('two', { ...hook, point: 'other@1' }, {})).rejects.toThrow(/changed/);
+    for (const title of [hookTitle, hookModule]) {
+      other.wiki.addTiddler(other.wiki.getTiddler(title)!);
+      await expect(executeWikiHook('two', hook, {})).rejects.toThrow(/changed/);
+      other.wiki.deleteTiddler(title);
+    }
+    expect(await listWikiHooks('two')).toEqual([hook]);
+  });
+
+  it('requires a fresh TW boot for edited JS and rejects the previous revision after refresh', async () => {
+    const id = 'refresh';
+    const instance = await boot(id);
+    const [before] = await listWikiHooks(id);
+    const code = 'exports.execute = () => "updated";';
+    instance.wiki.setText(hookModule, 'text', undefined, code);
+    expect(await listWikiHooks(id)).toEqual([]);
+    await expect(executeWikiHook(id, before, {})).rejects.toThrow(/changed/);
+    expect(instance.modules.titles[hookModule].exports).toBeFalsy();
+    await boot(id, code);
+    const [after] = await listWikiHooks(id);
+    expect(after.revision).not.toBe(before.revision);
+    await expect(executeWikiHook(id, before, {})).rejects.toThrow(/changed/);
+    await expect(executeWikiHook(id, after, {})).resolves.toBe('updated');
+  });
+
+  it('refuses cached hooks at a read-only worker and never wakes a missing or hibernated Wiki', async () => {
+    const [hook] = await listWikiHooks('two');
+    const worker = new WikiOperationsInWikiWorker();
+    worker.setWikiInstance(other, 'two', 'readonly');
+    expect(await worker.listWikiHooks()).toEqual([]);
+    await expect(worker.runWikiHook('call', hook, null)).rejects.toThrow('rpc_permission_denied');
+    expect(await listWikiHooks('missing')).toEqual([]);
+    await expect(executeWikiHook('missing', hook, null)).rejects.toThrow('rpc_resource_not_found');
+    try {
+      workspaceState.set('two', { hibernated: true });
+      expect(await listWikiHooks('two')).toEqual([]);
+      await expect(executeWikiHook('two', hook, null)).rejects.toThrow('rpc_resource_not_found');
+      workspaceState.set('two', { readOnlyMode: true });
+      expect(await listWikiHooks('two')).toEqual([]);
+      await expect(executeWikiHook('two', hook, null)).rejects.toThrow('rpc_permission_denied');
+    } finally {
+      workspaceState.delete('two');
+    }
+  });
+
+  it('propagates cancellation to the exact module invocation and discards its late return', async () => {
+    const [hook] = await listWikiHooks('one');
+    const controller = new AbortController();
+    const pending = executeWikiHook('one', hook, 'wait', controller.signal);
+    await vi.waitFor(() => {
+      expect(tw.wiki.getTiddlerText('Hook running')).toBe('one');
+    });
+    await expect(executeWikiHook('one', hook, false)).resolves.toBe(false);
+    const reason = new Error('Turn stopped');
+    controller.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+    await vi.waitFor(() => {
+      expect(tw.wiki.getTiddlerText('Hook stopped')).toBe('one');
+    });
+    tw.wiki.deleteTiddler('Hook running');
+    await expect(executeWikiHook('one', hook, 'wait', controller.signal)).rejects.toBe(reason);
+    expect(tw.wiki.getTiddler('Hook running')).toBeUndefined();
+  });
+});
 
 describe('workspace Wiki tools with real TW and MemeLoop script workers', () => {
   it('pins the exact guide revision without advertising instructions or merging same-name plugins', async () => {

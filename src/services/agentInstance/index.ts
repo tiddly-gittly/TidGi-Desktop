@@ -12,6 +12,7 @@ import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
 import type { IAgentBrowserService } from '@services/agentBrowser/interface';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import { isScopedWorkflow } from '@services/agentDefinition/workflowScope';
+import type { IAuthenticationService } from '@services/auth/interface';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 
 import { withAgentTransaction } from '@services/database/agentTransaction';
@@ -204,6 +205,9 @@ function projectAgentRuntimeView(agent: AgentRuntimeView): AgentRuntimeView {
 
 @injectable()
 export class AgentInstanceService implements IAgentInstanceService {
+  @inject(serviceIdentifier.Authentication)
+  private readonly authentication!: IAuthenticationService;
+
   @inject(serviceIdentifier.Preference)
   private readonly preferenceService!: IPreferenceService;
 
@@ -826,7 +830,9 @@ export class AgentInstanceService implements IAgentInstanceService {
   private getMemeLoopRuntime(): MemeLoopDesktopRuntime {
     if (!this.memeLoopRuntime) {
       this.memeLoopRuntime = new MemeLoopDesktopRuntime({
+        accountChanges: this.authentication.userInfo$,
         resolveConversationTools: (conversationId, runId) => this.getWikiTools().resolve(conversationId, runId),
+        resolveWorkflowHookHandlers: scope => this.getWikiTools().resolveHooks(scope),
         agentInstanceService: this,
         agentDefinitionService: this.agentDefinitionService,
         getMessageFormat: () => this.preferenceService.getPreferences().agentMessageFormat,
@@ -1026,6 +1032,7 @@ export class AgentInstanceService implements IAgentInstanceService {
    * Clean up subscriptions for specific agent
    */
   private cleanupAgentSubscriptions(agentId: string): void {
+    this.memeLoopRuntime?.clearRequestHistory(agentId);
     this.agentInstanceSubjects.get(agentId)?.complete();
     this.agentInstanceSubjects.delete(agentId);
     this.conversationSubjects.get(agentId)?.complete();
@@ -2481,6 +2488,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     previousState: { revision: string; totalMessages: number },
     reason: Extract<AgentConversationUpdate, { kind: 'invalidated' }>['reason'],
   ): Promise<void> {
+    if (reason === 'tombstone' || reason === 'reset') this.memeLoopRuntime?.clearRequestHistory(conversationId);
     if (!this.conversationSubjects.has(conversationId)) return;
     await this.serializeConversationPublication(conversationId, async () => {
       const subject = this.conversationSubjects.get(conversationId);

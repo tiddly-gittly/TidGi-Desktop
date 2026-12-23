@@ -28,6 +28,8 @@ import {
   CONVERSATION_SEND_TOOL_ID,
   createAgentLoopRunner,
   createMemeLoopRuntime,
+  createPromptInspectionHost,
+  LatestModelRequests,
   materializeAgentInstanceModel,
   ProviderRegistry,
   registerBuiltinPromptPlugins,
@@ -48,9 +50,9 @@ import { i18n } from '@services/libs/i18n';
 import { logger } from '@services/libs/log';
 import type { IPreferences } from '@services/preferences/interface';
 import { dialog } from 'electron';
+import { type Observable, skip, type Subscription } from 'rxjs';
 import type { DataSource } from 'typeorm';
 import type { IAgentInstanceService } from '../interface';
-import { DesktopPromptPreviewService } from '../promptPreview';
 import { registerWikiModelProviders } from '../wikiExtensions/providers';
 import { isWikiModelProviderId } from '../wikiExtensions/providersDirectory';
 import { createDesktopImageToolHost } from './imageTools';
@@ -86,14 +88,16 @@ export async function resolveDesktopAgentDefinition(options: {
     ? instance.modelConfig ?? definition.modelConfig
     : definition.modelConfig;
   const effectiveFrameworkConfig = mergeDesktopAgentToolsIntoFrameworkConfig(frameworkConfig, definition.agentTools);
+  if (frameworkConfig?.prompts === undefined && definition.systemPrompt.trim()) {
+    effectiveFrameworkConfig.prompts = [{ id: 'system', role: 'system', text: definition.systemPrompt }];
+  }
   if (options.messageFormat) {
-    const existing = effectiveFrameworkConfig.prompts.length > 0 || !definition.systemPrompt.trim()
-      ? effectiveFrameworkConfig.prompts
-      : [{ id: 'system', role: 'system' as const, text: definition.systemPrompt }];
     effectiveFrameworkConfig.prompts = [
-      ...existing,
+      ...effectiveFrameworkConfig.prompts,
       {
         id: 'tidgi-message-format',
+        caption: 'TidGi message format',
+        source: [],
         role: 'system',
         text: options.messageFormat === 'wikitext'
           ? 'Write chat replies in TiddlyWiki WikiText. Use !! Heading for headings, two single quotes for bold, and |! Heading |! Heading |h for table headers. Write each table row as | cell | cell |.'
@@ -191,18 +195,23 @@ class DesktopToolApprovalBroker extends ToolApprovalBroker {
 export class MemeLoopDesktopRuntime {
   private readonly storage: IAgentInstanceService;
   private readonly toolRegistry = new MemeLoopDesktopToolRegistry();
-  private readonly promptPreviewService: DesktopPromptPreviewService;
+  private readonly promptPreviewService: ReturnType<typeof createPromptInspectionHost>;
+  private readonly recent = new LatestModelRequests();
+  private readonly accountSubscription?: Subscription;
+  private disposed = false;
   private readonly toolApprovals = new DesktopToolApprovalBroker();
   private coreRuntimePromise: Promise<MemeLoopRuntime> | undefined;
 
   public constructor(
     private readonly options: {
       agentInstanceService: IAgentInstanceService;
+      accountChanges?: Observable<unknown>;
       agentDefinitionService: IAgentDefinitionService;
       getMessageFormat: () => IPreferences['agentMessageFormat'];
       getWorkflowSettings?: AgentFrameworkContext['getWorkflowSettings'];
       workflowKnowledge?: AgentFrameworkContext['workflowKnowledge'];
       resolveConversationTools?: AgentFrameworkContext['resolveConversationTools'];
+      resolveWorkflowHookHandlers?: AgentFrameworkContext['resolveWorkflowHookHandlers'];
       externalAPIService: IExternalAPIService;
       deviceNetworkService: IDeviceNetworkService;
       notifyTransientMessage: (message: ChatMessage) => void | Promise<void>;
@@ -213,8 +222,20 @@ export class MemeLoopDesktopRuntime {
     },
   ) {
     this.storage = options.agentInstanceService;
-    this.promptPreviewService = new DesktopPromptPreviewService({
-      createContext: (conversationId, signal) => this.createContext(conversationId, undefined, signal),
+    this.promptPreviewService = createPromptInspectionHost({
+      createId: () => crypto.randomUUID(),
+      context: (conversationId, signal) => this.createContext(conversationId, undefined, signal),
+      recent: {
+        get: async conversationId => {
+          const agent = await this.storage.getAgentMetadata(conversationId);
+          if (!agent || agent.id !== conversationId || agent.closed) throw new Error('rpc_permission_denied');
+          return this.recent.get(conversationId);
+        },
+      },
+    });
+    // Authentication also publishes on logout/reset. Never carry a request across accounts.
+    this.accountSubscription = options.accountChanges?.pipe(skip(1)).subscribe(() => {
+      this.clearRequestHistory();
     });
     registerBuiltinPromptPlugins(this.toolRegistry.getPromptPlugins());
   }
@@ -252,7 +273,7 @@ export class MemeLoopDesktopRuntime {
   }
 
   public cancelPromptPreview(requestId: string, conversationId?: string): void {
-    this.promptPreviewService.cancel(requestId, conversationId);
+    this.promptPreviewService.cancel({ requestId, conversationId });
   }
 
   public getPromptPreviewSessionConversationId(sessionId: string, expectedRevision: string): string {
@@ -276,13 +297,25 @@ export class MemeLoopDesktopRuntime {
   }
 
   public async dispose(): Promise<void> {
+    this.disposed = true;
+    this.accountSubscription?.unsubscribe();
+    this.clearRequestHistory();
     const runtime = this.coreRuntimePromise ? await this.coreRuntimePromise.catch(() => undefined) : undefined;
     await runtime?.dispose();
     this.coreRuntimePromise = undefined;
-    this.promptPreviewService.dispose();
     this.toolRegistry.dispose();
     this.toolApprovals.dispose();
   }
+
+  public clearRequestHistory(conversationId?: string): void {
+    this.recent.clear(conversationId);
+    this.promptPreviewService.clear(conversationId);
+  }
+
+  private readonly captureRequest: NonNullable<AgentFrameworkContext['onModelRequest']> = event => {
+    if (this.disposed) return;
+    this.recent.capture(event);
+  };
 
   private async createProfileRunner(agentId: string, context: AgentFrameworkContext): Promise<((input: AgentLoopInput) => AgentLoopGenerator) | null> {
     const agent = await this.options.agentInstanceService.getAgentMetadata(agentId);
@@ -347,6 +380,7 @@ export class MemeLoopDesktopRuntime {
       },
       tools: this.toolRegistry,
       resolveConversationTools: this.options.resolveConversationTools,
+      resolveWorkflowHookHandlers: this.options.resolveWorkflowHookHandlers,
       runtimeId: this.toolApprovals.runtimeId,
       toolApprovals: this.toolApprovals,
       ...remoteNetworkContext,
@@ -365,6 +399,7 @@ export class MemeLoopDesktopRuntime {
       goals: this.options.goals,
       conversationInbox: this.options.conversationInbox,
       runChildAgent: this.createRunChildAgent(agentId),
+      onModelRequest: this.captureRequest,
       onTransientMessage: async (message) => {
         // Streaming partials are deliberately UI-only. The MemeLoop core
         // persists one immutable message with the same ID after completion.

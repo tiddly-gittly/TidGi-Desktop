@@ -245,6 +245,38 @@ describe('EditView tree selection', () => {
     });
     expect(persist).not.toHaveBeenCalled();
   });
+
+  it('does not replace a historical request when an earlier edit finishes saving', async () => {
+    vi.useFakeTimers();
+    const saved = Promise.withResolvers<undefined>();
+    const persist = vi.fn(() => saved.promise);
+    const generate = vi.fn();
+    const rendered = render(
+      <EditView
+        isFullScreen={false}
+        inputText='draft'
+        agentId='conversation-1'
+        state={previewState()}
+        controller={{ generate } as unknown as PromptPreviewController}
+        agentFrameworkConfigLoading={false}
+        agentFrameworkConfig={{ prompts: [], plugins: [] }}
+        setAgentFrameworkConfig={vi.fn()}
+        handlerSchema={{}}
+        persistAgentFrameworkConfig={persist}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('edit-prompt'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(persist).toHaveBeenCalledOnce();
+    rendered.unmount();
+    await act(async () => {
+      saved.resolve(undefined);
+      await saved.promise;
+    });
+    expect(generate).not.toHaveBeenCalled();
+  });
 });
 
 function previewState(overrides: Partial<PromptPreviewDialogState> = {}): PromptPreviewDialogState {

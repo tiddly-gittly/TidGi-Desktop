@@ -7,7 +7,7 @@ export interface WikiToolAccess {
   workspaceId: string;
   workspaceName: string;
   peerId: string;
-  tool: WikiToolDescriptor;
+  tool: Pick<WikiToolDescriptor, 'name' | 'title' | 'description' | 'revision'>;
 }
 
 export async function confirmWikiTool({ workspaceName, peerId, tool }: WikiToolAccess, signal: AbortSignal): Promise<boolean> {

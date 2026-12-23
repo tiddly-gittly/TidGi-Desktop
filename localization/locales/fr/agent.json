@@ -662,6 +662,16 @@
   "Prompt": {
     "PreviousPage": "Page précédente",
     "NextPage": "Page suivante",
+    "BuiltinSource": {
+      "MessageFormat": "Format de réponse",
+      "Goal": "Objectif actuel",
+      "ProjectMemory": "Mémoire du projet",
+      "AskQuestion": "Interroger l’utilisateur",
+      "SpawnAgent": "Lancer un sous-agent",
+      "WebFetch": "Récupérer du contenu web",
+      "GetErrors": "Afficher les erreurs du wiki",
+      "McpTools": "Outils MCP"
+    },
     "AuditSource": {
       "CompactionSummary": "Résumé de compactage",
       "ConversationMessage": "Message de conversation",
@@ -688,7 +698,15 @@
     "LastUpdated": "Dernière mise à jour",
     "Loading": "Chargement de l'aperçu en cours...",
     "MessageCount": "Messages du contexte",
-    "ModelRequest": "Requête exacte du modèle",
+    "ModelRequest": "Requête au modèle",
+    "RequestSource": "Source de la requête",
+    "NextRequest": "Prochaine requête",
+    "NextRequestDescription": "Cet aperçu utilise l’historique actuel de la conversation. Si le contexte est condensé lors de l’envoi, la requête réelle peut différer de l’aperçu.",
+    "LastRequest": "Dernière requête",
+    "LastRequestDescription": "Voici la dernière requête envoyée au modèle par l’appareil d’exécution pour cette conversation. Elle est en lecture seule et ne dépend pas du brouillon ni des paramètres actuels.",
+    "LastRequestUnavailable": "L’appareil d’exécution ne dispose d’aucune requête précédente pour cette conversation. Il ne conserve les requêtes récentes que temporairement.",
+    "LastRequestFailed": "Impossible de charger la dernière requête. Vérifiez la connexion à l’appareil d’exécution et vos droits d’accès, puis réessayez.",
+    "RequestMessageCount": "Messages dans la requête",
     "NoMessages": "Aucun message à prévisualiser pour le moment.",
     "Progress": {
       "Complete": "Terminé",
@@ -945,38 +963,6 @@
       "IdTitle": "ID",
       "Title": "réponse"
     },
-    "TiddlyWikiPlugin": {
-      "ActionsTag": {
-        "Description": "Balise Action Tiddler, l'IA peut trouver des actions exécutables grâce à cette étiquette.",
-        "Title": "Balises Actions"
-      },
-      "DataSourceTag": {
-        "Description": "Étiquette des entrées de source de données, grâce à laquelle l'IA peut comprendre les méthodes d'acquisition et de filtrage des données.",
-        "Title": "Balise DataSource"
-      },
-      "DescribeTag": {
-        "Description": "Balises pour les descriptions courtes qui sont automatiquement chargées dans les invites afin d'aider l'IA à comprendre les fonctionnalités disponibles.",
-        "Title": "Décrire l'étiquette"
-      },
-      "Description": "Chargement des sources de données et des instructions d'action pour les plugins spécifiques. Le système chargera automatiquement les entrées avec l'étiquette Describe comme informations contextuelles.",
-      "EnableCache": {
-        "Description": "Activer le cache pour éviter de réinterroger le wiki à chaque génération d'invites. Lorsque le cache est désactivé, les descriptions sont effacées et rechargées.",
-        "Title": "Activer le cache"
-      },
-      "Title": "Plugin TiddlyWiki",
-      "Tool": {
-        "Parameters": {
-          "pluginTitle": {
-            "Description": "Titre du plugin à charger pour les détails. Le système recherchera les entrées DataSource et Actions contenant ce titre.",
-            "Title": "Titre du plugin"
-          }
-        }
-      },
-      "WorkspaceNameOrID": {
-        "Description": "Nom ou ID de l'espace de travail pour charger les informations du plugin (par défaut 'wiki')",
-        "Title": "Nom ou ID de l'espace de travail"
-      }
-    },
     "Tool": {
       "Caption": "Brève description (pour l'affichage dans l'interface utilisateur)",
       "CaptionTitle": "titre",
@@ -1175,12 +1161,6 @@
       "Optional": "optionnel",
       "Parameters": "paramètre",
       "Required": "nécessaire"
-    },
-    "TiddlyWikiPlugin": {
-      "Error": {
-        "PluginTitleRequired": "Le titre du plugin ne peut pas être vide.",
-        "WorkspaceNotFound": "Le nom ou l'ID de l'espace de travail \"{{workspaceNameOrID}}\" n'existe pas"
-      }
     },
     "WikiOperation": {
       "Error": {

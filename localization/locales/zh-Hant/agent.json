@@ -646,6 +646,16 @@
   "Prompt": {
     "PreviousPage": "上一頁",
     "NextPage": "下一頁",
+    "BuiltinSource": {
+      "MessageFormat": "回覆格式",
+      "Goal": "目前目標",
+      "ProjectMemory": "專案記憶",
+      "AskQuestion": "向使用者提問",
+      "SpawnAgent": "啟動子智能體",
+      "WebFetch": "取得網頁內容",
+      "GetErrors": "查看 Wiki 錯誤",
+      "McpTools": "MCP 工具"
+    },
     "AuditSource": {
       "CompactionSummary": "壓縮摘要",
       "ConversationMessage": "對話訊息",
@@ -672,7 +682,15 @@
     "LastUpdated": "上次更新時間",
     "Loading": "載入預覽中...",
     "MessageCount": "上下文消息數",
-    "ModelRequest": "實際模型請求",
+    "ModelRequest": "模型請求",
+    "RequestSource": "請求來源",
+    "NextRequest": "下一次請求",
+    "NextRequestDescription": "預覽使用目前的對話記錄。傳送時若壓縮了上下文，實際請求可能與預覽不同。",
+    "LastRequest": "上次請求",
+    "LastRequestDescription": "這是執行裝置上次為此對話傳送的模型請求，僅供檢視。目前的草稿和設定不會變更這份記錄。",
+    "LastRequestUnavailable": "執行裝置上沒有此對話的上次請求記錄。最近傳送的請求只會暫時保留。",
+    "LastRequestFailed": "無法讀取上次請求。請檢查與執行裝置的連線和存取權限，然後重試。",
+    "RequestMessageCount": "請求中的訊息數",
     "NoMessages": "還沒有消息可以預覽",
     "Progress": {
       "Complete": "完成",
@@ -929,38 +947,6 @@
       "IdTitle": "ID",
       "Title": "響應"
     },
-    "TiddlyWikiPlugin": {
-      "ActionsTag": {
-        "Description": "標記 Action Tiddler 的標籤，AI 可以通過這個標籤找到可執行的動作",
-        "Title": "Actions 標籤"
-      },
-      "DataSourceTag": {
-        "Description": "標記數據源條目的標籤，AI 可以通過這個標籤了解數據的獲取和篩選方法",
-        "Title": "DataSource 標籤"
-      },
-      "DescribeTag": {
-        "Description": "標記簡短描述的標籤，這些描述會自動載入到提示詞中，幫助 AI 理解可用功能",
-        "Title": "描述 標籤"
-      },
-      "Description": "載入特定插件的數據源和動作說明。系統會自動載入 Describe 標籤的條目作為背景資訊。",
-      "EnableCache": {
-        "Description": "啟用快取以避免每次生成提示詞時重新查詢 wiki。停用快取時將清除並重新載入描述內容。",
-        "Title": "啟用快取"
-      },
-      "Title": "TiddlyWiki 插件",
-      "Tool": {
-        "Parameters": {
-          "pluginTitle": {
-            "Description": "要載入詳情的插件標題。系統會搜尋包含該標題的 DataSource 和 Actions 條目。",
-            "Title": "外掛程式標題"
-          }
-        }
-      },
-      "WorkspaceNameOrID": {
-        "Description": "要載入插件資訊的工作區名稱或ID（預設為 'wiki'）",
-        "Title": "工作區名稱或ID"
-      }
-    },
     "Tool": {
       "Caption": "簡短描述（用於 UI 展示）",
       "CaptionTitle": "標題",
@@ -1159,12 +1145,6 @@
       "Optional": "可選",
       "Parameters": "參數",
       "Required": "必需"
-    },
-    "TiddlyWikiPlugin": {
-      "Error": {
-        "PluginTitleRequired": "插件標題不能為空",
-        "WorkspaceNotFound": "工作區名稱或ID\"{{workspaceNameOrID}}\"不存在"
-      }
     },
     "WikiOperation": {
       "Error": {

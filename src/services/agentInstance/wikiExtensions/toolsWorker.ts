@@ -4,10 +4,11 @@ import { Ajv, type ValidateFunction } from 'ajv';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ITiddlyWiki, Tiddler } from 'tiddlywiki';
-import type { WikiToolDescriptor } from './tools';
+import type { WikiHookDescriptor, WikiToolDescriptor } from './tools';
 
 const tag = '$:/tags/AI/Tool';
 const moduleType = 'tidgi-ai-tool';
+const hookTag = '$:/tags/AI/Hook';
 const wikiText = 'text/vnd.tiddlywiki';
 
 type Implementation =
@@ -15,7 +16,7 @@ type Implementation =
   | { kind: 'module'; module: string }
   | { kind: 'mjs'; script: string };
 
-type ModuleHandler = (input: Record<string, unknown>, context: { $tw: ITiddlyWiki; workspaceId: string; signal: AbortSignal }) => unknown;
+type ModuleHandler = (input: unknown, context: { $tw: ITiddlyWiki; workspaceId: string; signal: AbortSignal }) => unknown;
 
 type Source = [title: string, shadow: string | null];
 
@@ -40,6 +41,44 @@ function parseParameters(text: string): WikiToolDescriptor['parameters'] | undef
   return schema as WikiToolDescriptor['parameters'];
 }
 
+function origin(wiki: ITiddlyWiki['wiki'], entry: Tiddler): Source {
+  const key = entry.fields.title;
+  return [key, wiki.tiddlerExists(key) ? null : wiki.getShadowSource(key) ?? null];
+}
+
+// TW's execute() also resolves relative paths, suffixes and Node packages.
+// Only allow the exact JS definition registered by this wiki at boot.
+function registeredModule({ wiki, modules }: ITiddlyWiki, key: string, type: string) {
+  if (!key || key.startsWith('.') || !Object.hasOwn(modules.titles, key)) return;
+  const entry = wiki.getTiddler(key);
+  const registered = modules.titles[key];
+  if (
+    !entry || entry.isDraft() || entry.fields.type !== 'application/javascript' || entry.fields['module-type'] !== type ||
+    registered.moduleType !== type || typeof registered.definition !== 'string' || registered.definition !== entry.fields.text
+  ) return;
+  return entry;
+}
+
+function resolveHook($tw: ITiddlyWiki, workspaceId: string, title: string) {
+  const { wiki } = $tw;
+  const declaration = wiki.getTiddler(title);
+  if (!declaration?.hasTag(hookTag) || declaration.isDraft()) return;
+  const point = declaration.getFieldString('ai-hook', '');
+  // Match MemeLoop's versioned names. The selected workflow decides which points are active.
+  if (!/^[^@\s]+@[1-9]\d*$/u.test(point)) return;
+  const entry = registeredModule($tw, declaration.getFieldString('ai-entry', '').trim(), 'ai-hook');
+  if (!entry) return;
+  const revision = createHash('sha256').update(JSON.stringify([
+    workspaceId,
+    origin(wiki, declaration),
+    point,
+    origin(wiki, entry),
+    entry.fields.text,
+  ])).digest('hex');
+  const descriptor: WikiHookDescriptor = { title, point, revision };
+  return { descriptor, module: entry.fields.title };
+}
+
 /** Resolve through the live wiki, including shadows, without running any module during discovery. */
 function resolveTool($tw: ITiddlyWiki, workspaceId: string, title: string) {
   const { wiki, modules } = $tw;
@@ -55,11 +94,7 @@ function resolveTool($tw: ITiddlyWiki, workspaceId: string, title: string) {
   const kind = field('kind');
   const location = kind === 'mjs' || (kind === 'action' && field('location') === 'client') ? 'client' : 'wiki';
   if (field('location') && field('location') !== location) return;
-  const origin = (entry: Tiddler): Source => {
-    const key = entry.fields.title;
-    return [key, wiki.tiddlerExists(key) ? null : wiki.getShadowSource(key) ?? null];
-  };
-  const sources = [origin(declaration)];
+  const sources = [origin(wiki, declaration)];
   let implementation: Implementation;
   if (kind === 'action') {
     const action = wiki.getTiddler(field('action'));
@@ -68,21 +103,14 @@ function resolveTool($tw: ITiddlyWiki, workspaceId: string, title: string) {
     for (const template of [action, result]) {
       if (!template) continue;
       if (template.isDraft() || (template.fields.type && template.fields.type !== wikiText)) return;
-      sources.push(origin(template));
+      sources.push(origin(wiki, template));
     }
     implementation = { kind, action: action.fields.text, result: result?.fields.text };
   } else if (kind === 'module') {
     const key = field('module');
-    // TW's execute() also resolves relative paths, suffixes and Node packages.
-    // Only allow the exact JS definition registered by this wiki at boot.
-    if (!key || key.startsWith('.') || !Object.hasOwn(modules.titles, key)) return;
-    const entry = wiki.getTiddler(key);
-    const registered = modules.titles[key];
-    if (
-      !entry || entry.isDraft() || entry.fields.type !== 'application/javascript' || entry.fields['module-type'] !== moduleType ||
-      registered.moduleType !== moduleType || typeof registered.definition !== 'string' || registered.definition !== entry.fields.text
-    ) return;
-    sources.push(origin(entry));
+    const entry = registeredModule($tw, key, moduleType);
+    if (!entry) return;
+    sources.push(origin(wiki, entry));
     implementation = { kind, module: key };
   } else if (kind === 'mjs' && declaration.fields.text?.trim()) {
     implementation = { kind, script: declaration.fields.text };
@@ -163,8 +191,25 @@ export class WikiToolHost {
     return descriptors;
   }
 
+  listHooks(): WikiHookDescriptor[] {
+    if (this.mode === 'readonly') return [];
+    const descriptors: WikiHookDescriptor[] = [];
+    for (const title of this.$tw.wiki.getTiddlersWithTag(hookTag)) {
+      const hook = resolveHook(this.$tw, this.workspaceId, title);
+      if (hook) descriptors.push(hook.descriptor);
+    }
+    return descriptors;
+  }
+
   cancel(callId: string): void {
     this.calls.get(callId)?.abort();
+  }
+
+  async executeHook(callId: string, descriptor: WikiHookDescriptor, input: unknown): Promise<unknown> {
+    if (this.mode === 'readonly') throw new Error('rpc_permission_denied');
+    const hook = resolveHook(this.$tw, this.workspaceId, descriptor.title);
+    if (!hook || !isDeepStrictEqual(descriptor, hook.descriptor)) throw new Error('Wiki hook unavailable or changed; refresh the hook list');
+    return await this.runModule(callId, hook.module, input);
   }
 
   async execute(callId: string, descriptor: WikiToolDescriptor, input: Record<string, unknown>): Promise<WikiToolResponse> {
@@ -198,15 +243,20 @@ export class WikiToolHost {
       return { location: 'wiki', value: this.mode === 'persistent' ? await persistAction($tw, invoke) : invoke() };
     }
 
-    const { execute } = $tw.modules.execute(implementation.module, '');
-    if (typeof execute !== 'function') throw new Error('Wiki tool module must export execute');
-    const controller = new AbortController();
+    return { location: 'wiki', value: await this.runModule(callId, implementation.module, input) };
+  }
+
+  private async runModule(callId: string, title: string, input: unknown): Promise<unknown> {
     if (this.calls.has(callId)) throw new Error('Duplicate Wiki tool call');
+    const { $tw, workspaceId } = this;
+    const { execute } = $tw.modules.execute(title, '');
+    if (typeof execute !== 'function') throw new Error('Wiki module must export execute');
+    const controller = new AbortController();
     this.calls.set(callId, controller);
     try {
       const value = await (execute as ModuleHandler)(input, { $tw, workspaceId, signal: controller.signal });
       controller.signal.throwIfAborted();
-      return { location: 'wiki', value };
+      return value;
     } finally {
       this.calls.delete(callId);
     }

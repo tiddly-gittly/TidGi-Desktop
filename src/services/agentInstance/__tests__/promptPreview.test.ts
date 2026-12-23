@@ -4,7 +4,9 @@ import {
   type AgentFrameworkContext,
   canonicalJsonBytes,
   type ChatMessage,
+  createPromptInspectionHost,
   decodePromptPreviewAuditRequest,
+  LatestModelRequests,
   MAX_PROMPT_PREVIEW_AUDIT_PAGE_BYTES,
   MAX_PROMPT_PREVIEW_AUDIT_PAGE_ENTRIES,
   type PortableLlmRequest,
@@ -13,15 +15,16 @@ import {
 import { prepareLoadedAgentExecutionModelRequest } from 'memeloop';
 import { describe, expect, it, vi } from 'vitest';
 
-import { DesktopPromptPreviewService } from '../promptPreview';
+const options = () => ({ createId: () => crypto.randomUUID(), recent: new LatestModelRequests() });
 
-describe('DesktopPromptPreviewService', () => {
+describe('Desktop prompt inspection', () => {
   it('retains the exact Core execution request in main and reconstructs it losslessly from bounded chunks', async () => {
     const context = contextFixture();
     const loaded = executionFixture();
     const prepareExecutionModelRequest = vi.fn((receivedContext, options) => prepareLoadedAgentExecutionModelRequest(receivedContext, loaded, options));
-    const service = new DesktopPromptPreviewService({
-      createContext: vi.fn(async () => context),
+    const service = createPromptInspectionHost({
+      ...options(),
+      context: () => context,
       prepareExecutionModelRequest,
     });
 
@@ -80,8 +83,9 @@ describe('DesktopPromptPreviewService', () => {
       summary('compaction-two', 2, 'durable summary two'),
       ...Array.from({ length: 100 }, (_, index) => message(99_901 + index, index % 2 === 0 ? 'user' : 'assistant')),
     ];
-    const service = new DesktopPromptPreviewService({
-      createContext: vi.fn(async () => context),
+    const service = createPromptInspectionHost({
+      ...options(),
+      context: () => context,
       prepareExecutionModelRequest: (receivedContext, options) => prepareLoadedAgentExecutionModelRequest(receivedContext, loaded, options),
     });
     const uiResidentWindow = Array.from({ length: 50 }, (_, index) => message(90_000 + index, 'user'));
@@ -91,7 +95,7 @@ describe('DesktopPromptPreviewService', () => {
       requestId: 'request-scale-1',
       conversationId: 'conversation-long',
     });
-    expect(execution.contextStats).toEqual({ messageCount: 102, compactionSummaryCount: 2 });
+    expect(execution.contextStats).toEqual({ messageCount: execution.initialPage.totalEntries, compactionSummaryCount: 2 });
     expect(execution.initialPage.items.length).toBeLessThanOrEqual(MAX_PROMPT_PREVIEW_AUDIT_PAGE_ENTRIES);
     expect(canonicalJsonBytes(execution.initialPage).byteLength).toBeLessThanOrEqual(MAX_PROMPT_PREVIEW_AUDIT_PAGE_BYTES);
     expect(execution.initialPage.items.filter(item => item.source === 'context-compaction-summary')).toHaveLength(2);
@@ -146,8 +150,9 @@ describe('DesktopPromptPreviewService', () => {
       });
       return prepareLoadedAgentExecutionModelRequest(context, executionFixture(), options);
     });
-    const service = new DesktopPromptPreviewService({
-      createContext: vi.fn(async () => context),
+    const service = createPromptInspectionHost({
+      ...options(),
+      context: () => context,
       prepareExecutionModelRequest,
     });
     const pending = service.prepare({ requestId: 'request-cancel-1', conversationId: 'conversation-long' });
@@ -155,13 +160,14 @@ describe('DesktopPromptPreviewService', () => {
       expect(firstSignal).toBeDefined();
     });
 
-    service.cancel('request-cancel-1');
+    service.cancel({ requestId: 'request-cancel-1' });
 
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(firstSignal?.aborted).toBe(true);
 
-    const preparedService = new DesktopPromptPreviewService({
-      createContext: vi.fn(async () => context),
+    const preparedService = createPromptInspectionHost({
+      ...options(),
+      context: () => context,
       prepareExecutionModelRequest: (receivedContext, options) => prepareLoadedAgentExecutionModelRequest(receivedContext, executionFixture(), options),
     });
     const execution = await preparedService.prepare({ requestId: 'request-release-1', conversationId: 'conversation-long' });

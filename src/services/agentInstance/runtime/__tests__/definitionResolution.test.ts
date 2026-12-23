@@ -62,10 +62,12 @@ describe('resolveDesktopAgentDefinition', () => {
       prompts: [{ id: 'system', role: 'system', text: 'second persisted prompt' }],
       plugins: [],
     };
-    const secondTurnDefinition = await resolveDesktopAgentDefinition(services);
+    const secondTurnDefinition = await resolveDesktopAgentDefinition({ ...services, messageFormat: 'wikitext' });
 
     expect(firstTurnDefinition?.agentFrameworkConfig?.prompts[0]?.text).toBe('first persisted prompt');
     expect(secondTurnDefinition?.agentFrameworkConfig?.prompts[0]?.text).toBe('second persisted prompt');
+    expect(secondTurnDefinition?.agentFrameworkConfig?.prompts[1]).toMatchObject({ id: 'tidgi-message-format', role: 'system', source: [] });
+    expect(persistedConfig.prompts).toHaveLength(1);
     expect(getAgentDef).toHaveBeenCalledTimes(2);
     expect(getAgentMetadata).toHaveBeenCalledTimes(2);
   });
@@ -112,19 +114,21 @@ describe('resolveDesktopAgentDefinition', () => {
       name: 'Assistant',
       description: 'Base definition',
       systemPrompt: '',
-      tools: ['todoWrite', 'mcpClient'],
+      tools: ['todoWrite', 'tiddlywiki-plugin', 'mcpClient'],
       plugins: [{ id: 'builtin:todo-write' }, { id: 'builtin:mcp-client' }],
       version: '1',
       agentFrameworkConfig: {
         prompts: [],
         plugins: [
           { id: 'wiki-search-editor', toolId: 'wikiSearch', enabled: false },
+          { id: 'old-guide', toolId: 'tiddlywikiPlugin', enabled: true },
           { id: 'todo-editor', toolId: 'todoWrite', enabled: false, todoWriteParam: { todoInjectionTargetId: 'custom-plan' } },
         ],
       },
       agentTools: [
         { toolId: 'wikiSearch', enabled: true, parameters: { wikiSearchParam: { sourceType: 'desktop' } } },
         { toolId: 'todoWrite', enabled: true },
+        { toolId: 'tiddlywikiPlugin', enabled: true },
       ],
     };
 
@@ -148,6 +152,7 @@ describe('resolveDesktopAgentDefinition', () => {
     expect(resolved?.tools).toEqual(['mcpClient']);
     expect(resolved).toMatchObject({ plugins: [{ id: 'builtin:mcp-client' }] });
     expect(resolved?.agentFrameworkConfig?.plugins?.find(plugin => plugin.toolId === 'todoWrite')).toBeUndefined();
+    expect(resolved?.agentFrameworkConfig?.plugins?.find(plugin => plugin.toolId === 'tiddlywikiPlugin')).toBeUndefined();
     expect(definition).toEqual(savedDefinition);
   });
 

@@ -83,6 +83,7 @@ export const workspacesListDefinition = defineDesktopTool({
     const newPrompt = {
       id: `workspaces-list-${toolConfig.id}`,
       caption: 'Available Workspaces',
+      source: ['plugins', toolConfig.id],
       text: workspacesListContent,
     };
 

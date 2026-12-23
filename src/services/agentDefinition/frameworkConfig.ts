@@ -1,9 +1,11 @@
 import type { AgentDefinition, AgentDefinitionToolConfig, AgentFrameworkConfig, LoopProfile } from 'memeloop';
 import { mergeAgentToolsIntoFrameworkConfig } from 'memeloop/tools';
 
+const retiredTools = new Set(['todoWrite', 'manage-todo', 'tiddlywikiPlugin', 'tiddlywiki-plugin']);
+
 /** Remove retired tool declarations from previously saved definitions. */
 export function removeRetiredTools<T extends AgentDefinition & Pick<LoopProfile, 'plugins'>>(definition: T): T {
-  const keepTool = (toolId: string) => toolId !== 'todoWrite' && toolId !== 'manage-todo';
+  const keepTool = (toolId: string) => !retiredTools.has(toolId);
   const { agentFrameworkConfig, agentTools, plugins } = definition;
   return {
     ...definition,

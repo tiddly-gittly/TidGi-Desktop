@@ -646,6 +646,16 @@
   "Prompt": {
     "PreviousPage": "Previous page",
     "NextPage": "Next page",
+    "BuiltinSource": {
+      "MessageFormat": "Reply format",
+      "Goal": "Current goal",
+      "ProjectMemory": "Project memory",
+      "AskQuestion": "Ask the user",
+      "SpawnAgent": "Start a sub-agent",
+      "WebFetch": "Fetch web content",
+      "GetErrors": "View Wiki errors",
+      "McpTools": "MCP tools"
+    },
     "AuditSource": {
       "CompactionSummary": "Compaction summary",
       "ConversationMessage": "Conversation message",
@@ -672,7 +682,15 @@
     "LastUpdated": "Last updated",
     "Loading": "Loading preview...",
     "MessageCount": "Context messages",
-    "ModelRequest": "Exact model request",
+    "ModelRequest": "Model request",
+    "RequestSource": "Request source",
+    "NextRequest": "Next request",
+    "NextRequestDescription": "This preview uses the current conversation history. If the context is compacted when you send, the actual request may differ.",
+    "LastRequest": "Last request",
+    "LastRequestDescription": "This is the last request the execution device sent to the model for this conversation. It’s read-only and unaffected by your current draft or settings.",
+    "LastRequestUnavailable": "The execution device has no previous request for this conversation. It only keeps recent requests temporarily.",
+    "LastRequestFailed": "Couldn’t load the last request. Check your connection to the execution device and your access permissions, then try again.",
+    "RequestMessageCount": "Messages in request",
     "NoMessages": "No message available for preview",
     "Progress": {
       "Complete": "Complete",
@@ -929,38 +947,6 @@
       "IdTitle": "ID",
       "Title": "response"
     },
-    "TiddlyWikiPlugin": {
-      "ActionsTag": {
-        "Description": "Tag marking Action Tiddlers, which AI can find to discover executable actions",
-        "Title": "Actions Tag"
-      },
-      "DataSourceTag": {
-        "Description": "Tag marking DataSource tiddlers, which AI can use to understand data fetching and filtering methods",
-        "Title": "DataSource Tag"
-      },
-      "DescribeTag": {
-        "Description": "Tag marking brief descriptions, which auto-load into prompts to help AI understand available functionality",
-        "Title": "Describe Tag"
-      },
-      "Description": "Load DataSource and Actions details for specific plugins. Describe-tagged entries auto-load as background information",
-      "EnableCache": {
-        "Description": "Enable caching to avoid re-querying wiki each time prompts are generated. Disable cache to refresh and reload descriptions",
-        "Title": "Enable Cache"
-      },
-      "Title": "TiddlyWiki Plugin",
-      "Tool": {
-        "Parameters": {
-          "pluginTitle": {
-            "Description": "Plugin title to load details for. System searches for DataSource and Actions entries containing this title",
-            "Title": "Plugin Title"
-          }
-        }
-      },
-      "WorkspaceNameOrID": {
-        "Description": "Workspace name or ID to load plugin info from (default 'wiki')",
-        "Title": "Workspace Name or ID"
-      }
-    },
     "Tool": {
       "Caption": "Brief description (for UI display.",
       "CaptionTitle": "Title",
@@ -1159,12 +1145,6 @@
       "Optional": "Optional",
       "Parameters": "Parameters",
       "Required": "Required"
-    },
-    "TiddlyWikiPlugin": {
-      "Error": {
-        "PluginTitleRequired": "Plugin title is required",
-        "WorkspaceNotFound": "The workspace name or ID \"{{workspaceNameOrID}}\" does not exist"
-      }
     },
     "WikiOperation": {
       "Error": {

@@ -663,6 +663,16 @@
   "Prompt": {
     "PreviousPage": "前のページ",
     "NextPage": "次のページ",
+    "BuiltinSource": {
+      "MessageFormat": "応答形式",
+      "Goal": "現在の目標",
+      "ProjectMemory": "プロジェクトの記憶",
+      "AskQuestion": "ユーザーに質問",
+      "SpawnAgent": "サブエージェントを起動",
+      "WebFetch": "ウェブページの内容を取得",
+      "GetErrors": "Wiki のエラーを表示",
+      "McpTools": "MCP ツール"
+    },
     "AuditSource": {
       "CompactionSummary": "圧縮サマリー",
       "ConversationMessage": "会話メッセージ",
@@ -689,7 +699,15 @@
     "LastUpdated": "前回の更新時間",
     "Loading": "プレビューを読み込み中...",
     "MessageCount": "コンテキストメッセージ",
-    "ModelRequest": "実際のモデルリクエスト",
+    "ModelRequest": "モデルリクエスト",
+    "RequestSource": "リクエストの種類",
+    "NextRequest": "次のリクエスト",
+    "NextRequestDescription": "現在の会話履歴を使ったプレビューです。送信時にコンテキストが圧縮されると、実際のリクエストはプレビューと異なる場合があります。",
+    "LastRequest": "前回のリクエスト",
+    "LastRequestDescription": "この会話で実行デバイスからモデルに最後に送信したリクエストです。読み取り専用で、現在の下書きや設定の影響は受けません。",
+    "LastRequestUnavailable": "実行デバイスにこの会話の前回のリクエストは残っていません。最近送信したリクエストだけが一時的に保存されます。",
+    "LastRequestFailed": "前回のリクエストを読み込めませんでした。実行デバイスへの接続とアクセス権限を確認してから、もう一度お試しください。",
+    "RequestMessageCount": "リクエスト内のメッセージ数",
     "NoMessages": "まだプレビューできるメッセージはありません",
     "Progress": {
       "Complete": "完了",
@@ -946,38 +964,6 @@
       "IdTitle": "ID",
       "Title": "応答"
     },
-    "TiddlyWikiPlugin": {
-      "ActionsTag": {
-        "Description": "Action Tiddlerにタグ付けするラベル、AIはこのラベルを通じて実行可能なアクションを見つけることができます",
-        "Title": "Actions タグ"
-      },
-      "DataSourceTag": {
-        "Description": "データソースエントリにタグを付け、AIはこのタグを通じてデータの取得とフィルタリング方法を理解できます",
-        "Title": "DataSource タグ"
-      },
-      "DescribeTag": {
-        "Description": "短い説明をマークするタグで、これらの説明は自動的にプロンプトに読み込まれ、AIが利用可能な機能を理解するのに役立ちます。",
-        "Title": "Describe タグ"
-      },
-      "Description": "特定のプラグインのデータソースとアクションの説明をロードします。システムは自動的にDescribeタグのエントリを背景情報としてロードします。",
-      "EnableCache": {
-        "Description": "キャッシュを有効にして、プロンプト生成時に毎回Wikiを再クエリするのを防ぎます。キャッシュを無効にすると、説明内容がクリアされ再読み込みされます。",
-        "Title": "キャッシュを有効にする"
-      },
-      "Title": "TiddlyWiki プラグイン",
-      "Tool": {
-        "Parameters": {
-          "pluginTitle": {
-            "Description": "詳細をロードするためのプラグインのタイトル。システムはこのタイトルを含むDataSourceとActionsのエントリを検索します。",
-            "Title": "プラグインタイトル"
-          }
-        }
-      },
-      "WorkspaceNameOrID": {
-        "Description": "プラグイン情報を読み込むワークスペース名またはID（デフォルトは 'wiki'）",
-        "Title": "ワークスペース名またはID"
-      }
-    },
     "Tool": {
       "Caption": "短い説明（UI表示用）",
       "CaptionTitle": "タイトル",
@@ -1176,12 +1162,6 @@
       "Optional": "オプション",
       "Parameters": "パラメータ",
       "Required": "必須"
-    },
-    "TiddlyWikiPlugin": {
-      "Error": {
-        "PluginTitleRequired": "プラグインのタイトルは空にできません",
-        "WorkspaceNotFound": "ワークスペース名またはID「{{workspaceNameOrID}}」は存在しません"
-      }
     },
     "WikiOperation": {
       "Error": {

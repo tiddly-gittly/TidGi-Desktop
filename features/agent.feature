@@ -257,6 +257,13 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then I should see a "code editor" element with selector ".monaco-editor"
     And I capture the current window as "prompt-code.png"
     When I click on a "form editor tab" element with selector "[role='tab']:has-text('表单编辑')"
+    And I click on a "last model request" element with selector "button[value='last-request']"
+    Then I should see a "sent user message" element with selector "[data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('PROMPT_HISTORY_USER')"
+    And I should not see an "unsent draft in the last request" element with selector "[data-prompt-entry-id]:has-text('UNSENT_PREVIEW_INPUT')"
+    And I should not see a "reply generated after the request" element with selector "[data-prompt-entry-id]:has-text('PROMPT_HISTORY_ASSISTANT')"
+    And I capture the current window as "prompt-last-request.png"
+    When I click on a "next model request" element with selector "button[value='next']"
+    Then I should see a "restored draft" element with selector "[data-prompt-entry-id]:has-text('UNSENT_PREVIEW_INPUT')"
     And I close "promptPreview" window
     And I switch to "main" window
     Then the "unsent chat input" element with selector "[data-testid='agent-message-input']" should have value "UNSENT_PREVIEW_INPUT"

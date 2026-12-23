@@ -3,8 +3,8 @@ import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/in
 import type { ConversationTool } from 'memeloop';
 import { createHash } from 'node:crypto';
 import type { IAgentInstanceService } from '../interface';
-import type { WikiToolConsent } from './consent';
-import { executeWikiTool, listWikiTools } from './tools';
+import type { WikiToolAccess, WikiToolConsent } from './consent';
+import { executeWikiHook, executeWikiTool, listWikiHooks, listWikiTools } from './tools';
 
 export type ScopedTool = ConversationTool & { revision: string };
 
@@ -15,23 +15,25 @@ export interface WikiToolServices {
   consent: WikiToolConsent;
   discover?: typeof listWikiTools;
   execute?: typeof executeWikiTool;
+  discoverHooks?: typeof listWikiHooks;
+  executeHook?: typeof executeWikiHook;
 }
 
-/** A snapshot for exactly one conversation, independent of which other Wiki views are mounted. */
-export async function conversationCatalog(
-  { instances, workspaces, wiki, consent, discover = listWikiTools, execute = executeWikiTool }: WikiToolServices,
+/** Both tools and hooks are bound to a running Wiki, not the currently visible tab. */
+async function bindWorkspace(
+  { instances, workspaces, wiki, consent }: WikiToolServices,
   conversationId: string,
   peerId: string,
   verifyRequest?: (signal?: AbortSignal) => Promise<boolean>,
-): Promise<ScopedTool[]> {
+) {
   const workspaceId = await instances.getConversationWorkspace(conversationId);
-  if (!workspaceId) return [];
+  if (!workspaceId) return;
   const activeWorkspace = async () => {
     const current = await workspaces.get(workspaceId);
     if (current && isWikiWorkspace(current) && !current.isSubWiki && !current.hibernated && wiki.getWorker(workspaceId)) return current;
   };
   const workspace = await activeWorkspace();
-  if (!workspace) return [];
+  if (!workspace) return;
   const checkBinding = async (signal?: AbortSignal, writable = false) => {
     signal?.throwIfAborted();
     const agent = await instances.getAgentMetadata(conversationId);
@@ -45,6 +47,44 @@ export async function conversationCatalog(
     signal?.throwIfAborted();
     return current;
   };
+  const approve = async (tool: WikiToolAccess['tool'], signal?: AbortSignal) => {
+    await checkBinding(signal, true);
+    await consent.require({ workspaceId, workspaceName: workspace.name, peerId, conversationId, tool }, signal);
+    if (verifyRequest && !await verifyRequest(signal)) throw new Error('rpc_permission_denied');
+    await checkBinding(signal, true);
+  };
+  return { workspaceId, workspace, checkBinding, approve };
+}
+
+export async function conversationHooks(
+  services: WikiToolServices,
+  conversationId: string,
+  peerId: string,
+  verifyRequest?: (signal?: AbortSignal) => Promise<boolean>,
+) {
+  const binding = await bindWorkspace(services, conversationId, peerId, verifyRequest);
+  if (!binding || binding.workspace.readOnlyMode) return [];
+  const hooks = await (services.discoverHooks ?? listWikiHooks)(binding.workspaceId);
+  await binding.checkBinding(undefined, true);
+  return hooks.map(descriptor => ({
+    descriptor,
+    invoke: async (input: unknown, signal?: AbortSignal) => {
+      await binding.approve({ ...descriptor, name: descriptor.title, description: descriptor.point }, signal);
+      return (services.executeHook ?? executeWikiHook)(binding.workspaceId, descriptor, input, signal);
+    },
+  }));
+}
+
+export async function conversationCatalog(
+  services: WikiToolServices,
+  conversationId: string,
+  peerId: string,
+  verifyRequest?: (signal?: AbortSignal) => Promise<boolean>,
+): Promise<ScopedTool[]> {
+  const binding = await bindWorkspace(services, conversationId, peerId, verifyRequest);
+  if (!binding) return [];
+  const { wiki, discover = listWikiTools, execute = executeWikiTool } = services;
+  const { workspaceId, workspace, checkBinding, approve } = binding;
   const [items, guide] = await Promise.all([workspace.readOnlyMode ? [] : discover(workspaceId), wiki.wikiOperationInServer('listWikiGuides', workspaceId, [])]);
   const current = await checkBinding();
   const tools: ScopedTool[] = current.readOnlyMode ? [] : items.map(tool => ({
@@ -54,17 +94,15 @@ export async function conversationCatalog(
     revision: tool.revision,
     async execute(arguments_, invocation) {
       const { signal } = invocation;
-      await checkBinding(signal, true);
-      await consent.require({ workspaceId, workspaceName: workspace.name, peerId, conversationId, tool }, signal);
-      if (verifyRequest && !await verifyRequest(signal)) throw new Error('rpc_permission_denied');
-      await checkBinding(signal, true);
+      await approve(tool, signal);
       return execute(workspaceId, tool, arguments_, signal, invocation.tools);
     },
   }));
   if (guide.summary) {
     tools.push({
       name: 'wiki_plugin_guide',
-      description: `Read the data filters and actions for one of these Wiki plugins. Use its full identifier as pluginTitle.\n${guide.summary}`,
+      description: 'Read a Wiki plugin’s data filters and actions. Use its full identifier from the workspace reference as pluginTitle.',
+      guide: guide.summary,
       parameters: { type: 'object', properties: { pluginTitle: { type: 'string' } }, required: ['pluginTitle'], additionalProperties: false },
       revision: createHash('sha256').update(JSON.stringify([workspaceId, guide.revision])).digest('hex'),
       async execute({ pluginTitle }, { signal }) {

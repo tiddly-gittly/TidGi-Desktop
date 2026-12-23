@@ -1,15 +1,8 @@
 export const PROMPT_PREVIEW_PROGRESS_DELAY_MS = 200;
 
-export const PROMPT_PREVIEW_MAX_PENDING = 8;
-
-export const PROMPT_PREVIEW_MAX_RETAINED = 4;
 /** The most recent paired Wiki runs retain descriptors, never tool results or scripts. */
 export const WIKI_TOOL_CATALOG_RUNS = 32;
 export const WIKI_EXTENSION_PAGE_SIZE = 64;
-
-export const PROMPT_PREVIEW_SESSION_TTL_MS = 10 * 60 * 1_000;
-
-export const PROMPT_PREVIEW_REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/u;
 
 export const MESSAGE_DETAIL_CURSOR_PREFIX = 'desktop-message-detail:v1:';
 

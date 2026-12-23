@@ -5,8 +5,8 @@
 
 import { WikiChannel } from '@/constants/channels';
 import { WIKI_SAVE_TIMEOUT_MS } from '@/constants/wiki';
-import { wikiGuide, type wikiPromptTags } from '@services/agentInstance/wikiExtensions/guide';
-import type { WikiToolDescriptor } from '@services/agentInstance/wikiExtensions/tools';
+import { wikiGuide } from '@services/agentInstance/wikiExtensions/guide';
+import type { WikiHookDescriptor, WikiToolDescriptor } from '@services/agentInstance/wikiExtensions/tools';
 import { WikiToolHost, type WikiToolMode, type WikiToolResponse } from '@services/agentInstance/wikiExtensions/toolsWorker';
 import path from 'node:path';
 import type { ITiddlerFields, ITiddlyWiki, Tiddler } from 'tiddlywiki';
@@ -70,6 +70,13 @@ export class WikiOperationsInWikiWorker {
   }
 
   // Main-process RPC only. The generic operation map is also accessible to renderers.
+  public readonly listWikiHooks = async (): Promise<WikiHookDescriptor[]> => this.wikiTools?.listHooks() ?? [];
+
+  public readonly runWikiHook = async (callId: string, descriptor: WikiHookDescriptor, input: unknown): Promise<unknown> => {
+    if (!this.wikiTools) throw new Error('Wiki hook workspace is unavailable');
+    return await this.wikiTools.executeHook(callId, descriptor, input);
+  };
+
   public readonly runWikiTool = async (callId: string, descriptor: WikiToolDescriptor, input: Record<string, unknown>): Promise<WikiToolResponse> => {
     if (!this.wikiTools) throw new Error('Wiki tool workspace is unavailable');
     return await this.wikiTools.execute(callId, descriptor, input);
@@ -80,13 +87,13 @@ export class WikiOperationsInWikiWorker {
   };
 
   public readonly wikiOperationsInServer = {
-    listWikiGuides: async (tags?: typeof wikiPromptTags) => {
+    listWikiGuides: async () => {
       await this.waitForWikiOperationsInWikiWorkerAvailable();
-      return wikiGuide(this.wikiInstance.wiki, tags).directory;
+      return wikiGuide(this.wikiInstance.wiki).directory;
     },
-    readWikiGuide: async (pluginTitle: string, revision?: string, tags?: typeof wikiPromptTags) => {
+    readWikiGuide: async (pluginTitle: string, revision?: string) => {
       await this.waitForWikiOperationsInWikiWorkerAvailable();
-      return wikiGuide(this.wikiInstance.wiki, tags).instructions(pluginTitle, revision);
+      return wikiGuide(this.wikiInstance.wiki).instructions(pluginTitle, revision);
     },
     listWikiTools: async (): Promise<WikiToolDescriptor[]> => {
       await this.waitForWikiOperationsInWikiWorkerAvailable();
@@ -205,6 +212,8 @@ export const wikiOperationsInWikiWorker = new WikiOperationsInWikiWorker();
 // electron-ipc-cat treats names containing "execute" as Observable streams.
 export const wikiOperationRpc = {
   wikiOperation: wikiOperationsInWikiWorker.wikiOperation.bind(wikiOperationsInWikiWorker),
+  listWikiHooks: wikiOperationsInWikiWorker.listWikiHooks,
+  runWikiHook: wikiOperationsInWikiWorker.runWikiHook,
   runWikiTool: wikiOperationsInWikiWorker.runWikiTool,
   cancelWikiTool: wikiOperationsInWikiWorker.cancelWikiTool,
 };

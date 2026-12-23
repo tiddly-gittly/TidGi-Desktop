@@ -58,10 +58,13 @@ export const EditView: FC<EditViewProps> = ({
   const [switching, setSwitching] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const persistence = useRef<Promise<void>>(Promise.resolve());
+  const active = useRef(true);
 
   const persistAndRefresh = useCallback((updatedConfig: AgentFrameworkConfig) => {
     const pending = persistence.current.catch(() => undefined).then(async () => {
       await persistAgentFrameworkConfig(updatedConfig);
+      // A save can finish after the user has switched to a read-only request.
+      if (!active.current) return;
       setSaveError(undefined);
       await controller.generate(updatedConfig, agentId, inputText.trim().length === 0 ? undefined : inputText);
     });
@@ -84,8 +87,12 @@ export const EditView: FC<EditViewProps> = ({
       ),
     [persistAndRefresh],
   );
-  useEffect(() => () => {
-    handleFormChange.cancel();
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      handleFormChange.cancel();
+    };
   }, [handleFormChange]);
 
   const handleSwitchAssistant = async (definitionId: string) => {

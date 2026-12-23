@@ -1,6 +1,6 @@
 import { WIKI_TOOL_CATALOG_RUNS } from '@/constants/agent';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
-import type { ConversationTool } from 'memeloop';
+import type { AgentFrameworkContext, ConversationTool } from 'memeloop';
 import {
   CONVERSATION_TOOLS_RPC_METHODS,
   type ConversationToolsRpcContext,
@@ -11,7 +11,7 @@ import {
 } from 'memeloop/device-network';
 import type { DataSource } from 'typeorm';
 import { DesktopAgentRunStateStore } from '../runtime/agentRunStateStore';
-import { conversationCatalog, type WikiToolServices } from './catalog';
+import { conversationCatalog, conversationHooks, type WikiToolServices } from './catalog';
 import { WikiToolConsent } from './consent';
 import { executeOnce } from './receipts';
 import { isOwnerRequestedRun } from './remoteRun';
@@ -35,6 +35,25 @@ export function createWikiToolRuntime(host: Host) {
     if (!agent || agent.closed || agent.volatile || agent.preview || agent.executionPeerId !== remotePeerId) return false;
     return isOwnerRequestedRun(network, { ...context, definitionId: agent.agentDefId });
   }
+  async function sourceFor(conversationId: string, runId?: string) {
+    const agent = await instances.getAgentMetadata(conversationId);
+    if (!agent || agent.volatile || agent.preview || agent.closed) return;
+    const { peerId } = await network.getLocalIdentity();
+    if (agent.executionPeerId && agent.executionPeerId !== peerId) return;
+    if (runId === undefined) return { peerId };
+    if (!runId.trim()) return;
+    const run = await runs.get(runId);
+    if (!run || run.conversationId !== conversationId || run.state !== 'running' || run.cancelRequestedAt !== undefined || run.finishedAt !== undefined) return;
+    return run.requestPeerId === peerId ? { peerId } : { peerId, owner: createPairedConversationToolsResolver(runs, peerId, bridge) };
+  }
+  const resolveHooks: NonNullable<AgentFrameworkContext['resolveWorkflowHookHandlers']> = async scope => {
+    const source = await sourceFor(scope.conversationId, scope.runId);
+    if (!source) return [];
+    if (source.owner) return source.owner.resolveHooks(scope);
+    const hooks = await conversationHooks(services, scope.conversationId, source.peerId);
+    return hooks.filter(({ descriptor }) => scope.points.includes(descriptor.point))
+      .map(({ descriptor, invoke }) => ({ point: descriptor.point, id: descriptor.title, invoke }));
+  };
   function remoteCatalog({ remotePeerId, conversationId, runId }: ConversationToolsRpcContext, workspaceId: string) {
     const key = JSON.stringify([remotePeerId, conversationId, runId, workspaceId]);
     const cached = catalogs.get(key);
@@ -50,6 +69,24 @@ export function createWikiToolRuntime(host: Host) {
   const ownerRpc = createConversationToolsRpcHandler({
     authorize,
     sendRpc: bridge.sendRpc,
+    async listHooks(context) {
+      const hooks = await conversationHooks(services, context.conversationId, context.remotePeerId, () => authorize(context));
+      if (!await authorize(context)) throw new Error('rpc_permission_denied');
+      return hooks.map(({ descriptor }) => descriptor);
+    },
+    async invokeHook(call) {
+      const { conversationId, remotePeerId, signal } = call;
+      const workspaceId = await instances.getConversationWorkspace(conversationId);
+      if (!workspaceId) throw new Error('rpc_permission_denied');
+      return executeOnce(database, { ...call, name: `hook:${call.name}` }, workspaceId, async () => {
+        const hooks = await conversationHooks(services, conversationId, remotePeerId, () => authorize(call));
+        const hook = hooks.find(({ descriptor }) => descriptor.title === call.name && descriptor.point === call.args.point && descriptor.revision === call.expectedRevision);
+        if (!hook) throw new Error('rpc_resource_not_found');
+        if (await instances.getConversationWorkspace(conversationId) !== workspaceId) throw new Error('rpc_permission_denied');
+        const value = await hook.invoke(call.args.input, signal);
+        return value === undefined ? { kind: 'pass' } : { kind: 'value', value };
+      });
+    },
     async list(context) {
       const { conversationId, remotePeerId } = context;
       const workspaceId = await instances.getConversationWorkspace(conversationId);
@@ -62,7 +99,13 @@ export function createWikiToolRuntime(host: Host) {
       ) {
         throw new Error('rpc_permission_denied');
       }
-      return tools.map(({ name, description, parameters, revision }) => ({ name, description, parameters, revision }));
+      return tools.map(({ name, description, parameters, revision, guide }) => ({
+        name,
+        description,
+        parameters,
+        revision,
+        ...(guide === undefined ? {} : { guide }),
+      }));
     },
     async execute(call) {
       const { conversationId, runId, callId, parentCallId, signal } = call;
@@ -81,6 +124,7 @@ export function createWikiToolRuntime(host: Host) {
   const rpc: DeviceRpcHandler = request => request.method === CONVERSATION_TOOLS_RPC_METHODS.child ? bridge.childRpc(request) : ownerRpc(request);
   return {
     rpc,
+    resolveHooks,
     close(conversationId: string) {
       services.consent.close(conversationId);
       for (const [key, catalog] of catalogs) {
@@ -88,20 +132,10 @@ export function createWikiToolRuntime(host: Host) {
       }
     },
     async resolve(conversationId: string, runId?: string): Promise<readonly ConversationTool[]> {
-      const agent = await instances.getAgentMetadata(conversationId);
-      if (!agent || agent.volatile || agent.preview || agent.closed) return [];
-      const { peerId } = await network.getLocalIdentity();
-      if (agent.executionPeerId && agent.executionPeerId !== peerId) return [];
-      if (runId !== undefined) {
-        if (!runId.trim()) return [];
-        const run = await runs.get(runId);
-        if (!run || run.conversationId !== conversationId || run.state !== 'running' || run.cancelRequestedAt !== undefined || run.finishedAt !== undefined) return [];
-        if (run.requestPeerId !== peerId) {
-          const fromOwner = createPairedConversationToolsResolver(runs, peerId, bridge);
-          return fromOwner(conversationId, runId);
-        }
-      }
-      return conversationCatalog(services, conversationId, peerId);
+      const source = await sourceFor(conversationId, runId);
+      if (!source) return [];
+      if (source.owner) return source.owner(conversationId, runId);
+      return conversationCatalog(services, conversationId, source.peerId);
     },
   };
 }

@@ -20,7 +20,7 @@ function promptSource(wiki: Wiki, fields: ITiddlerFields) {
 }
 
 /** Only the descriptions and revision leave the Wiki process during discovery. */
-export function wikiGuide(wiki: Wiki, tags = wikiPromptTags) {
+export function wikiGuide(wiki: Wiki) {
   const read = (tag: string) =>
     wiki.getTiddlersWithTag(tag).flatMap(title => {
       const tiddler = wiki.getTiddler(title);
@@ -31,12 +31,12 @@ export function wikiGuide(wiki: Wiki, tags = wikiPromptTags) {
       return [{ ...source, value: { title, text, ...(typeof filter === 'string' && { filter }) } }];
     });
   const build = () => {
-    const descriptions = read(tags.describeTag);
+    const descriptions = read(wikiPromptTags.describeTag);
     const plugins = new Set(descriptions.map(entry => entry.owner));
     const summary = descriptions.map(({ owner, value }) => `${owner}: ${value.text ?? ''}`).join('\n');
     const collect = (tag: string) => read(tag).filter(entry => plugins.has(entry.owner));
-    const sources = collect(tags.dataSourceTag);
-    const actions = collect(tags.actionsTag);
+    const sources = collect(wikiPromptTags.dataSourceTag);
+    const actions = collect(wikiPromptTags.actionsTag);
     const revision = createHash('sha256').update(JSON.stringify([descriptions, sources, actions])).digest('hex');
     return {
       directory: { summary, revision },
@@ -47,5 +47,5 @@ export function wikiGuide(wiki: Wiki, tags = wikiPromptTags) {
       },
     };
   };
-  return tags === wikiPromptTags ? wiki.getGlobalCache('tidgi-agent-guide', build) : build();
+  return wiki.getGlobalCache('tidgi-agent-guide', build);
 }

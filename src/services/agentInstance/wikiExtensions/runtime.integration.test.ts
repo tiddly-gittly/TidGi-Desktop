@@ -47,6 +47,8 @@ function owner() {
     workspaces: { get: async () => ({ name: 'Notes', id: state.wiki, wikiFolderLocation: 'notes' }) },
     wiki: { getWorker: () => ({}), wikiOperationInServer: async () => ({ summary: '', revision: 'empty' }) },
     discover: vi.fn(async () => [{ ...tool, revision: state.revision }]),
+    discoverHooks: vi.fn(async () => [{ title: 'Review', point: 'agent.beforeTurnEnd@1', revision: state.revision }]),
+    executeHook: vi.fn(async (): Promise<unknown> => false),
     network: {
       authorizeAgentRpc: async () => state.trusted,
       getLocalIdentity: async () => ({ peerId: 'owner' }),
@@ -77,6 +79,24 @@ function owner() {
 }
 
 describe('paired Wiki tool calls', () => {
+  it('keeps hooks private to the workflow and replays a value or pass through the existing receipt store', async () => {
+    const { connect, host, state } = owner();
+    const client = connect();
+    const [hook] = await client.listHooks(scope);
+    const request = { ...scope, name: hook.title, expectedRevision: hook.revision, callId: 'review', args: { point: hook.point, input: { tools: [] } } };
+    expect((await client.list(scope)).map(item => item.name)).toEqual(['setStatus']);
+    expect(await client.invokeHook(request)).toBe(false);
+    expect(await connect().invokeHook(request)).toBe(false);
+    expect(host.executeHook).toHaveBeenCalledOnce();
+    host.executeHook.mockResolvedValueOnce(undefined);
+    expect(await client.invokeHook({ ...request, callId: 'pass' })).toBeUndefined();
+    state.revision = 'changed';
+    await expect(client.invokeHook({ ...request, callId: 'stale' })).rejects.toThrow('rpc_resource_not_found');
+    state.trusted = false;
+    await expect(client.invokeHook(request)).rejects.toThrow('rpc_permission_denied');
+    expect(host.executeHook).toHaveBeenCalledTimes(2);
+  });
+
   it('replays a completed receipt after reconnect, with matching arguments and current authority', async () => {
     const { connect, state, execute, confirm, host } = owner();
     const client = connect();
