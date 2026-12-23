@@ -7,6 +7,7 @@ import type {
   DeviceConnectionGrant,
   DeviceRelayReservationToken,
   LocalDeviceIdentity,
+  StandardDeviceCloudConnectionAdapter,
   TrustedDeviceRecord,
 } from 'memeloop/device-network';
 import {
@@ -17,7 +18,6 @@ import {
   DeviceCloudConnectionCoordinator,
   LocalTrustDeviceAuthorizer,
   MutableDeviceAuthorizer,
-  StandardDeviceCloudConnectionAdapter,
 } from 'memeloop/device-network';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -209,20 +209,6 @@ function createCloudHostHarness(options: {
 
   return { adapter, client, coordinator, core, readPersisted: () => persisted, service };
 }
-
-const registrationInvalidError = new CloudDeviceFetchError('cloud_http_error', {
-  responseBody: '{"error":"device_not_found"}',
-  status: 404,
-});
-// memeloop@0.2.8 exposes the coordinator classification but its standard
-// adapter still collapses this Cloud response to `error`. This capability
-// probe turns the host regression on automatically when the Core adapter fix
-// is consumed, without copying Cloud response classification into Desktop.
-const coreSupportsRegistrationInvalid = (
-  StandardDeviceCloudConnectionAdapter.prototype as unknown as {
-    classifyError(error: unknown): string;
-  }
-).classifyError(registrationInvalidError) === 'registration-invalid';
 
 describe('DeviceNetwork Cloud configuration', () => {
   it('keeps the Desktop Cloud status assignable to Core snapshots', () => {
@@ -895,16 +881,19 @@ describe('DeviceNetwork Cloud configuration', () => {
     }
   });
 
-  it.skipIf(!coreSupportsRegistrationInvalid)(
+  it(
     'invalidates a missing Cloud registration and re-registers on the next Desktop maintenance pass',
     async () => {
       const heartbeat = vi.fn()
-        .mockRejectedValueOnce(registrationInvalidError)
+        .mockRejectedValueOnce(new CloudDeviceFetchError('cloud_http_error', {
+          responseBody: '{"error":"device_not_found"}',
+          status: 404,
+        }))
         .mockResolvedValue({ ok: true });
       const { client, coordinator, service } = createCloudHostHarness({ heartbeat });
 
       await coordinator.setConfiguration(client);
-      await expect(coordinator.start()).rejects.toThrow('cloud_http_error');
+      await expect(coordinator.start()).rejects.toMatchObject({ code: 'DEVICE_CLOUD_REGISTRATION_INVALID' });
       expect(coordinator.snapshot).toMatchObject({
         status: 'offline',
         components: { registration: 'not-run' },
