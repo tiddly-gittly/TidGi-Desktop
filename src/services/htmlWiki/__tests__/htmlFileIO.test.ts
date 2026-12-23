@@ -50,7 +50,18 @@ describe('htmlFileIO', () => {
     const backups = await listBackups(tempDir);
     expect(backups).toHaveLength(10);
     // Each backup holds the content from before its save, oldest first.
-    expect(await readVersions(tempDir, backups)).toEqual(['version 2', 'version 3', 'version 4', 'version 5', 'version 6', 'version 7', 'version 8', 'version 9', 'version 10', 'version 11']);
+    expect(await readVersions(tempDir, backups)).toEqual([
+      'version 2',
+      'version 3',
+      'version 4',
+      'version 5',
+      'version 6',
+      'version 7',
+      'version 8',
+      'version 9',
+      'version 10',
+      'version 11',
+    ]);
     await expect(readHtmlWikiFile(htmlPath)).resolves.toContain('version 12');
   });
 
