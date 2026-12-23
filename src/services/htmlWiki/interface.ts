@@ -22,6 +22,8 @@ export interface IHtmlWikiService {
   getIndexResponse(workspaceID: string): Promise<IWikiServerRouteResponse>;
   saveHtmlResponse(workspaceID: string, htmlContent: string): Promise<IWikiServerRouteResponse>;
   getStatusResponse(workspaceID: string, userName: string): Promise<IWikiServerRouteResponse>;
+  /** Says whether a request may proceed, without reading its body. Main process only: not part of the IPC descriptor below. */
+  authorizeHttpRequest(workspaceID: string, request: IHtmlWikiHttpRequest): Promise<boolean>;
   handleHttpRequest(workspaceID: string, request: IHtmlWikiHttpRequest): Promise<{ statusCode: number; headers: Record<string, string>; body: string | Buffer }>;
 }
 
