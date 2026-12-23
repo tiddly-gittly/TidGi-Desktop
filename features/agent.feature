@@ -56,10 +56,15 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     And I should see a "current device" element with selector "[data-testid='agent-selector-trigger'] [data-testid='conversation-execution-target-select-value']:has-text('此设备')"
     And I should not see an "open picker" element with selector "[data-testid='agent-selector-rings']"
     And I capture the current window as "agent-summary.png"
+    # Only Preferences can edit provider accounts. Keep the live conversation open.
+    When I click on a "settings button" element with selector "#open-preferences-button"
+    And I switch to "preferences" window
     Given the test model has catalog metadata:
       """
       {"reasoningEfforts":["low","high"]}
       """
+    When I close "preferences" window
+    And I switch to "main" window
     Then I should see a "reasoning effort summary" element with selector "[data-testid='conversation-reasoning-effort-value']"
     When I click on a "selection summary" element with selector "[data-testid='agent-selector-trigger']"
     Then I should see a "workspace arc" element with selector "[data-testid='conversation-workspace-select-wheel']"
@@ -87,20 +92,28 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
 
   @agent @mockOpenAI @modelParameters
   Scenario: Model parameters open for the current conversation
+    When I click on a "settings button" element with selector "#open-preferences-button"
+    And I switch to "preferences" window
     Given the test model has catalog metadata:
       """
       {"limit":{"output":8192}}
       """
+    When I close "preferences" window
+    And I switch to "main" window
     When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
     Then I should see a "prompt editing description" element with selector "[data-testid='prompt-edit-action']:has-text('调整助手和提示词')"
     And I should see a "goal description" element with selector "[data-testid='workflow-action-goal']:has-text('暂停')"
     And I capture the current window as "composer-action-descriptions.png"
     Then I should not see a "model parameter action" element with selector "[data-testid='conversation-model-parameters']"
     And I press "Escape" key
+    When I click on a "settings button" element with selector "#open-preferences-button"
+    And I switch to "preferences" window
     Given the test model has catalog metadata:
       """
       {"reasoning":true,"reasoningEfforts":["low","high"],"temperature":true,"limit":{"output":8192}}
       """
+    When I close "preferences" window
+    And I switch to "main" window
     When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
     And I click on a "current model parameters button" element with selector "[data-testid='conversation-model-parameters']"
     Then I should see a "current conversation model parameters dialog" element with selector "[data-testid='conversation-model-parameters-dialog'] [role='dialog']"
