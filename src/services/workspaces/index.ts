@@ -15,6 +15,7 @@ import type { IAnalyticsService } from '@services/analytics/interface';
 import type { IAuthenticationService } from '@services/auth/interface';
 import { container } from '@services/container';
 import type { IDatabaseService } from '@services/database/interface';
+import { normalizeHtmlWikiBackupKeepCount } from '@services/htmlWiki/htmlFileIO';
 import { i18n } from '@services/libs/i18n';
 import { logger } from '@services/libs/log';
 import { macFolderAccess } from '@services/libs/macFolderAccess';
@@ -796,6 +797,12 @@ export class Workspace implements IWorkspaceService {
         fixingValues.useTidgiConfigSync = false;
         fixingValues.isSubWiki = false;
         fixingValues.mainWikiID = null;
+        // Older HTML workspaces have no value; the settings form shows the stored number, so it must hold the
+        // number actually used instead of being left empty.
+        const keepCount = normalizeHtmlWikiBackupKeepCount(effectiveWorkspace.htmlBackupKeepCount);
+        if (keepCount !== effectiveWorkspace.htmlBackupKeepCount) {
+          fixingValues.htmlBackupKeepCount = keepCount;
+        }
       } catch (error) {
         logger.warn('sanitizeWorkspace: Failed to normalize HTML workspace paths', {
           workspaceId: effectiveWorkspace.id,

@@ -37,6 +37,9 @@ const htmlHiddenComponentIds = new Set([
   'workspace.server.httpsCert',
 ]);
 
+// Backup copies of the HTML file only exist for HTML workspaces, so the setting that sizes them does too.
+const htmlOnlyPreferenceKeys = new Set(['htmlBackupKeepCount']);
+
 function isKeyedItem(item: GenericSettingItemDefinition): item is GenericSettingItemDefinition & { key: string } {
   return 'key' in item && item.type.startsWith('preference-');
 }
@@ -47,7 +50,10 @@ function isCustomItem(item: GenericSettingItemDefinition): item is GenericSettin
 
 export function filterWorkspaceSectionForType(section: IGenericSectionDefinition, workspaceType: WorkspaceType): IGenericSectionDefinition {
   if (workspaceType !== WorkspaceType.html) {
-    return section;
+    return {
+      ...section,
+      items: section.items.filter((item) => !(isKeyedItem(item) && htmlOnlyPreferenceKeys.has(item.key))),
+    };
   }
   if (htmlHiddenSections.has(section.id)) {
     return { ...section, items: [] };
