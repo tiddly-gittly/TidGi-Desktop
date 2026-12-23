@@ -249,10 +249,13 @@ export function useAIConfigManagement(
   const handleScopedModelChange = useCallback(async (selection: AgentModelConfig) => {
     const operation = ++mutation.current;
     const previousConfig = scopedConfig;
+    const ownerPeerId = selection.ownerPeerId ?? localOwner?.ownerPeerId;
+    const parameters = selection.parameters ?? effectiveConfig?.parameters;
     const updatedConfig: AgentModelConfig = {
-      ...selection,
-      ownerPeerId: selection.ownerPeerId ?? localOwner?.ownerPeerId,
-      parameters: selection.parameters ?? effectiveConfig?.parameters,
+      providerId: selection.providerId,
+      modelId: selection.modelId,
+      ...(ownerPeerId !== undefined && { ownerPeerId }),
+      ...(parameters !== undefined && { parameters }),
     };
     const account = selectedAccount(modelAccounts, updatedConfig);
     const model = catalogModel(account, updatedConfig.modelId);

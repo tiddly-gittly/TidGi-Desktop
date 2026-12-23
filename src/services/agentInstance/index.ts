@@ -115,6 +115,7 @@ import {
   type PromptPreviewPrepareRequest,
   type RemoteAgentExecuteRequest,
   resolveAgentLoopCapabilities,
+  resolveAgentModelConfig,
   resolveAgentToolLoopTerminalState,
   type RetainedCompactionControlPage,
   type ScheduledTask,
@@ -1457,6 +1458,15 @@ export class AgentInstanceService implements IAgentInstanceService {
     this.ensureRepositories();
     try {
       const { name, avatarUrl, closed, ...changes } = data;
+      if (changes.modelConfig !== undefined) {
+        // IPC preserves explicit undefined, which cannot enter a canonical metadata event.
+        // Validate before dropping absent options and write the same copy to both stores.
+        const model = resolveAgentModelConfig({ definition: {}, instanceDelta: changes });
+        if (model.parameters) {
+          model.parameters = Object.fromEntries(Object.entries(model.parameters).filter(([, value]) => value !== undefined));
+        }
+        changes.modelConfig = model;
+      }
       if (closed !== undefined && closed !== (await this.getAgentMetadata(agentId))?.closed) {
         await this.changeConversationState(agentId, closed ? 'trash' : 'active');
       }
@@ -1479,7 +1489,6 @@ export class AgentInstanceService implements IAgentInstanceService {
           await repo.updateAgent(agents, manager.getRepository(AgentInstanceMessageEntity), agentId, changes);
           if (name !== undefined) await writeConversationTitle(manager, agentId, originNodeId, name);
           if (changes.modelConfig !== undefined) {
-            assertAgentModelConfig(changes.modelConfig);
             const current = await manager.findOneBy(ConversationMetadataFieldEntity, { conversationId: agentId, field: 'instanceDelta' });
             const delta = current ? JSON.parse(current.valueJson) as Record<string, unknown> : {};
             await conversationEventStore.appendLocalConversationEventsInTransaction(manager, [{

@@ -489,6 +489,9 @@ function DesktopAgentChatView({
   ];
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      {modelConfig.error?.operation === 'update' && !modelParameters.dialog && (
+        <Alert severity='error' onClose={modelConfig.clearError}>{t('Preference.FailedToUpdateAIConfig')}</Alert>
+      )}
       {initialFailed && tab.initialMessage && (
         <Alert severity='error' data-testid='pending-branch-error'>
           <Typography>{t('Chat.Editing.PendingFailed')}</Typography>
