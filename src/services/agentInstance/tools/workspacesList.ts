@@ -45,17 +45,9 @@ export const workspacesListDefinition = defineDesktopTool({
   description: t('Schema.WorkspacesList.Description'),
   configSchema: WorkspacesListParameterSchema,
 
-  async onProcessPrompts({ config, toolConfig, findPrompt }) {
-    if (!config.targetId) return;
-
+  async onProcessPrompts({ config, toolConfig, findPrompt, injectContent }) {
     const target = findPrompt(config.targetId);
-    if (!target) {
-      logger.warn('Workspaces list target prompt not found', {
-        targetId: config.targetId,
-        toolId: toolConfig.id,
-      });
-      return;
-    }
+    if (!target || target.prompt.enabled === false) return;
 
     // Get available wikis
     const workspaceService = container.get<IWorkspaceService>(serviceIdentifier.Workspace);
@@ -73,25 +65,13 @@ export const workspacesListDefinition = defineDesktopTool({
     const workspacesList = wikiWorkspaces
       .map((workspace) => `- ${workspace.name} (ID: ${workspace.id})`)
       .join('\n');
-    const workspacesListContent = `Available Wiki Workspaces:\n${workspacesList}`;
-
-    // Insert based on position
-    if (!target.prompt.children) {
-      target.prompt.children = [];
-    }
-
-    const newPrompt = {
+    injectContent({
       id: `workspaces-list-${toolConfig.id}`,
       caption: 'Available Workspaces',
-      source: ['plugins', toolConfig.id],
-      text: workspacesListContent,
-    };
-
-    if (config.position === 'before') {
-      target.prompt.children.unshift(newPrompt);
-    } else {
-      target.prompt.children.push(newPrompt);
-    }
+      targetId: config.targetId,
+      position: config.position,
+      content: `\n\nAvailable Wiki Workspaces:\n${workspacesList}\n\n`,
+    });
 
     logger.debug('Workspaces list injected successfully', {
       targetId: config.targetId,

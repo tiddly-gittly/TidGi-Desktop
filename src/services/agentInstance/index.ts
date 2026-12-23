@@ -874,7 +874,7 @@ export class AgentInstanceService implements IAgentInstanceService {
   /** Main-process durable runtime used by authenticated Device RPC. */
   public getDurableAgentRuntime(): Promise<MemeLoopRuntime> {
     this.ensureRepositories();
-    return this.getMemeLoopRuntime().getCoreRuntime(new DesktopAgentRunStateStore(this.dataSource!));
+    return this.getMemeLoopRuntime().getCoreRuntime();
   }
 
   public getGoalClient(): GoalClient {

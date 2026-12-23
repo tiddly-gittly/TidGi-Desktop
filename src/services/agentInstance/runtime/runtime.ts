@@ -5,7 +5,6 @@ import type {
   AgentLoopInput,
   AgentLoopRuntime,
   AgentModelConfig,
-  AgentRunStateStore,
   BuiltinToolContext,
   ChatMessage,
   Device,
@@ -55,6 +54,7 @@ import type { DataSource } from 'typeorm';
 import type { IAgentInstanceService } from '../interface';
 import { registerWikiModelProviders } from '../wikiExtensions/providers';
 import { isWikiModelProviderId } from '../wikiExtensions/providersDirectory';
+import { DesktopAgentRunStateStore } from './agentRunStateStore';
 import { createDesktopImageToolHost } from './imageTools';
 import { MemeLoopDesktopLLMProvider } from './llmProvider';
 import { DesktopLoopCheckpointStore } from './loopCheckpointStore';
@@ -224,7 +224,7 @@ export class MemeLoopDesktopRuntime {
     this.storage = options.agentInstanceService;
     this.promptPreviewService = createPromptInspectionHost({
       createId: () => crypto.randomUUID(),
-      context: (conversationId, signal) => this.createContext(conversationId, undefined, signal),
+      prepareExecutionModelRequest: async input => (await this.getCoreRuntime()).preparePromptPreview(input),
       recent: {
         get: async conversationId => {
           const agent = await this.storage.getAgentMetadata(conversationId);
@@ -245,11 +245,11 @@ export class MemeLoopDesktopRuntime {
    * Device RPC. Its run records and script checkpoints are host-durable, but
    * the coordinator and active loop generators are not resumable objects.
    */
-  public getCoreRuntime(runStateStore: AgentRunStateStore): Promise<MemeLoopRuntime> {
+  public getCoreRuntime(): Promise<MemeLoopRuntime> {
     if (this.coreRuntimePromise) return this.coreRuntimePromise;
     const pending = (async () => {
       const context = await this.createContext('__memeloop_runtime__');
-      return createMemeLoopRuntime(context, { runStateStore });
+      return createMemeLoopRuntime(context, { runStateStore: new DesktopAgentRunStateStore(this.options.dataSource) });
     })();
     this.coreRuntimePromise = pending;
     void pending.catch(() => {

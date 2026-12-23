@@ -14,6 +14,7 @@ import type { IDatabaseService } from '@services/database/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { i18n } from '@services/libs/i18n';
 import serviceIdentifier from '@services/serviceIdentifier';
+import { type IWorkspaceService, wikiWorkspaceDefaultValues } from '@services/workspaces/interface';
 import { createInstance } from 'i18next';
 import type { AgentDefinition, PromptPreviewPreparedExecution, ToolExecutionResult } from 'memeloop';
 import { getBuiltinLoopProfiles } from 'memeloop';
@@ -111,7 +112,46 @@ describe('default agent tools -> prompt integration', () => {
     expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['conversation_trash', 'schedule-task', 'list-schedules', 'remove-schedule', 'update-schedule']));
     expect(allContent).toContain('## ask-question');
     expect(allContent).toContain('**Description**');
+    expect(allContent).toContain('**Example arguments**');
+    expect(allContent).not.toContain('<tool_use');
   }, 30_000);
+
+  it.each(['before', 'after', 'disabled'] as const)('respects the workspace list template position (%s)', async mode => {
+    const profile = await agentDefinitionService.getAgentDef('memeloop:general-assistant');
+    if (!profile) throw new Error('Missing built-in general assistant profile');
+    vi.spyOn(container.get<IWorkspaceService>(serviceIdentifier.Workspace), 'getWorkspacesAsList').mockResolvedValue([
+      { ...wikiWorkspaceDefaultValues, id: 'notes', name: 'Project notes', homeUrl: 'tidgi://notes', wikiFolderLocation: '/notes' },
+    ]);
+    vi.spyOn(agentDefinitionService, 'getAgentDef').mockResolvedValue({
+      ...profile,
+      modelConfig: { providerId: 'mock', modelId: 'mock-model' },
+      agentTools: [],
+      agentFrameworkConfig: {
+        ...profile.agentFrameworkConfig,
+        prompts: [{ id: 'target', text: 'Project guidelines.', enabled: mode !== 'disabled' }],
+        plugins: [{
+          id: 'workspace-list',
+          toolId: 'workspacesList',
+          enabled: true,
+          workspacesListParam: { targetId: 'target', position: mode === 'before' ? 'before' : 'after' },
+        }],
+      },
+    });
+    const agent = await agentInstanceService.createAgent(profile.id, { id: nanoid() });
+    const execution = await agentInstanceService.preparePromptPreviewExecutionModelRequest({
+      requestId: `workspace-list:${nanoid()}`, conversationId: agent.id, inputText: 'List workspaces',
+    });
+    try {
+      const { messages } = JSON.parse(await readRequest(agentInstanceService, execution)) as { messages: Array<{ role: string; content: string }> };
+      const list = 'Available Wiki Workspaces:\n- Project notes (ID: notes)';
+      const guidelines = 'Project guidelines.';
+      const injected = messages.filter(message => message.content.includes('Available Wiki Workspaces:') || message.content.includes(guidelines));
+      const order = { before: [list, guidelines], after: [guidelines, list], disabled: [] };
+      expect(injected).toEqual(order[mode].map(content => ({ role: 'system', content })));
+    } finally {
+      await agentInstanceService.releasePromptPreviewAuditSession({ sessionId: execution.sessionId, expectedRevision: execution.revision });
+    }
+  });
 
   it('lets a second assistant inspect, restore and purge only conversations in the trash', async () => {
     const { id } = await agentInstanceService.createAgent('memeloop:general-assistant', { id: nanoid() });
