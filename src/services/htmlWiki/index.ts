@@ -136,7 +136,7 @@ export class HtmlWiki implements IHtmlWikiService {
     if (workspace.readOnlyMode) {
       return { statusCode: 403, headers: { 'Content-Type': 'text/plain' }, data: 'Read-only mode' };
     }
-    await writeHtmlWikiFile(workspace.htmlFileLocation, htmlContent);
+    await writeHtmlWikiFile(workspace.htmlFileLocation, htmlContent, { backupKeepCount: workspace.htmlBackupKeepCount });
     const gitService = container.get<import('@services/git/interface').IGitService>(serviceIdentifier.Git);
     gitService.notifyFileChange(workspace.wikiFolderLocation, { onlyWhenGitLogOpened: true });
     logger.info('[test-id-HTML_WIKI_SAVED] HTML wiki saved', {
@@ -221,7 +221,7 @@ export class HtmlWiki implements IHtmlWikiService {
       if (typeof request.body !== 'string' || request.body.length === 0) {
         return { statusCode: 400, headers: { 'Content-Type': 'text/plain' }, body: 'Empty body' };
       }
-      await writeHtmlWikiFile(workspace.htmlFileLocation, request.body);
+      await writeHtmlWikiFile(workspace.htmlFileLocation, request.body, { backupKeepCount: workspace.htmlBackupKeepCount });
       const gitService = container.get<import('@services/git/interface').IGitService>(serviceIdentifier.Git);
       gitService.notifyFileChange(workspace.wikiFolderLocation, { onlyWhenGitLogOpened: true });
       const revision = await getHtmlWikiRevision(workspace.htmlFileLocation);

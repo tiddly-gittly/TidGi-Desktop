@@ -36,6 +36,7 @@ export const localOnlyFields = [
   'picturePath',
   'wikiFolderLocation',
   'htmlFileLocation',
+  'htmlBackupKeepCount',
   'workspaceType',
   'pageType',
   'port',
@@ -59,6 +60,7 @@ export const syncableConfigDefaultValues = {
   backupOnInterval: true,
   syncOnInterval: false,
   syncOnStartup: true,
+  htmlBackupKeepCount: 10,
   disableAudio: false,
   disableNotifications: false,
   hibernateWhenUnused: false,
@@ -274,6 +276,11 @@ export interface IWikiWorkspace extends IDedicatedWorkspace {
    * Absolute path to the managed HTML file when workspaceType is html.
    */
   htmlFileLocation?: string;
+  /**
+   * How many recent backup copies of the HTML file to keep beside it (HTML workspaces only). 0 keeps none.
+   * Backups live on this device only, so this is not synced.
+   */
+  htmlBackupKeepCount?: number;
   /**
    * folder path for this wiki workspace (for html workspaces: parent directory of the html file)
    */

@@ -3,6 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { wikiWorkspaceDefaultValues } from '@services/workspaces/interface';
+
+import { HTML_WIKI_BACKUP_KEEP_COUNT_DEFAULT, normalizeHtmlWikiBackupKeepCount } from '../htmlFileIO';
 import { readHtmlWikiFile, validateHtmlWikiFile, writeHtmlWikiFile } from '../htmlFileIO';
 
 const listBackups = async (directory: string): Promise<string[]> =>
@@ -63,6 +66,31 @@ describe('htmlFileIO', () => {
       'version 11',
     ]);
     await expect(readHtmlWikiFile(htmlPath)).resolves.toContain('version 12');
+  });
+
+  it('keeps the number of backups asked for, and none when asked for zero', async () => {
+    const saveTwice = async (keepCount: number): Promise<void> => {
+      await writeHtmlWikiFile(htmlPath, '<html><body>first</body></html>', { backupKeepCount: keepCount });
+      await writeHtmlWikiFile(htmlPath, '<html><body>second</body></html>', { backupKeepCount: keepCount });
+    };
+
+    await saveTwice(1);
+    // The second save backs up what the first one wrote; that is the only copy left.
+    expect(await fs.readFile(path.join(tempDir, (await listBackups(tempDir))[0]), 'utf-8')).toBe('<html><body>first</body></html>');
+    await expect(readHtmlWikiFile(htmlPath)).resolves.toContain('second');
+
+    await saveTwice(0);
+    expect(await listBackups(tempDir)).toHaveLength(0);
+    await expect(readHtmlWikiFile(htmlPath)).resolves.toContain('second');
+  });
+
+  it('falls back to the default count for values that are not a count', () => {
+    for (const value of [undefined, -1, 2.5, Number.NaN, '3']) {
+      expect(normalizeHtmlWikiBackupKeepCount(value)).toBe(HTML_WIKI_BACKUP_KEEP_COUNT_DEFAULT);
+    }
+    expect(normalizeHtmlWikiBackupKeepCount(0)).toBe(0);
+    // The settings form starts from the workspace default, so it must show the count actually used.
+    expect(wikiWorkspaceDefaultValues.htmlBackupKeepCount).toBe(HTML_WIKI_BACKUP_KEEP_COUNT_DEFAULT);
   });
 
   it('prunes backups left behind by earlier versions without touching other files', async () => {

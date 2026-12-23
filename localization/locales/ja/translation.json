@@ -261,6 +261,8 @@
     "HTTPSUploadCert": "Certファイルを追加",
     "HTTPSUploadKey": "Keyファイルを追加",
     "HibernateDescription": "CPU使用率、メモリ、バッテリーを節約します。これにより自動同期が無効になり、データをバックアップするために手動でコミットおよび同期する必要があります。",
+    "HtmlBackupKeepCount": "保持する HTML バックアップの数",
+    "HtmlBackupKeepCountDescription": "保存のたびに、変更前の HTML ファイルのコピーがそのファイルの隣に保持されます。保持する最新コピーの数を入力してください。0 は保持しない設定です。それより前のバージョンは Git の履歴に残ります。",
     "HibernateTitle": "使用されていないときに休止状態にする",
     "IgnoreSymlinks": "シンボリックリンクを無視する",
     "IgnoreSymlinksDescription": "シンボリックリンクはショートカットに似ており、旧バージョンではサブワークスペース機能の実装に使用されていましたが、新バージョンではもはや必要ありません。残っているシンボリックリンクは手動で削除することができます。",

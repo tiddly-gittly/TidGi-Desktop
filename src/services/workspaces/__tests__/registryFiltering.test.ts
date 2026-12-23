@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
+import type { GenericSettingItemDefinition } from '@services/preferences/definitions/types';
+
 import { filterWorkspaceSectionForType, getWorkspaceSectionsForType } from '../definitions/registry';
+import { saveAndSyncSection } from '../definitions/saveAndSync';
 import { serverSection } from '../definitions/server';
 import { subWikiSection } from '../definitions/subWiki';
 import { WorkspaceType } from '../workspaceType';
 
 describe('workspace registry filtering', () => {
+  const keysOf = (items: GenericSettingItemDefinition[]): Array<string | undefined> => items.map(item => ('key' in item ? item.key : undefined));
+
+  it('offers the HTML backup count to html workspaces only', () => {
+    const htmlItems = filterWorkspaceSectionForType(saveAndSyncSection, WorkspaceType.html).items;
+    const folderItems = filterWorkspaceSectionForType(saveAndSyncSection, WorkspaceType.folder).items;
+    expect(keysOf(htmlItems)).toContain('htmlBackupKeepCount');
+    expect(keysOf(folderItems)).not.toContain('htmlBackupKeepCount');
+    expect(keysOf(folderItems)).toContain('backupOnInterval');
+  });
+
   it('hides subWiki section for html workspaces', () => {
     const filtered = filterWorkspaceSectionForType(subWikiSection, WorkspaceType.html);
     expect(filtered.items).toHaveLength(0);

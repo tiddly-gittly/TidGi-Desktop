@@ -71,5 +71,11 @@ export const saveAndSyncSection: IGenericSectionDefinition = {
       titleKey: 'EditWorkspace.BackupOnInterval',
       descriptionKey: 'EditWorkspace.BackupOnIntervalDescription',
     },
+    {
+      type: 'preference-number',
+      key: 'htmlBackupKeepCount',
+      titleKey: 'EditWorkspace.HtmlBackupKeepCount',
+      descriptionKey: 'EditWorkspace.HtmlBackupKeepCountDescription',
+    },
   ],
 };
