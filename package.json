@@ -127,7 +127,6 @@
     "source-map-support": "0.5.21",
     "sqlite-vec": "0.1.9",
     "strip-ansi": "^7.2.0",
-    "tapable": "^2.3.3",
     "tiddlywiki": "5.4.1",
     "tidgi-shared": "0.1.6",
     "type-fest": "5.8.0",
