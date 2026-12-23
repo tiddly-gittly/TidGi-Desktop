@@ -215,6 +215,15 @@ describe('HtmlWiki handleHttpRequest', () => {
       expect(response.body).toBe('Forbidden');
     });
 
+    it('authorizeHttpRequest decides from headers alone, for a request that carries no body', async () => {
+      const bodylessRequest = { method: 'PUT', url: '/' };
+      await expect(service.authorizeHttpRequest('ws-html', bodylessRequest)).resolves.toBe(false);
+      await expect(service.authorizeHttpRequest('ws-html', { ...bodylessRequest, headers: authorizedHeaders })).resolves.toBe(true);
+
+      mockTokenProtectedWorkspace({ tokenAuth: false });
+      await expect(service.authorizeHttpRequest('ws-html', bodylessRequest)).resolves.toBe(true);
+    });
+
     it('serves the wiki file to authenticated readers', async () => {
       const response = await service.handleHttpRequest('ws-html', { headers: authorizedHeaders, method: 'GET', url: '/' });
       expect(response.statusCode).toBe(200);

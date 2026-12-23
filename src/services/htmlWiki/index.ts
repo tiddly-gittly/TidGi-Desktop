@@ -161,6 +161,16 @@ export class HtmlWiki implements IHtmlWikiService {
     };
   }
 
+  /**
+   * The HTTP server calls this before it starts reading a request body, so that a client without credentials
+   * cannot make it hold a body it would only reject. `handleHttpRequest` checks again on its own, because it is
+   * also called directly and must not depend on this having run first.
+   */
+  public async authorizeHttpRequest(workspaceID: string, request: IHtmlWikiHttpRequest): Promise<boolean> {
+    const workspace = await this.getHtmlWorkspaceOrThrow(workspaceID);
+    return this.isHttpRequestAuthorized(workspace, request);
+  }
+
   public async handleHttpRequest(
     workspaceID: string,
     request: IHtmlWikiHttpRequest,
@@ -208,12 +218,12 @@ export class HtmlWiki implements IHtmlWikiService {
     }
 
     if (method === 'GET' || method === 'HEAD') {
-      const html = await readHtmlWikiFile(workspace.htmlFileLocation);
       const revision = await getHtmlWikiRevision(workspace.htmlFileLocation);
+      const html = method === 'GET' ? await readHtmlWikiFile(workspace.htmlFileLocation) : '';
       return {
         statusCode: 200,
         headers: { 'Content-Type': 'text/html; charset=utf-8', ETag: `"${revision}"`, [HTML_SYNC_REVISION_HEADER]: revision },
-        body: method === 'HEAD' ? '' : html,
+        body: html,
       };
     }
     if (method === 'PUT' || method === 'POST') {
