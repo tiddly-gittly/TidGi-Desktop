@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { IHtmlWikiWorkspace } from '@services/workspaces/interface';
+
 import { HtmlWiki } from '../index';
 
 const mockGet = vi.fn();
@@ -159,5 +161,70 @@ describe('HtmlWiki handleHttpRequest', () => {
       url: '/tidgi-html-sync/info',
     });
     expect(accepted.statusCode).toBe(200);
+  });
+
+  describe('with token auth enabled', () => {
+    const authorizedHeaders = { 'x-tidgi-auth-token-secret-token': 'TidGi User' };
+
+    const mockTokenProtectedWorkspace = (overrides: Partial<IHtmlWikiWorkspace> = {}) => {
+      mockGet.mockResolvedValue({
+        authToken: 'secret-token',
+        htmlFileLocation: htmlPath,
+        id: 'ws-html',
+        name: 'HTML Wiki',
+        port: 5212,
+        readOnlyMode: false,
+        tokenAuth: true,
+        userName: 'TidGi User',
+        wikiFolderLocation: tempDir,
+        workspaceType: 'html',
+        ...overrides,
+      });
+    };
+
+    beforeEach(() => {
+      mockTokenProtectedWorkspace();
+    });
+
+    it.each([
+      ['missing header', {}],
+      ['wrong token', { 'x-tidgi-auth-token-another-token': 'TidGi User' }],
+      ['wrong user name', { 'x-tidgi-auth-token-secret-token': 'Someone Else' }],
+    ])('rejects GET of the wiki file when credentials are %s', async (_case, headers) => {
+      const response = await service.handleHttpRequest('ws-html', { headers, method: 'GET', url: '/' });
+      expect(response.statusCode).toBe(403);
+      expect(response.body).toBe('Forbidden');
+    });
+
+    it('rejects unauthenticated HEAD of the wiki file', async () => {
+      const response = await service.handleHttpRequest('ws-html', { method: 'HEAD', url: '/' });
+      expect(response.statusCode).toBe(403);
+      expect(response.headers['X-TidGi-HTML-Revision']).toBeUndefined();
+    });
+
+    it('rejects unauthenticated status requests', async () => {
+      const response = await service.handleHttpRequest('ws-html', { method: 'GET', url: '/status' });
+      expect(response.statusCode).toBe(403);
+      expect(response.body).toBe('Forbidden');
+    });
+
+    it('rejects reads when token auth is on but no token is configured', async () => {
+      mockTokenProtectedWorkspace({ authToken: undefined });
+      const response = await service.handleHttpRequest('ws-html', { method: 'GET', url: '/' });
+      expect(response.statusCode).toBe(403);
+      expect(response.body).toBe('Forbidden');
+    });
+
+    it('serves the wiki file to authenticated readers', async () => {
+      const response = await service.handleHttpRequest('ws-html', { headers: authorizedHeaders, method: 'GET', url: '/' });
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toContain('original');
+    });
+
+    it('serves status to authenticated readers', async () => {
+      const response = await service.handleHttpRequest('ws-html', { headers: authorizedHeaders, method: 'GET', url: '/status' });
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body as string)).toMatchObject({ ok: true, workspaceId: 'ws-html' });
+    });
   });
 });

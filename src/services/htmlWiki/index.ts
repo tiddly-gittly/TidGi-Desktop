@@ -169,8 +169,10 @@ export class HtmlWiki implements IHtmlWikiService {
     const method = request.method.toUpperCase();
     const url = new URL(request.url ?? '/', getRequestBaseUrl(request, workspace));
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
-    const requiresAuthentication = pathname.startsWith('/tidgi-html-sync') || method === 'PUT' || method === 'POST';
-    if (requiresAuthentication && !this.isHttpRequestAuthorized(workspace, request)) {
+    // The server listens on all interfaces, so with Token Auth enabled every request must present the
+    // credentials, including reads of the wiki file (`GET`/`HEAD`) and `/status`. Checking per route here is
+    // what previously left those reads open. `isHttpRequestAuthorized` allows everything when Token Auth is off.
+    if (!this.isHttpRequestAuthorized(workspace, request)) {
       return { statusCode: 403, headers: { 'Content-Type': 'text/plain' }, body: 'Forbidden' };
     }
 
