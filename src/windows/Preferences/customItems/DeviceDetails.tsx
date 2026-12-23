@@ -5,6 +5,7 @@ import type { DeviceSyncReport, DirectoryDevice } from '@services/deviceNetwork/
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { connectionLabel } from './deviceGroups';
+import { DeviceWikiGitSharing } from './DeviceWikiGitSharing';
 
 export function DeviceDetails(
   { device, report, refresh, peers = [] }: { device: DirectoryDevice; peers?: DirectoryDevice[]; report?: DeviceSyncReport; refresh: () => Promise<void> },
@@ -13,11 +14,13 @@ export function DeviceDetails(
   const [name, setName] = useState<string>();
   const [error, setError] = useState<string>();
   const [target, setTarget] = useState<DirectoryDevice | null>();
+  const [sharing, setSharing] = useState(false);
   const { peerId } = device;
   const localPair = device.trustMode === 'local-pairing';
   const candidates = peers.filter(d => d.trusted && d.trustMode === 'local-pairing' && d.peerId !== peerId);
   const current = device.groupId && candidates.find(d => d.groupId === device.groupId);
   const close = () => {
+    setSharing(false);
     setName(undefined);
     setTarget(undefined);
     setError(undefined);
@@ -87,6 +90,28 @@ export function DeviceDetails(
                       />
                     }
                   />
+                )}
+                {localPair && device.trusted === true && (
+                  <>
+                    <Button
+                      variant='outlined'
+                      onClick={() => {
+                        setSharing(true);
+                      }}
+                    >
+                      {t('DeviceNetwork.WikiGit.Title')}
+                    </Button>
+                    {sharing && (
+                      <DeviceWikiGitSharing
+                        key={peerId}
+                        peerId={peerId}
+                        name={device.displayName}
+                        onClose={() => {
+                          setSharing(false);
+                        }}
+                      />
+                    )}
+                  </>
                 )}
                 {report.lastAutomaticAt && <Typography variant='body2'>{t('DeviceNetwork.LastAuto', { time: new Date(report.lastAutomaticAt).toLocaleString() })}</Typography>}
                 {report.attemptedAt && <Typography variant='body2'>{t('DeviceNetwork.LastAttempt', { time: new Date(report.attemptedAt).toLocaleString() })}</Typography>}

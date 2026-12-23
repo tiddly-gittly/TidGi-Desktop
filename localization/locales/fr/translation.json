@@ -194,6 +194,18 @@
     },
     "AcceptPairing": "Accepter",
     "ShareModels": "Partager les modèles de cet appareil",
+    "WikiGit": {
+      "Title": "Accès Git aux wikis en lecture seule",
+      "Warning": "Cet appareil peut copier tout l’historique Git, y compris les contenus supprimés, mais ne peut pas envoyer de modifications. L’accès est immédiat et expire au redémarrage. La révocation ne supprime pas les copies existantes.",
+      "Search": "Rechercher un wiki par nom ou identifiant",
+      "Count": "Wikis partagés avec cet appareil : {{total}}",
+      "Grant": "Autoriser la lecture",
+      "Revoke": "Révoquer l’accès",
+      "Empty": "Aucun wiki actif dans un dossier ne possède son propre dépôt Git.",
+      "NoMatches": "Aucun wiki correspondant.",
+      "Unavailable": "Wiki indisponible",
+      "Error": "Impossible de charger ou de modifier les droits. Rouvrez cette fenêtre pour vérifier les autorisations."
+    },
     "CloudAccessToken": "Jeton d’accès au cloud",
     "CloudConfigured": "Connecté à {{cloudUrl}}. Le jeton enregistré est chiffré par le système d’exploitation.",
     "CloudConnect": "Connecter",

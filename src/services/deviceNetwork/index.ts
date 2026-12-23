@@ -84,6 +84,7 @@ import { createInitialDeviceCloudConnectionStatus } from './interface';
 import type { DeviceName, MobileProfile } from './interface';
 import { boundListenPorts, listenAddresses, readListenPorts } from './listenPorts';
 import { TrustedPeerRequests } from './trustedPeerRequests';
+import { DesktopWikiGitHost, wikiGitWorkspaceId } from './wikiGit';
 
 const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, ...CONVERSATION_TOOLS_RPC_REGISTRATIONS, deviceNamesMethod, profileMethod, settingsOfferMethod];
 
@@ -356,6 +357,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   public cloudStatus$ = new BehaviorSubject<DeviceCloudConnectionStatus>(this.cloudStatus);
   private runtimeOptions: HostDeviceNetworkRuntimeOptions = {};
   private modelHandler?: DeviceModelStreamHandler;
+  private wikiGit?: DesktopWikiGitHost;
   public devices$ = new BehaviorSubject<Device[]>([]);
   private readonly settingsInbox = new SettingsInbox();
   public pendingSettings$ = new BehaviorSubject<PendingSettings[]>([]);
@@ -426,7 +428,10 @@ export class DeviceNetworkService implements IDeviceNetworkService {
       ...source,
       isSharedWith: async peerId => (await this.listModelSharingPeers()).includes(peerId),
     });
+    const getWorkspace = this.runtimeOptions.getWikiGitWorkspace;
+    this.wikiGit = getWorkspace && new DesktopWikiGitHost(getWorkspace, peerId => peerId === this.identity?.peerId ? undefined : this.getTrustedDevice(peerId));
     this.core = new Libp2pDeviceNetworkService({
+      ...(this.wikiGit && { wikiGit: this.wikiGit }),
       identity: this.identity!,
       capabilities,
       trustStore: this.trustStore,
@@ -526,6 +531,8 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
   public async stop(): Promise<void> {
     if (!this.started) return;
+    this.wikiGit?.revoke();
+    this.wikiGit = undefined;
     clearInterval(this.maintenance);
     this.rawDevices = [];
     this.stopLanDiscovery?.();
@@ -763,6 +770,29 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     return sharing && sharing.ownerPeerId === this.identity?.peerId ? sharing.peers.filter(peer => this.canShareModels(peer)) : [];
   }
 
+  public async listWikiGitSharing(peerId: string): Promise<string[]> {
+    return this.wikiGit?.list(peerId) ?? [];
+  }
+
+  public async listWikiGitCandidates() {
+    if (!this.started || !this.wikiGit || !this.runtimeOptions.listWikiGitCandidates) throw new Error('wiki_git_transport_unavailable');
+    return this.runtimeOptions.listWikiGitCandidates();
+  }
+
+  public async setWikiGitSharing(peerId: string, workspaceId: string, enabled: boolean): Promise<void> {
+    if (typeof peerId !== 'string' || !peerId || typeof workspaceId !== 'string' || !wikiGitWorkspaceId.test(workspaceId) || typeof enabled !== 'boolean') {
+      throw new TypeError('invalid_wiki_git_grant');
+    }
+    const core = this.core;
+    // Older libp2p builds silently ignore unknown constructor options.
+    if (!this.started || !this.wikiGit || !core || !('revokeWikiGit' in core) || typeof core.revokeWikiGit !== 'function') {
+      throw new Error('wiki_git_transport_unavailable');
+    }
+    if (enabled) return this.wikiGit.share(peerId, workspaceId);
+    this.wikiGit.revoke(peerId, workspaceId);
+    core.revokeWikiGit(peerId, workspaceId);
+  }
+
   public async setModelSharing(peerId: string, enabled: boolean): Promise<void> {
     if (typeof enabled !== 'boolean' || typeof peerId !== 'string' || !peerId) throw new TypeError('invalid_model_grant');
     if (!enabled) this.modelHandler?.revoke(peerId);
@@ -843,6 +873,9 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   }
 
   public async removeTrustedDevice(peerId: string): Promise<void> {
+    this.wikiGit?.revoke(peerId);
+    const core = this.core;
+    if (core && 'revokeWikiGit' in core && typeof core.revokeWikiGit === 'function') core.revokeWikiGit(peerId);
     await this.sync.update(peerId, { automatic: false });
     await this.setModelSharing(peerId, false);
     await this.dismissSettings(peerId);

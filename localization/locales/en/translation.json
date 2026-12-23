@@ -194,6 +194,18 @@
     },
     "AcceptPairing": "Accept",
     "ShareModels": "Share this device’s models",
+    "WikiGit": {
+      "Title": "Read-only Wiki Git access",
+      "Warning": "This device can copy the entire Git history, including previously deleted content. It cannot push changes. Access takes effect immediately and expires on restart. Revoking access does not erase copies.",
+      "Search": "Search by Wiki name or ID",
+      "Count": "Wikis shared with this device: {{total}}",
+      "Grant": "Allow read access",
+      "Revoke": "Revoke access",
+      "Empty": "No running folder Wiki has its own Git repository.",
+      "NoMatches": "No matching Wikis.",
+      "Unavailable": "Wiki unavailable",
+      "Error": "Could not load or update access. Reopen this dialog to check the current permissions."
+    },
     "CloudAccessToken": "Cloud access token",
     "CloudConfigured": "Configured for {{cloudUrl}}. The saved token is encrypted by the operating system.",
     "CloudConnect": "Connect",

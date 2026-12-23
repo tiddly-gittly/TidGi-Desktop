@@ -1,4 +1,5 @@
 import { DeviceNetworkChannel } from '@/constants/channels';
+import type { IWorkspaceService } from '@services/workspaces/interface';
 import { ProxyPropertyType } from 'electron-ipc-cat/common';
 import type {
   CloudDeviceRecord,
@@ -64,6 +65,11 @@ export interface DirectoryDevice extends Device {
   app?: string;
 }
 
+export interface WikiGitCandidate {
+  id: string;
+  name: string;
+}
+
 export interface DeviceSyncReport {
   automatic?: boolean;
   lastAutomaticAt?: number;
@@ -75,6 +81,8 @@ export interface DeviceSyncReport {
 
 /** Host-only runtime injection points for Core's device-network service. */
 export interface HostDeviceNetworkRuntimeOptions {
+  getWikiGitWorkspace?: IWorkspaceService['get'];
+  listWikiGitCandidates?: () => Promise<WikiGitCandidate[]>;
   buildCapabilities?: () => Promise<DeviceCapabilities>;
   rpcHandler?: DeviceRpcHandler;
   syncStorage?: FullAgentStorage;
@@ -129,6 +137,10 @@ export interface IDeviceNetworkService extends Omit<CoreDeviceNetworkService, 'o
   listSharedModelAccounts(): Promise<SharedModelAccount[]>;
   listModelSharingPeers(): Promise<string[]>;
   setModelSharing(peerId: string, enabled: boolean): Promise<void>;
+  /** Explicit read access to committed history, scoped to this device-network session. */
+  setWikiGitSharing(peerId: string, workspaceId: string, enabled: boolean): Promise<void>;
+  listWikiGitSharing(peerId: string): Promise<string[]>;
+  listWikiGitCandidates(): Promise<WikiGitCandidate[]>;
   authorizeAgentRpc(request: Pick<Parameters<DeviceRpcHandler>[0], 'remotePeerId' | 'presentedGrant'>): Promise<boolean>;
   getCloudConnectionStatus(): Promise<DeviceCloudConnectionStatus>;
   createPairingInvite(): Promise<string>;
@@ -158,6 +170,9 @@ export const DeviceNetworkServiceIPCDescriptor = {
     listSharedModelAccounts: ProxyPropertyType.Function,
     listModelSharingPeers: ProxyPropertyType.Function,
     setModelSharing: ProxyPropertyType.Function,
+    setWikiGitSharing: ProxyPropertyType.Function,
+    listWikiGitSharing: ProxyPropertyType.Function,
+    listWikiGitCandidates: ProxyPropertyType.Function,
     getLocalIdentity: ProxyPropertyType.Function,
     getCloudConnectionStatus: ProxyPropertyType.Function,
     createPairingInvite: ProxyPropertyType.Function,

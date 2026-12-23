@@ -7,6 +7,7 @@ import { createWikiConversationModelHost } from '@services/agentInstance/wikiExt
 import type { IAuthenticationService } from '@services/auth/interface';
 import { container } from '@services/container';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
+import { wikiGitWorkspaceSource } from '@services/deviceNetwork/wikiGit';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { logger } from '@services/libs/log';
 import type { IPreferenceService } from '@services/preferences/interface';
@@ -108,6 +109,7 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
     authorize: request => deviceNetworkService.authorizeAgentRpc(request),
   });
   deviceNetworkService.configureRuntime({
+    ...wikiGitWorkspaceSource(workspaceService, wikiService),
     modelSource: { ...modelSource, conversation: createWikiConversationModelHost(agentInstanceService, deviceNetworkService, externalAPIService) },
     buildCapabilities: async () => buildDeviceNetworkCapabilities(workspaceService),
     syncStorage: agentInstanceService,

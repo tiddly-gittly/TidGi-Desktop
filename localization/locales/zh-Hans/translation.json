@@ -194,6 +194,18 @@
     },
     "AcceptPairing": "接受",
     "ShareModels": "共享本机模型",
+    "WikiGit": {
+      "Title": "Wiki Git 只读授权",
+      "Warning": "该设备可复制完整 Git 历史，包括曾删除的内容，但不能推送修改。授权立即生效，仅限本次会话，重启后失效。撤销不会删除对方已保存的副本。",
+      "Search": "搜索 Wiki 名称或 ID",
+      "Count": "已向该设备授权 {{total}} 个 Wiki",
+      "Grant": "允许只读",
+      "Revoke": "撤销授权",
+      "Empty": "当前没有已启动且独享 Git 仓库的文件夹 Wiki。",
+      "NoMatches": "没有匹配的 Wiki。",
+      "Unavailable": "Wiki 暂不可用",
+      "Error": "无法加载或更新授权。请重新打开此窗口核对当前权限。"
+    },
     "CloudAccessToken": "云端访问令牌",
     "CloudConfigured": "已连接到 {{cloudUrl}}，保存的令牌由操作系统加密保护。",
     "CloudConnect": "连接",

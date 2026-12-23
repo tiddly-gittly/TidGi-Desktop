@@ -194,6 +194,18 @@
     },
     "AcceptPairing": "接受",
     "ShareModels": "分享本機模型",
+    "WikiGit": {
+      "Title": "Wiki Git 唯讀授權",
+      "Warning": "此裝置可複製完整 Git 歷史紀錄，包括曾刪除的內容，但無法推送變更。授權立即生效，僅限本次工作階段，重新啟動後失效。撤銷授權不會刪除對方已儲存的副本。",
+      "Search": "搜尋 Wiki 名稱或 ID",
+      "Count": "已向此裝置授權 {{total}} 個 Wiki",
+      "Grant": "允許唯讀",
+      "Revoke": "撤銷授權",
+      "Empty": "目前沒有已啟動且擁有獨立 Git 儲存庫的資料夾 Wiki。",
+      "NoMatches": "沒有符合的 Wiki。",
+      "Unavailable": "Wiki 暫時無法使用",
+      "Error": "無法載入或更新授權。請重新開啟此視窗以確認目前的權限。"
+    },
     "CloudAccessToken": "雲端存取權杖",
     "CloudConfigured": "已連線到 {{cloudUrl}}，儲存的權杖由作業系統加密保護。",
     "CloudConnect": "連線",

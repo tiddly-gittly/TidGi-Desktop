@@ -43,6 +43,9 @@ function fixture(descriptor: ProtectedDescriptor = ExternalAPIServiceIPCDescript
     set: vi.fn(),
     preference$: new BehaviorSubject({ language: 'en', mcpServerToken: 'private-token' }),
     setModelSharing: vi.fn(),
+    listWikiGitCandidates: vi.fn(async () => []),
+    listWikiGitSharing: vi.fn(async () => []),
+    setWikiGitSharing: vi.fn(async () => undefined),
   };
   const contents = () => Object.assign(new EventEmitter(), { isDestroyed: () => false, mainFrame: { url: entry, detached: false, isDestroyed: () => false } });
   const settings = contents();
@@ -62,6 +65,33 @@ function fixture(descriptor: ProtectedDescriptor = ExternalAPIServiceIPCDescript
 }
 
 describe('credential IPC', () => {
+  it('keeps Wiki Git grants and the local repository picker exclusive to the registered Preferences main frame', async () => {
+    const descriptor = DeviceNetworkServiceIPCDescriptor;
+    const { call, settings, main, wiki, service, target } = fixture(descriptor);
+    const args = ['phone', 'wiki-1', true];
+    const denied = expect.objectContaining({ type: ResponseType.Error });
+    for (const key of ['listWikiGitCandidates', 'listWikiGitSharing', 'setWikiGitSharing'] as const) {
+      expect(rendererDescriptor(descriptor, WindowNames.view).properties).not.toHaveProperty(key);
+      expect(rendererDescriptor(descriptor, WindowNames.preferences).properties).toHaveProperty(key);
+      expect(target[key]).toBeUndefined();
+      for (const sender of [wiki, main]) expect(call(sender, key, args)).toHaveBeenCalledWith('reply', denied);
+      expect(call(settings, key, args, { ...settings.mainFrame })).toHaveBeenCalledWith('reply', denied);
+      settings.mainFrame.url = 'https://wiki.invalid/#preferences';
+      expect(call(settings, key, args)).toHaveBeenCalledWith('reply', denied);
+      settings.mainFrame.url = `${entry}#preferences`;
+      expect(service[key]).not.toHaveBeenCalled();
+    }
+    const peer = Object.assign(new EventEmitter(), { postMessage: vi.fn() });
+    cleanup.push(attachPeer(peer));
+    peer.emit('message', { type: 'service-call', service: descriptor.channel, method: 'setWikiGitSharing', id: 'grant', args, requestType: RequestType.Apply });
+    await vi.waitFor(() => {
+      expect(peer.postMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'grant', error: expect.anything() }));
+    });
+    expect(service.setWikiGitSharing).not.toHaveBeenCalled();
+    call(settings, 'setWikiGitSharing', args);
+    expect(service.setWikiGitSharing).toHaveBeenCalledExactlyOnceWith(...args);
+  });
+
   it('only dispatches settings operations for the registered preferences document and its main frame', async () => {
     const { call, settings, main, wiki, service, target } = fixture();
     const methods = [
@@ -230,6 +260,9 @@ describe('credential IPC', () => {
     expect(bridge.auth).not.toHaveProperty('userInfo$Subscribe');
     expect(bridge.externalAPI).toHaveProperty('providerAccounts$Subscribe');
     expect(bridge.deviceNetwork).not.toHaveProperty('setModelSharing');
+    expect(bridge.deviceNetwork).not.toHaveProperty('setWikiGitSharing');
+    expect(bridge.deviceNetwork).not.toHaveProperty('listWikiGitSharing');
+    expect(bridge.deviceNetwork).not.toHaveProperty('listWikiGitCandidates');
     expect(bridge.deviceNetwork.sendRpc).toBeTypeOf('function');
     await expect(bridge.externalAPI.getProviderCatalog()).resolves.toEqual({ catalog: { providers: [] } });
     expect(service.getProviderCatalog).toHaveBeenCalledExactlyOnceWith(false);
