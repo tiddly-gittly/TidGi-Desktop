@@ -81,13 +81,15 @@ describe('spawn-agent cancellation', () => {
     const parent = new AbortController();
     const reason = new Error('User stopped the parent');
     const started = Promise.withResolvers<undefined>();
-    const unsubscribe = vi.fn();
+    const unsubscribeSteps = vi.fn();
+    const unsubscribeStatus = vi.fn();
+    const handle = { conversationId: 'child', runId: 'child-run' };
     const runtime = {
-      subscribeToUpdates: vi.fn().mockReturnValue(unsubscribe),
-      sendMessage: vi.fn().mockResolvedValue({ runId: 'child-run' }),
+      subscribeToUpdates: vi.fn().mockReturnValueOnce(unsubscribeSteps).mockReturnValueOnce(unsubscribeStatus),
+      sendMessage: vi.fn().mockResolvedValue(handle),
       getRunStatus: vi.fn(async () => {
         started.resolve(undefined);
-        return { state: 'running' };
+        return { ...handle, state: 'running' };
       }),
       cancelRun: vi.fn().mockResolvedValue(undefined),
     };
@@ -117,9 +119,10 @@ describe('spawn-agent cancellation', () => {
     expect(await result).toEqual({ success: false, error: 'Failed to spawn sub-agent: User stopped the parent' });
     expect(childSignal.aborted).toBe(true);
     expect(childSignal.reason).toBe(reason);
-    expect(runtime.cancelRun).toHaveBeenCalledWith('child-run');
+    expect(runtime.cancelRun).toHaveBeenCalledExactlyOnceWith('child-run');
     expect(updateStatus).toHaveBeenLastCalledWith('child', expect.objectContaining({ state: 'canceled' }));
-    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(unsubscribeSteps).toHaveBeenCalledOnce();
+    expect(unsubscribeStatus).toHaveBeenCalledOnce();
     expect(childService.getAgentStorageFullContentMessagePage).not.toHaveBeenCalled();
   });
 
