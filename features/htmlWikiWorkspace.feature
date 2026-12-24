@@ -9,11 +9,22 @@ Feature: HTML wiki workspace
     And I launch the TidGi application
     And I wait for the page to load completely
     Then I should see a "default wiki workspace" element with selector "div[data-testid^='workspace-']:has-text('wiki')"
+    And I clear log lines containing "[test-id-WORKSPACE_CREATED]"
+    When I click on an "add workspace button" element with selector "#add-workspace-button"
+    And I switch to "addWorkspace" window
+    Then I should see "open and unpack HTML tabs" elements with selectors:
+      | element description | selector                                      |
+      | open HTML file      | button:has-text('打开 HTML 知识库文件')       |
+      | unpack HTML file    | button:has-text('解包 HTML 为文件夹知识库')   |
+    When I click on an "open HTML file tab" element with selector "button:has-text('打开 HTML 知识库文件')"
+    Then I should not see a "main/sub workspace switch" element with selector "[data-testid='main-sub-workspace-switch']"
 
   @html-wiki @save
   Scenario: HTML workspace save persists tiddlers across reload
     When I generate blank HTML wiki at "{tmpDir}/blank-wiki.html"
     And I open HTML wiki file "wiki-test/blank-wiki.html" as workspace
+    Then I wait for "HTML wiki started" log marker "[test-id-HTML_WIKI_STARTED]"
+    And I switch to "main" window
     Then the browser view should be loaded and visible
     When I click on "add tiddler button and title input" elements in browser view with selectors:
       | element description | selector                                               |
@@ -45,6 +56,8 @@ Feature: HTML wiki workspace
       unrelated notes file
       """
     And I open HTML wiki file "wiki-test/wiki.html" as workspace
+    Then I wait for "HTML wiki started" log marker "[test-id-HTML_WIKI_STARTED]"
+    And I switch to "main" window
     When I modify file "{tmpDir}/wiki.html" to contain "<html><body>updated html</body></html>"
     And I modify file "{tmpDir}/notes.txt" to contain "changed notes should not appear in git log"
     When I click menu "同步和备份 > 查看历史备份"
@@ -58,6 +71,8 @@ Feature: HTML wiki workspace
   Scenario: HTML workspace exposes mobile whole-file sync and persists settings changes
     When I generate blank HTML wiki at "{tmpDir}/mobile-sync-wiki.html"
     And I open HTML wiki file "wiki-test/mobile-sync-wiki.html" as workspace
+    Then I wait for "HTML wiki started" log marker "[test-id-HTML_WIKI_STARTED]"
+    And I switch to "main" window
     When I update workspace "mobile-sync-wiki" settings:
       | property      | value |
       | enableHTTPAPI | true  |

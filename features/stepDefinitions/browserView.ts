@@ -175,6 +175,10 @@ Then('I should see {string} in the browser view content', async function(this: A
     throw new Error('No current window available');
   }
 
+  // A watch-fs update precedes the renderer's IPC load. Count actual poll intervals
+  // and charge slow WebContents reads against the same existing step budget.
+  const pollBudgetMs = Math.max(0, CUCUMBER_GLOBAL_TIMEOUT - 5000);
+  const deadline = performance.now() + pollBudgetMs;
   await backOff(
     async () => {
       const content = await getTextContent(this.app!, this.currentWindow);
@@ -184,7 +188,8 @@ Then('I should see {string} in the browser view content', async function(this: A
     },
     {
       ...BACKOFF_OPTIONS,
-      numOfAttempts: Math.max(1, Math.floor((CUCUMBER_GLOBAL_TIMEOUT - 5000) / 1200)),
+      numOfAttempts: 1 + Math.ceil(pollBudgetMs / BROWSER_VIEW_RETRY_DELAY_MS),
+      retry: () => performance.now() < deadline,
       startingDelay: BROWSER_VIEW_RETRY_DELAY_MS,
       maxDelay: BROWSER_VIEW_RETRY_DELAY_MS,
     },
@@ -196,6 +201,7 @@ Then('I should see {string} in the browser view content', async function(this: A
       viewUrl = 'no-page';
     }
     const finalContent = await getTextContent(this.app!, this.currentWindow);
+    if (finalContent && finalContent.includes(expectedText)) return;
     throw new Error(
       `Expected text "${expectedText}" not found in browser view content (view=${viewUrl}). Actual content: ${finalContent ? finalContent.substring(0, 200) + '...' : 'null'}`,
     );

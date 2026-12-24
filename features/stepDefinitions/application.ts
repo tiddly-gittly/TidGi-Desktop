@@ -558,8 +558,17 @@ When('I choose {word} {string} with input selector {string}', async function(
 });
 
 When('I hide the main window as if closing with runOnBackground', async function(this: ApplicationWorld) {
-  if (!this.app || !this.currentWindow) throw new Error('Select the main window before hiding it');
-  const mainWindow = await this.app.browserWindow(this.currentWindow);
+  const { app, currentWindow } = this;
+  if (!app || !currentWindow) throw new Error('Select the main window before hiding it');
+  // A deep-link navigation can replace the Page's execution context during lookup.
+  // Retry only the lookup on the selected Page, never the native hide operation.
+  const mainWindow = await backOff(() => app.browserWindow(currentWindow), {
+    ...BACKOFF_OPTIONS,
+    numOfAttempts: 4,
+    retry: (error: unknown) =>
+      error instanceof Error && error.message.includes('Execution context was destroyed') &&
+      !currentWindow.isClosed() && app.process().exitCode === null,
+  });
   await mainWindow.evaluate((win: Electron.BrowserWindow) => {
     // Return the inspector reply before native window events run.
     setImmediate(() => {
