@@ -1052,10 +1052,13 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   private openingDraft?: Promise<AgentRuntimeView>;
 
-  public getOrCreateStartupDraft(): Promise<AgentRuntimeView> {
-    return this.openingDraft ??= this.resolveStartupDraft().finally(() => {
+  public async getOrCreateStartupDraft(sourceWikiId?: string): Promise<AgentRuntimeView> {
+    this.openingDraft ??= this.resolveStartupDraft().finally(() => {
       this.openingDraft = undefined;
     });
+    const draft = await this.openingDraft;
+    if (sourceWikiId) await this.saveConversationWorkspace(draft.id, sourceWikiId, 'landing');
+    return draft;
   }
 
   private async resolveStartupDraft(): Promise<AgentRuntimeView> {
@@ -1597,17 +1600,31 @@ export class AgentInstanceService implements IAgentInstanceService {
     return (await this.dataSource!.getRepository(ConversationWorkspaceChoiceEntity).findOne({ where: { conversationId } }))?.workspaceId;
   }
 
-  public async setConversationWorkspace(conversationId: string, workspaceId: string | null): Promise<void> {
+  public setConversationWorkspace(conversationId: string, workspaceId: string | null, source: 'manual' | 'initial' = 'manual'): Promise<string | null> {
+    return this.saveConversationWorkspace(conversationId, workspaceId, source);
+  }
+
+  private async saveConversationWorkspace(conversationId: string, workspaceId: string | null, source: 'manual' | 'initial' | 'landing'): Promise<string | null> {
     this.ensureRepositories();
     if (workspaceId !== null) {
       const workspace = await this.workspaceService.get(workspaceId);
-      if (!workspace || workspace.id !== workspaceId || !isWikiWorkspace(workspace) || workspace.isSubWiki) throw new Error('conversation_workspace_not_found');
+      if (!workspace || workspace.id !== workspaceId || !isWikiWorkspace(workspace) || workspace.isSubWiki) {
+        if (source === 'manual') throw new Error('conversation_workspace_not_found');
+        return await this.getConversationWorkspace(conversationId) ?? null;
+      }
     }
-    const changed = await withAgentTransaction(this.dataSource!, async manager => {
+    const result = await withAgentTransaction(this.dataSource!, async manager => {
       const conversation = await manager.getRepository(AgentInstanceEntity).findOneBy({ id: conversationId });
       if (!conversation) throw new Error('conversation_not_found');
       const choices = manager.getRepository(ConversationWorkspaceChoiceEntity);
-      if ((await choices.findOneBy({ conversationId }))?.workspaceId === workspaceId) return false;
+      const previous = await choices.findOneBy({ conversationId });
+      if (source === 'initial' && previous) return { changed: false, workspaceId: previous.workspaceId };
+      if (source === 'landing' && (!conversation.startupDraft || previous?.pinned)) return { changed: false, workspaceId: previous?.workspaceId ?? null };
+      const pinned = source === 'manual';
+      if (previous?.workspaceId === workspaceId) {
+        if (pinned && !previous.pinned) await choices.update(conversationId, { pinned, revision: previous.revision });
+        return { changed: false, workspaceId };
+      }
       const profile = await manager.getRepository(AgentDefinitionEntity).findOne({ where: { id: conversation.agentDefId }, select: { metadata: true } });
       if (profile && isScopedWorkflow(profile)) {
         const busy = conversation.status.state === 'working' || await manager.getRepository(AgentRunStateEntity).existsBy({
@@ -1616,10 +1633,11 @@ export class AgentInstanceService implements IAgentInstanceService {
         });
         if (busy) throw new Error('Wait for the current workflow to finish before changing workspaces');
       }
-      await choices.save({ conversationId, workspaceId });
-      return true;
+      await choices.save({ conversationId, workspaceId, pinned });
+      return { changed: true, workspaceId };
     });
-    if (changed) this.conversationWorkspaceChanged$.next({ conversationId, workspaceId });
+    if (result.changed) this.conversationWorkspaceChanged$.next({ conversationId, workspaceId });
+    return result.workspaceId;
   }
 
   public deleteAgent(agentId: string): Promise<void> {

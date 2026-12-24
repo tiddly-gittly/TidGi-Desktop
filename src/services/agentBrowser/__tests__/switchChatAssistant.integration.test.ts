@@ -157,6 +157,52 @@ describe('persisted prompt-editor assistant selection', () => {
     expect(await dataSource.getRepository(AgentInstanceMessageEntity).findBy({ conversationId })).toMatchObject([{ content: 'Keep this' }]);
   });
 
+  it('follows the source Wiki only on an unused, unpinned landing conversation', async () => {
+    const storage = new AgentInstanceService();
+    const instances = dataSource.getRepository(AgentInstanceEntity);
+    const agentDefId = getDefaultAgentDefinitionId();
+    await dataSource.getRepository(AgentDefinitionEntity).save({ ...oldDefinition, id: agentDefId });
+    Object.assign(storage, {
+      dataSource,
+      workspaceService: { get: (id: string) => id === 'removed' ? undefined : workspaces.get(id) },
+      agentInstanceRepository: instances,
+      agentMessageRepository: dataSource.getRepository(AgentInstanceMessageEntity),
+      getAgentMetadata: (id: string) => instances.findOneBy({ id }),
+    });
+    const id = 'landing';
+    await instances.insert({ id, agentDefId, startupDraft: true, status: { state: 'idle' } });
+    await storage.getOrCreateStartupDraft('a');
+    await expect(storage.getConversationWorkspace(id)).resolves.toBe('a');
+    await storage.getOrCreateStartupDraft('b');
+    await expect(storage.setConversationWorkspace(id, 'a', 'initial')).resolves.toBe('b');
+    await storage.getOrCreateStartupDraft('removed');
+    await expect(storage.setConversationWorkspace(id, 'removed')).rejects.toThrow('conversation_workspace_not_found');
+    await expect(storage.getConversationWorkspace(id)).resolves.toBe('b');
+
+    const choices = dataSource.getRepository(ConversationWorkspaceChoiceEntity);
+    const { revision } = await choices.findOneByOrFail({ conversationId: id });
+    await storage.setConversationWorkspace(id, 'b');
+    await expect(choices.findOneByOrFail({ conversationId: id })).resolves.toMatchObject({ pinned: true, revision });
+    await storage.getOrCreateStartupDraft('a');
+    await expect(storage.getConversationWorkspace(id)).resolves.toBe('b');
+    await storage.setConversationWorkspace(id, null);
+    await storage.getOrCreateStartupDraft('a');
+    await expect(storage.getConversationWorkspace(id)).resolves.toBeNull();
+
+    const next = 'next-landing';
+    await appendLocalConversationEvent(dataSource, {
+      kind: 'message',
+      eventId: 'first-message',
+      conversationId: id,
+      originNodeId: 'local-peer',
+      timestamp: 1,
+      message: { messageId: 'first-message', turnId: 'first-message', role: 'user', content: 'First', parts: [{ type: 'text', text: 'First' }] },
+    });
+    await instances.insert({ id: next, agentDefId, startupDraft: true, status: { state: 'idle' } });
+    await expect(storage.getOrCreateStartupDraft('a')).resolves.toMatchObject({ id: next });
+    await expect(storage.getConversationWorkspace(id)).resolves.toBeNull();
+  });
+
   it('uses the saved Wiki for listing, switching and runtime resolution, then recovers in place', async () => {
     const conversationId = request.expectedConversationId;
     const definitions = new AgentDefinitionService();

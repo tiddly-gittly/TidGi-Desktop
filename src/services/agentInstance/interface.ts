@@ -98,7 +98,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   getConversationBranches(conversationId: string, messageIds: readonly string[]): Promise<import('memeloop').ConversationBranchState[]>;
   conversationWorkspaceChanged$: Observable<{ conversationId: string; workspaceId: string | null }>;
   getConversationWorkspace(conversationId: string): Promise<string | null | undefined>;
-  setConversationWorkspace(conversationId: string, workspaceId: string | null): Promise<void>;
+  setConversationWorkspace(conversationId: string, workspaceId: string | null, source?: 'manual' | 'initial'): Promise<string | null>;
   /** Canonical repository point read used by retry and on-demand detail paths. */
   getMessageById(
     conversationId: string,
@@ -125,7 +125,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
     agentDefinitionID?: string,
     options?: { id?: string; preview?: boolean; volatile?: boolean; isUserInitiated?: boolean; initialTitle?: string },
   ): Promise<AgentRuntimeView>;
-  getOrCreateStartupDraft(): Promise<AgentRuntimeView>;
+  getOrCreateStartupDraft(sourceWikiId?: string): Promise<AgentRuntimeView>;
   /** Main-process only; deliberately omitted from the renderer IPC descriptor. */
   getDurableAgentRuntime(): Promise<MemeLoopRuntime>;
   getWikiToolRpcHandler(): import('memeloop/device-network').DeviceRpcHandler;

@@ -14,7 +14,11 @@ beforeEach(() => {
   get.mockResolvedValue('preferred');
   metadata.mockResolvedValue({ id: 'preferred', name: 'Readable title', agentDefId: 'assistant' });
   draft.mockResolvedValue({ id: 'draft', agentDefId: 'assistant', name: 'New chat' });
-  Object.assign(window.service, { preference: { get }, agentInstance: { getAgentMetadata: metadata, getOrCreateStartupDraft: draft } });
+  Object.assign(window.service, {
+    preference: { get },
+    workspaceView: { getActiveWikiWorkspaceId: vi.fn().mockResolvedValue('reference') },
+    agentInstance: { getAgentMetadata: metadata, getOrCreateStartupDraft: draft },
+  });
 });
 describe('Agent workspace default activation', () => {
   it('opens an existing conversation by id and readable title', async () => {
@@ -38,6 +42,7 @@ describe('Agent workspace default activation', () => {
     get.mockResolvedValue('');
     state.tabs = [{ id: 'restored', type: TabType.CHAT, agentId: 'draft' }];
     await activateAgentWorkspace();
+    expect(draft).toHaveBeenCalledWith('reference');
     expect(state.addTab).not.toHaveBeenCalled();
     expect(state.setActiveTab).toHaveBeenCalledWith('restored');
   });

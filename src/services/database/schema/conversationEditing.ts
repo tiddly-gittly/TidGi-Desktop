@@ -63,6 +63,9 @@ export class ConversationWorkspaceChoiceEntity {
   conversationId!: string;
   @Column({ type: 'varchar', nullable: true })
   workspaceId!: string | null;
+  /** A manual choice (including "no workspace") stays pinned even on an unused landing tab. */
+  @Column({ default: false })
+  pinned: boolean = false;
   /** Returning to the same Wiki after a workspace switch is a new selection. */
   @VersionColumn({ default: 1 })
   revision!: number;

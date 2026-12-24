@@ -27,7 +27,10 @@ export async function activateAgentWorkspace(isCancelled: () => boolean = () => 
   if (cancelled()) return;
   if (await consumeExplicitConversationNavigation(cancelled)) return;
   if (cancelled()) return;
-  const conversation = configured && !configured.closed ? configured : await window.service.agentInstance.getOrCreateStartupDraft();
+  const preferred = configured && !configured.closed ? configured : undefined;
+  const sourceWikiId = preferred ? undefined : await window.service.workspaceView.getActiveWikiWorkspaceId();
+  if (cancelled()) return;
+  const conversation = preferred ?? await window.service.agentInstance.getOrCreateStartupDraft(sourceWikiId);
   if (cancelled()) return;
   const store = useTabStore.getState();
   const existing = store.tabs.find(tab =>

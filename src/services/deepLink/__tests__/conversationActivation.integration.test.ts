@@ -19,7 +19,12 @@ describe('explicit Wiki navigation versus device default activation', () => {
   const workspace = container.get<IWorkspaceService>(serviceIdentifier.Workspace);
   const instances = container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance);
   const browser = container.get<IAgentBrowserService>(serviceIdentifier.AgentBrowser);
-  const originalServices = { deepLink: window.service.deepLink, preference: window.service.preference, agentInstance: window.service.agentInstance };
+  const originalServices = {
+    deepLink: window.service.deepLink,
+    preference: window.service.preference,
+    agentInstance: window.service.agentInstance,
+    workspaceView: window.service.workspaceView,
+  };
   const originalDeepLinkObservable = window.observables.deepLink;
   const preferenceGet = vi.fn();
   let service: DeepLinkService;
@@ -59,6 +64,7 @@ describe('explicit Wiki navigation versus device default activation', () => {
     renderer.addTab.mockResolvedValue({ id: 'new-default' });
     Object.assign(window.service, {
       deepLink: { consumeAgentConversationNavigation: () => service.consumeAgentConversationNavigation() },
+      workspaceView: { getActiveWikiWorkspaceId: vi.fn().mockResolvedValue(undefined) },
       preference: { get: preferenceGet },
       agentInstance: {
         getAgentMetadata: vi.fn().mockResolvedValue({ id: 'device-default', name: 'Other default', agentDefId: 'default-workflow' }),

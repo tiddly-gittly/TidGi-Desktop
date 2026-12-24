@@ -14,6 +14,8 @@ export function useConversationWorkspace(conversationId: string) {
   const selectionRevision = useRef(0);
   useEffect(() => {
     const current = ++generation.current;
+    const initialRevision = selectionRevision.current;
+    const canInitialize = () => generation.current === current && selectionRevision.current === initialRevision;
     let refreshRevision = 0;
     async function refreshWorkspaces() {
       const revision = ++refreshRevision;
@@ -26,16 +28,17 @@ export function useConversationWorkspace(conversationId: string) {
         window.service.agentInstance.getConversationWorkspace(conversationId),
         refreshWorkspaces(),
       ]);
-      if (generation.current !== current) return;
-      const workspaceId = saved === undefined ? await window.service.workspaceView.getActiveWikiWorkspaceId() ?? null : saved;
-      if (generation.current !== current) return;
-      if (saved === undefined && workspaceId !== null) {
-        await window.service.agentInstance.setConversationWorkspace(conversationId, workspaceId);
+      if (!canInitialize()) return;
+      let workspaceId = saved;
+      if (workspaceId === undefined) {
+        const initial = await window.service.workspaceView.getActiveWikiWorkspaceId();
+        if (!canInitialize()) return;
+        if (initial) workspaceId = await window.service.agentInstance.setConversationWorkspace(conversationId, initial, 'initial');
       }
-      if (generation.current === current) setSelection({ conversationId, workspaceId });
+      if (canInitialize()) setSelection({ conversationId, workspaceId: workspaceId ?? null });
     };
     void load().catch((error: unknown) => {
-      if (generation.current === current) setSelection({ conversationId, workspaceId: null });
+      if (canInitialize()) setSelection({ conversationId, workspaceId: null });
       void window.service.native.log('error', 'Failed to load conversation workspace', { error });
     });
     const subscription = window.observables.workspace.workspaces$.subscribe(value => {
@@ -46,7 +49,9 @@ export function useConversationWorkspace(conversationId: string) {
       }
     });
     subscription.add(window.observables.agentInstance.conversationWorkspaceChanged$.subscribe(change => {
-      if (change.conversationId === conversationId && generation.current === current) setSelection(change);
+      if (change.conversationId !== conversationId || generation.current !== current) return;
+      selectionRevision.current += 1;
+      setSelection(change);
     }));
     return () => {
       generation.current += 1;
