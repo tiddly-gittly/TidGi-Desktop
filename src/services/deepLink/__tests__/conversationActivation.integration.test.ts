@@ -1,5 +1,6 @@
 import { PageType } from '@/constants/pageTypes';
 import { activateAgentWorkspace, prepareAgentWorkspaceActivation } from '@/pages/Agent/adapters/agentWorkspaceActivation';
+import { useToolConversationNavigation } from '@/pages/Agent/adapters/toolConversationNavigation';
 import { watchExplicitConversationNavigation } from '@/pages/Agent/adapters/watchExplicitConversationNavigation';
 import { type TabItem, TabState, TabType } from '@/pages/Agent/types/tab';
 import type { IAgentBrowserService } from '@services/agentBrowser/interface';
@@ -8,6 +9,7 @@ import { container } from '@services/container';
 import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWorkspace, IWorkspaceService } from '@services/workspaces/interface';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { conversationLink, resolveConversationLink } from '../conversationLink';
 import { DeepLinkService } from '../index';
 
 const renderer = vi.hoisted(() => ({ tabs: [] as TabItem[], activeTabId: 'preferred-tab', addTab: vi.fn(), setActiveTab: vi.fn() }));
@@ -62,9 +64,28 @@ describe('explicit Wiki navigation versus device default activation', () => {
     });
   });
   afterEach(() => {
+    useToolConversationNavigation.setState({ pending: {} });
     Object.assign(window.service, originalServices);
     Object.assign(window.observables, { deepLink: originalDeepLinkObservable });
     vi.restoreAllMocks();
+  });
+
+  it.each(['cold', 'mounted'])('routes a %s message link through the existing timeline seek', async mode => {
+    const messageId = 'turn/消息:1 + &?#';
+    const link = conversationLink('linked', messageId);
+    expect(resolveConversationLink(link)).toEqual({ conversationId: 'linked', messageId });
+    const watcher = mode === 'mounted' ? watchExplicitConversationNavigation(() => false) : undefined;
+    try {
+      await service.openDeepLink(link);
+      if (mode === 'cold') await prepareAgentWorkspaceActivation()();
+      await vi.waitFor(() => {
+        expect(useToolConversationNavigation.getState().pending.linked?.messageId).toBe(messageId);
+      });
+      expect(renderer.activeTabId).toBe('conversation:linked');
+      expect(renderer.addTab).not.toHaveBeenCalled();
+    } finally {
+      watcher?.unsubscribe();
+    }
   });
 
   it('retains a startup deep link until workspaces and the cold renderer initialize', async () => {

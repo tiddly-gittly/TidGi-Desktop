@@ -247,6 +247,10 @@
       "Actions": "Avatar actions for {{name}}",
       "Upload": "Upload avatar",
       "Generate": "Generate avatar…",
+      "CopyName": "Copy name",
+      "CopyConversationLink": "Copy conversation link",
+      "CopyMessageLink": "Copy message link",
+      "CopyMessage": "Copy message",
       "GeneratePrompt": "Please use generateImage to create a distinctive avatar for this conversation, “{{name}}”, then use updateAvatar to set the generated image as this conversation’s avatar."
     }
   },
@@ -880,8 +884,10 @@
       "IdTitle": "Server ID",
       "TimeoutMessage": "timeout message",
       "TimeoutMessageTitle": "timeout message",
-      "TimeoutSecond": "Timeout (seconds)",
-      "TimeoutSecondTitle": "timeout period",
+      "TimeoutSecond": "Connection and discovery each default to 30 seconds. An explicit value also limits tool calls, except for the built-in host preset of 30 seconds.",
+      "TimeoutSecondTitle": "MCP timeout (seconds)",
+      "ToolTimeoutSecond": "Override the timeout for each tool call without changing connection or discovery timeouts. By default, calls have no total time limit.",
+      "ToolTimeoutSecondTitle": "Tool call timeout (seconds)",
       "Title": "Model Context Protocol Parameters"
     },
     "ModelParameters": {

@@ -247,6 +247,10 @@
       "Actions": "{{name}} 的頭像操作",
       "Upload": "上傳頭像",
       "Generate": "產生頭像…",
+      "CopyName": "複製名字",
+      "CopyConversationLink": "複製目前對話的深層連結",
+      "CopyMessageLink": "複製這則訊息的深層連結",
+      "CopyMessage": "複製這則訊息",
       "GeneratePrompt": "請使用 generateImage 為「{{name}}」這個對話建立一個有特色的頭像，再使用 updateAvatar 將產生的圖片設為此對話的頭像。"
     }
   },
@@ -880,8 +884,10 @@
       "IdTitle": "伺服器 ID",
       "TimeoutMessage": "超時消息",
       "TimeoutMessageTitle": "超時消息",
-      "TimeoutSecond": "超時時間（秒）",
-      "TimeoutSecondTitle": "超時時間",
+      "TimeoutSecond": "連線和工具探索預設各限 30 秒。手動設定的值也會限制工具呼叫，內建主機預設的 30 秒除外。",
+      "TimeoutSecondTitle": "MCP 逾時時間（秒）",
+      "ToolTimeoutSecond": "單獨設定每次工具呼叫的總時限，優先於 MCP 逾時設定，不影響連線和工具探索。預設不限制呼叫總時長。",
+      "ToolTimeoutSecondTitle": "工具呼叫逾時時間（秒）",
       "Title": "模型上下文協議參數"
     },
     "ModelParameters": {

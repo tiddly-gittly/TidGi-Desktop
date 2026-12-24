@@ -149,9 +149,12 @@ async function loadWikiAttachmentOptions(signal: AbortSignal): Promise<readonly 
   return options;
 }
 
-/** Host bridge used by the shared ask-question content renderer. */
-export async function resolveDesktopAskQuestion(agentId: string, questionId: string, answer: string): Promise<void> {
-  await window.service.agentInstance.resolveAskQuestion(agentId, questionId, answer);
+/** Accept an answer on the selected executor; model completion is reported by the session. */
+export async function resolveDesktopAskQuestion(send: ReturnType<typeof useExecutionTargets>['sendMessage'], questionId: string, answer: string): Promise<void> {
+  await send(answer, undefined, undefined, {
+    requestId: `ask-question:${questionId}:request`,
+    turnId: `ask-question:${questionId}:turn`,
+  });
 }
 
 type ActiveChatTab = IChatTab & { agentId: string };
@@ -341,7 +344,7 @@ function DesktopAgentChatView({
     },
     deleteTurn: targets.deleteTurn,
     retryTurn: targets.retryTurn,
-    resolveAskQuestion: (questionId, answer) => resolveDesktopAskQuestion(tab.agentId, questionId, answer),
+    resolveAskQuestion: targets.isReady ? (questionId, answer) => resolveDesktopAskQuestion(targets.sendMessage, questionId, answer) : undefined,
   }), [
     baseAdapter,
     clearAttachments,

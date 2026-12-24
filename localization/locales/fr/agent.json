@@ -247,6 +247,10 @@
       "Actions": "Actions de l’avatar de {{name}}",
       "Upload": "Importer un avatar",
       "Generate": "Générer un avatar…",
+      "CopyName": "Copier le nom",
+      "CopyConversationLink": "Copier le lien de la conversation",
+      "CopyMessageLink": "Copier le lien du message",
+      "CopyMessage": "Copier le message",
       "GeneratePrompt": "Utilisez generateImage pour créer un avatar distinctif pour cette conversation, « {{name}} », puis updateAvatar pour définir l’image générée comme avatar de cette conversation."
     }
   },
@@ -896,8 +900,10 @@
       "IdTitle": "ID du serveur",
       "TimeoutMessage": "message en retard",
       "TimeoutMessageTitle": "message en retard",
-      "TimeoutSecond": "Délai d'expiration (secondes)",
-      "TimeoutSecondTitle": "Délai d'expiration",
+      "TimeoutSecond": "La connexion et la découverte disposent chacune de 30 secondes par défaut. Une valeur explicite limite aussi les appels d’outils, sauf les 30 secondes prédéfinies pour l’hôte intégré.",
+      "TimeoutSecondTitle": "Délai MCP (secondes)",
+      "ToolTimeoutSecond": "Remplace le délai pour chaque appel d’outil sans modifier les délais de connexion et de découverte. Par défaut, la durée totale des appels n’est pas limitée.",
+      "ToolTimeoutSecondTitle": "Délai d’appel d’outil (secondes)",
       "Title": "Paramètres du protocole de contexte du modèle"
     },
     "ModelParameters": {

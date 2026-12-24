@@ -1,8 +1,8 @@
 import { ProxyPropertyType } from 'electron-ipc-cat/common';
 import type { BehaviorSubject } from 'rxjs';
+import type { ConversationTarget } from './conversationLink';
 
-export interface AgentConversationNavigation {
-  conversationId: string;
+export interface AgentConversationNavigation extends ConversationTarget {
   tabId: string;
 }
 

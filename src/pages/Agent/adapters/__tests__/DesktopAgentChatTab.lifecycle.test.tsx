@@ -91,15 +91,15 @@ describe('DesktopAgentChatTab lifecycle', () => {
     expect(labels.truncated(42, 'detail')).toContain('Chat.Message.Truncated');
   });
 
-  it('awaits the Desktop ask-question IPC port with the exact question identity', async () => {
-    const resolveAskQuestion = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(window.service, 'agentInstance', {
-      configurable: true,
-      value: { resolveAskQuestion },
+  it('sends answers via the current execution target with a stable identity across retries', async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    await expect(resolveDesktopAskQuestion(send, 'question-1', 'Approach A')).rejects.toThrow('offline');
+    await expect(resolveDesktopAskQuestion(send, 'question-1', 'Approach A')).resolves.toBeUndefined();
+    expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+    expect(send).toHaveBeenCalledWith('Approach A', undefined, undefined, {
+      requestId: 'ask-question:question-1:request',
+      turnId: 'ask-question:question-1:turn',
     });
-
-    await expect(resolveDesktopAskQuestion('agent-1', 'question-1', 'Approach A')).resolves.toBeUndefined();
-    expect(resolveAskQuestion).toHaveBeenCalledWith('agent-1', 'question-1', 'Approach A');
   });
 
   it('survives the StrictMode lifecycle probe and disposes only replaced or unmounted sessions', async () => {

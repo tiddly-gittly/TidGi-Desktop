@@ -16,6 +16,7 @@ import { app } from 'electron';
 import { inject, injectable } from 'inversify';
 import path from 'node:path';
 import { BehaviorSubject } from 'rxjs';
+import { conversationTarget } from './conversationLink';
 import type { AgentConversationNavigation, IDeepLinkService } from './interface';
 import { openExistingConversation } from './openConversation';
 
@@ -141,16 +142,15 @@ export class DeepLinkService implements IDeepLinkService {
         }
       }
 
-      if (workspace.pageType === PageType.agent && (searchParams.has('conversationId') || searchParams.has('agentId'))) {
-        const conversationIds = [...searchParams.getAll('conversationId'), ...searchParams.getAll('agentId')];
-        if (new Set(conversationIds).size !== 1) throw new Error('agent_conversation_ambiguous_id');
+      if (workspace.pageType === PageType.agent && ['conversationId', 'agentId', 'messageId'].some(key => searchParams.has(key))) {
+        const target = conversationTarget(searchParams);
         const tabId = await openExistingConversation(
-          conversationIds[0],
+          target.conversationId,
           container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance),
           container.get<IAgentBrowserService>(serviceIdentifier.AgentBrowser),
         );
         // Retain explicit intent across the main/renderer boundary and cold renderer startup.
-        this.agentConversationNavigation$.next({ conversationId: conversationIds[0], tabId });
+        this.agentConversationNavigation$.next({ ...target, tabId });
       }
 
       if (workspace.pageType) {

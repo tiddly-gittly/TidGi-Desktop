@@ -247,6 +247,10 @@
       "Actions": "{{name}} のアバター操作",
       "Upload": "アバターをアップロード",
       "Generate": "アバターを生成…",
+      "CopyName": "名前をコピー",
+      "CopyConversationLink": "現在の会話のリンクをコピー",
+      "CopyMessageLink": "このメッセージのリンクをコピー",
+      "CopyMessage": "このメッセージをコピー",
       "GeneratePrompt": "generateImage を使って会話「{{name}}」の特徴的なアバターを作成し、updateAvatar を使って生成した画像をこの会話のアバターに設定してください。"
     }
   },
@@ -897,8 +901,10 @@
       "IdTitle": "サーバーID",
       "TimeoutMessage": "タイムアウトメッセージ",
       "TimeoutMessageTitle": "タイムアウトメッセージ",
-      "TimeoutSecond": "タイムアウト時間（秒）",
-      "TimeoutSecondTitle": "タイムアウト時間",
+      "TimeoutSecond": "接続とツール検出の既定値はそれぞれ 30 秒です。明示的に設定した値はツール呼び出しにも適用されますが、組み込みホストの既定値の 30 秒は除きます。",
+      "TimeoutSecondTitle": "MCP タイムアウト（秒）",
+      "ToolTimeoutSecond": "接続やツール検出には影響せず、ツール呼び出しごとの制限時間だけを上書きします。既定では呼び出しの合計時間に制限はありません。",
+      "ToolTimeoutSecondTitle": "ツール呼び出しのタイムアウト（秒）",
       "Title": "モデルコンテキストプロトコルパラメータ"
     },
     "ModelParameters": {

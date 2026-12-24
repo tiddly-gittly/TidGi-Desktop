@@ -248,6 +248,10 @@
       "Actions": "{{name}}的头像操作",
       "Upload": "上传头像",
       "Generate": "生成头像…",
+      "CopyName": "复制名字",
+      "CopyConversationLink": "复制当前会话深度链接",
+      "CopyMessageLink": "复制这句话的深度链接",
+      "CopyMessage": "复制这句话",
       "GeneratePrompt": "请使用 generateImage 为当前会话“{{name}}”生成一个有辨识度的头像，然后使用 updateAvatar 将生成的图片设置为当前会话头像。"
     }
   },
@@ -873,8 +877,10 @@
       "IdTitle": "服务器 ID",
       "TimeoutMessage": "超时消息",
       "TimeoutMessageTitle": "超时消息",
-      "TimeoutSecond": "超时时间（秒）",
-      "TimeoutSecondTitle": "超时时间",
+      "TimeoutSecond": "连接和工具发现默认各限 30 秒。显式设置的值也限制工具调用，内置宿主预设的 30 秒除外。",
+      "TimeoutSecondTitle": "MCP 超时时间（秒）",
+      "ToolTimeoutSecond": "单独设置每次工具调用的总时限，优先于 MCP 超时设置，不影响连接和工具发现。默认不限制调用总时长。",
+      "ToolTimeoutSecondTitle": "工具调用超时时间（秒）",
       "Title": "模型上下文协议参数"
     },
     "ModelParameters": {

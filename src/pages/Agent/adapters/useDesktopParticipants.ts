@@ -1,4 +1,5 @@
 import { useUserInfoObservable } from '@/services/auth/hooks';
+import { conversationLink } from '@/services/deepLink/conversationLink';
 import { readMessageConversationSources, useConversationParticipantTargets } from '@memeloop/react-ui/chat';
 import type { MemeLoopParticipant, MemeLoopParticipants } from '@memeloop/react-ui/chat';
 import type { AgentRuntimeView, ConversationMessageListProjection } from 'memeloop';
@@ -6,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createSecureBrowserUuid } from './createSecureBrowserUuid';
 import { createDesktopAvatarThumbnail, pickDesktopAvatar } from './desktopAvatarUpload';
+import { loadDesktopCanonicalMessage } from './DesktopMessageContent';
 import { openDesktopToolConversation } from './openToolConversation';
 import { useParticipantDraftStore } from './participantDraftStore';
 
@@ -106,6 +108,25 @@ export function useDesktopParticipants(conversationId: string, agent: AgentRunti
         avatarActions: name => t('Chat.Participant.Actions', { name }),
         uploadAvatar: t('Chat.Participant.Upload'),
         generateAvatar: t('Chat.Participant.Generate'),
+        copyName: t('Chat.Participant.CopyName'),
+        copyConversationLink: t('Chat.Participant.CopyConversationLink'),
+        copyMessageLink: t('Chat.Participant.CopyMessageLink'),
+        copyMessage: t('Chat.Participant.CopyMessage'),
+      },
+      canOpen: participant => participant.id.startsWith('user:') || (participant.conversationId ?? participant.id) !== conversationId,
+      onCopyMessageAction: async ({ action, messageId, text, signal }) => {
+        signal.throwIfAborted();
+        if (action === 'copy-conversation-link' || action === 'copy-message-link') {
+          return navigator.clipboard.writeText(conversationLink(conversationId, action === 'copy-message-link' ? messageId : undefined));
+        }
+        if (action === 'copy-message' && text === undefined) {
+          const message = messages.find(row => row.messageId === messageId && row.conversationId === conversationId);
+          if (!message) throw new Error('agent_conversation_message_not_found');
+          text = (await loadDesktopCanonicalMessage(message, signal))?.content;
+        }
+        signal.throwIfAborted();
+        if (text === undefined) throw new Error('agent_conversation_message_not_found');
+        await navigator.clipboard.writeText(text);
       },
       onOpen: async (participant, context) => {
         context.signal.throwIfAborted();
