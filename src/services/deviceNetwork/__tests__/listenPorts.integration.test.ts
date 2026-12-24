@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createDeviceIdentity, Libp2pDeviceNetworkService, pairedBootstrapAddresses } from '@memeloop/libp2p';
+import { createDeviceIdentity, Libp2pDeviceNetworkService, pairedBootstrapAddresses, parseVerifiedDevicePairingInvite } from '@memeloop/libp2p';
 import { Libp2pDeviceNetworkService as BrowserNetwork } from '@memeloop/libp2p/browser';
 import type { IAuthenticationService } from '@services/auth/interface';
 import type { IDatabaseService } from '@services/database/interface';
@@ -12,6 +12,7 @@ import { DeviceDirectory, profileMethod } from '../deviceDirectory';
 import { DeviceNetworkService, DeviceNetworkSettingsStore } from '../index';
 import type { Device, DeviceNetworkPersistedSettings, HostDeviceNetworkRuntimeOptions } from '../interface';
 import { boundListenPorts, listenAddresses, readListenPorts } from '../listenPorts';
+import * as ssh from '../sshPairing';
 
 const storage = vi.hoisted((): {
   settings: Map<string, unknown>;
@@ -103,6 +104,7 @@ function storedPorts() {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(clients.splice(0).map(client => client.stop()));
   await Promise.all(hosts.splice(0).map(service => service.stop()));
   storage.settings.clear();
@@ -112,6 +114,39 @@ afterEach(async () => {
 });
 
 describe('persistent local device-network endpoints', () => {
+  it.runIf(directHost)('binds SSH to the confirmed peer, preserves the login and clears it on revocation', async () => {
+    const desktop = host();
+    const identity = await createDeviceIdentity('cli', 'SSH CLI');
+    const remote = new Libp2pDeviceNetworkService({
+      identity,
+      enableMdns: false,
+      enableCircuitRelay: false,
+      listen: { addresses: [`/ip4/${directHost!.address}/tcp/0/ws`] },
+    });
+    try {
+      await desktop.start();
+      await remote.start();
+      vi.spyOn(ssh, 'pairViaSsh').mockImplementation(async (_target, serialized) => {
+        const invite = await parseVerifiedDevicePairingInvite(serialized);
+        const session = await remote.requestLocalPairing(invite.peerId, { multiaddrs: invite.multiaddrs });
+        await remote.acceptPairing(session.sessionId);
+        return { peerId: identity.peerId, code: session.confirmCode };
+      });
+      const code = await desktop.pairViaSsh('alice@build');
+      expect(await desktop.getSshTarget(identity.peerId)).toBeUndefined();
+      const session = (await desktop.listPairingSessions()).find(item => item.confirmCode === code)!;
+      await desktop.acceptPairing(session.sessionId);
+      expect(await desktop.getSshTarget(identity.peerId)).toBe('alice@build');
+      vi.spyOn(ssh, 'wakeViaSsh').mockRejectedValue(new Error('ssh_device_identity_mismatch'));
+      await expect(desktop.setSshTarget(identity.peerId, 'other')).rejects.toThrow('ssh_device_identity_mismatch');
+      expect(await desktop.getSshTarget(identity.peerId)).toBe('alice@build');
+      await desktop.removeTrustedDevice(identity.peerId);
+      expect(await desktop.getSshTarget(identity.peerId)).toBeUndefined();
+    } finally {
+      await remote.stop();
+    }
+  }, 20_000);
+
   it('groups app installations independently of trust, names and transport routes', async () => {
     let settings: DeviceNetworkPersistedSettings = { modelSharingV1: { ownerPeerId: 'owner', peers: ['first'] } };
     const store = new DeviceNetworkSettingsStore({

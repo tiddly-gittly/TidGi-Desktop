@@ -17,44 +17,59 @@ export async function listSshTargets(config = join(homedir(), '.ssh', 'config'))
   return [...new Set(aliases)];
 }
 
-// OpenSSH forwards stdin to the remote command. Keep invitation data out of shell syntax and argv.
-const connect = `set -eu
+// Only first-time setup installs software. Background recovery reuses the
+// selected CLI, identity and paired device; it never sends a fresh invitation.
+const environment = `set -eu
 umask 077
-export PATH="$HOME/.local/bin:$PATH"
-state="$HOME/.memeloop"
-if [ -e "$state/device-identity.json" ] && [ ! -s "$state/device-identity.json.pair" ]; then
-  echo "Start Memeloop CLI 0.3.15 or later with the existing device identity and workspace." >&2
-  exit 1
-fi
+export PATH="$HOME/.local/bin:$PATH"`;
+
+const connect = `${environment}
 if ! command -v memeloop >/dev/null; then
-  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@0.3.15 </dev/null >&2
+  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@0.3.18 </dev/null >&2
 fi
-if [ ! -e "$state/device-identity.json" ]; then
-  mkdir -p "$state/node"
-  cd "$state/node"
-  if mkdir .starting 2>/dev/null; then
-    trap 'rmdir .starting' EXIT
-    nohup memeloop start --data-dir "$PWD" </dev/null >>daemon.log 2>&1 &
-    pid=$!
-  fi
-  for i in $(seq 1 60); do
-    [ -s "$state/device-identity.json.pair" ] && break
-    if [ -n "\${pid:-}" ]; then kill -0 "$pid"; fi
-    sleep 1
-  done
-  if [ -n "\${pid:-}" ]; then rmdir .starting; trap - EXIT; fi
-fi
+memeloop remote ensure </dev/null
 exec memeloop device pair -`;
 
-export async function pairViaSsh(target: string, invite: string): Promise<string> {
+async function execute(target: string, command: string, input: string, signal?: AbortSignal): Promise<string> {
   if (!sshTarget.test(target) || target.startsWith('-')) throw new Error('Expected an SSH alias or user@host');
-  const sshArguments = ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10', '--', target, connect];
+  const sshArguments = ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10', '--', target, command.replaceAll('\r\n', '\n')];
   return new Promise((resolve, reject) => {
-    const child = execFile('ssh', sshArguments, { windowsHide: true, timeout: 240_000 }, (error, stdout, stderr) => {
-      if (error) reject(new Error(stderr.trim() || error.message));
-      else resolve(stdout.trim());
+    const child = execFile('ssh', sshArguments, { windowsHide: true, timeout: 240_000, signal }, (error, stdout, stderr) => {
+      if (!error) {
+        resolve(stdout.trim());
+        return;
+      }
+      if (signal?.aborted) {
+        reject(new DOMException('SSH cancelled', 'AbortError'));
+        return;
+      }
+      if (stderr.includes('ssh_device_identity_mismatch')) {
+        reject(new Error('ssh_device_identity_mismatch'));
+        return;
+      }
+      if (/unknown command ['"]ensure|memeloop: (?:command )?not found/i.test(stderr)) {
+        reject(new Error('SSH: memeloop-cli >= 0.3.18 required'));
+        return;
+      }
+      reject(new Error(error.killed ? 'ssh_timeout' : `ssh_connection_failed: ${error.code}`));
     });
     child.stdin?.on('error', reject);
-    child.stdin?.end(invite);
+    child.stdin?.end(input);
   });
+}
+
+export async function pairViaSsh(target: string, invite: string) {
+  const lines = (await execute(target, connect, invite)).split(/\r?\n/);
+  const code = lines.at(-1)!;
+  if (lines.length < 2 || !/^\d{6}$/.test(code)) throw new Error('ssh_pairing_failed');
+  const { peerId } = JSON.parse(lines.at(-2)!) as { peerId: string };
+  return { code, peerId };
+}
+
+export async function wakeViaSsh(target: string, peerId: string, signal: AbortSignal): Promise<string[]> {
+  if (!/^[a-zA-Z0-9]+$/.test(peerId)) throw new Error('invalid_peer_id');
+  const output = await execute(target, `${environment}\nexec memeloop remote ensure --peer ${peerId}`, '', signal);
+  const status = JSON.parse(output) as { peerId: string; multiaddrs: string[] };
+  if (status.peerId !== peerId) throw new Error('ssh_device_identity_mismatch');
+  return status.multiaddrs.filter(address => !address.startsWith('/ip4/127.') && !address.startsWith('/ip6/::1/'));
 }

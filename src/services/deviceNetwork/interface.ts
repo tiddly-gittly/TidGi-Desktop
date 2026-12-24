@@ -38,6 +38,8 @@ export interface DeviceNetworkPersistedSettings {
   deviceNames?: Record<string, DeviceName>;
   mobileProfiles?: Record<string, MobileProfile>;
   syncReports?: Record<string, DeviceSyncReport>;
+  /** Local OpenSSH aliases, independent of synchronized device names. */
+  sshTargets?: Record<string, string>;
   listenPortsV1?: DeviceNetworkListenPorts;
   /** Generation metadata for the durable, all-or-nothing Cloud trust snapshot. */
   cloudTrustSnapshotV1?: {
@@ -146,6 +148,8 @@ export interface IDeviceNetworkService extends Omit<CoreDeviceNetworkService, 'o
   createPairingInvite(): Promise<string>;
   listSshTargets(): Promise<string[]>;
   pairViaSsh(target: string): Promise<string>;
+  getSshTarget(peerId: string): Promise<string | undefined>;
+  setSshTarget(peerId: string, target: string | undefined): Promise<void>;
   renameDevice(peerId: string, name: string): Promise<void>;
   groupDevice(peerId: string, targetPeerId: string | null): Promise<void>;
   setAutomaticSync(peerId: string, enabled: boolean): Promise<void>;
@@ -178,6 +182,8 @@ export const DeviceNetworkServiceIPCDescriptor = {
     createPairingInvite: ProxyPropertyType.Function,
     listSshTargets: ProxyPropertyType.Function,
     pairViaSsh: ProxyPropertyType.Function,
+    getSshTarget: ProxyPropertyType.Function,
+    setSshTarget: ProxyPropertyType.Function,
     renameDevice: ProxyPropertyType.Function,
     groupDevice: ProxyPropertyType.Function,
     setAutomaticSync: ProxyPropertyType.Function,

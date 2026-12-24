@@ -20,6 +20,7 @@ import { DeviceDetails } from './DeviceDetails';
 import { connectionLabel, deviceGroups } from './deviceGroups';
 import { DevicePairingInviteDialog, DevicePairingScannerDialog } from './DevicePairingDialogs';
 import { DeviceSettingsTransfer } from './DeviceSettingsTransfer';
+import { SshTargetInput } from './SshTargetInput';
 
 function shortPeerId(peerId: string): string {
   if (peerId.length <= 18) return peerId;
@@ -59,7 +60,6 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
   const [invitePayload, setInvitePayload] = useState<string>();
   const [inviteQrDataUrl, setInviteQrDataUrl] = useState<string>();
   const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
-  const [sshTargets, setSshTargets] = useState<string[]>([]);
   const [sshTarget, setSshTarget] = useState('');
   const [sshCode, setSshCode] = useState('');
   const cloudConfigured = cloudStatus.status !== 'not-configured';
@@ -261,23 +261,14 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
       <ListItem>
         <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%', gap: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Autocomplete
-              freeSolo
+            <SshTargetInput
               disabled={busyAction === 'ssh'}
-              fullWidth
-              size='small'
-              options={sshTargets}
-              inputValue={sshTarget}
-              onInputChange={(_, value) => {
+              label={t('DeviceNetwork.SshTarget')}
+              value={sshTarget}
+              onChange={value => {
                 setSshTarget(value);
                 setSshCode('');
               }}
-              onOpen={() => {
-                void window.service.deviceNetwork.listSshTargets().then(setSshTargets).catch((cause: unknown) => {
-                  setError(errorMessage(cause));
-                });
-              }}
-              renderInput={parameters => <TextField {...parameters} label={t('DeviceNetwork.SshTarget')} placeholder='user@host' />}
             />
             <Button
               disabled={busyAction !== undefined || !sshTarget.trim()}

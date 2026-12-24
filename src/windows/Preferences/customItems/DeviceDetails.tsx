@@ -2,10 +2,11 @@ import EditOutlined from '@mui/icons-material/EditOutlined';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, Stack, Switch, TextField, Tooltip, Typography } from '@mui/material';
 import Autocomplete from '@mui/material/Autocomplete';
 import type { DeviceSyncReport, DirectoryDevice } from '@services/deviceNetwork/interface';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { connectionLabel } from './deviceGroups';
 import { DeviceWikiGitSharing } from './DeviceWikiGitSharing';
+import { SshTargetInput } from './SshTargetInput';
 
 export function DeviceDetails(
   { device, report, refresh, peers = [] }: { device: DirectoryDevice; peers?: DirectoryDevice[]; report?: DeviceSyncReport; refresh: () => Promise<void> },
@@ -15,8 +16,27 @@ export function DeviceDetails(
   const [error, setError] = useState<string>();
   const [target, setTarget] = useState<DirectoryDevice | null>();
   const [sharing, setSharing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [ssh, setSsh] = useState<{ peerId: string; initial: string; value: string } | 'failed'>();
   const { peerId } = device;
   const localPair = device.trustMode === 'local-pairing';
+  const showSsh = name !== undefined && report !== undefined && localPair && device.trusted === true;
+  const binding = ssh && ssh !== 'failed' && ssh.peerId === peerId ? ssh : undefined;
+  useEffect(() => {
+    setSsh(undefined);
+    if (!showSsh) return;
+    let active = true;
+    const load = async () => {
+      const initial = await window.service.deviceNetwork.getSshTarget(peerId) ?? '';
+      if (active) setSsh({ peerId, initial, value: initial });
+    };
+    void load().catch(() => {
+      if (active) setSsh('failed');
+    });
+    return () => {
+      active = false;
+    };
+  }, [showSsh, peerId]);
   const candidates = peers.filter(d => d.trusted && d.trustMode === 'local-pairing' && d.peerId !== peerId);
   const current = device.groupId && candidates.find(d => d.groupId === device.groupId);
   const close = () => {
@@ -26,6 +46,18 @@ export function DeviceDetails(
     setError(undefined);
   };
   const save = async () => {
+    setSaving(true);
+    setError(undefined);
+    if (showSsh && binding && binding.value.trim() !== binding.initial) {
+      const value = binding.value.trim();
+      try {
+        await window.service.deviceNetwork.setSshTarget(peerId, value || undefined);
+        setSsh({ peerId, initial: value, value });
+      } catch {
+        setError(t('DeviceNetwork.SshWakeSaveError'));
+        return;
+      }
+    }
     if (target !== undefined) await window.service.deviceNetwork.groupDevice(peerId, target?.peerId ?? null);
     if (name?.trim() && name.trim() !== device.displayName) {
       await window.service.deviceNetwork.renameDevice(peerId, name.trim());
@@ -46,22 +78,40 @@ export function DeviceDetails(
           <EditOutlined fontSize='small' />
         </IconButton>
       </Tooltip>
-      <Dialog open={name !== undefined} onClose={close} fullWidth maxWidth='xs'>
+      <Dialog open={name !== undefined} onClose={saving ? undefined : close} fullWidth maxWidth='xs'>
         <DialogTitle>{t('DeviceNetwork.Details')}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5} sx={{ pt: 1, overflowWrap: 'anywhere' }}>
             <TextField
               label={t('DeviceNetwork.Name')}
               size='small'
+              disabled={saving}
               value={name ?? ''}
               onChange={event => {
                 setName(event.target.value);
               }}
             />
             <Typography variant='caption' color='text.secondary'>{device.platform} · {peerId}</Typography>
+            {showSsh && (binding
+              ? (
+                <SshTargetInput
+                  disabled={saving}
+                  label={t('DeviceNetwork.SshWake')}
+                  offLabel={t('DeviceNetwork.SshWakeOff')}
+                  helperText={t('DeviceNetwork.SshWakeHint')}
+                  value={binding.value}
+                  onChange={value => {
+                    setSsh({ ...binding, value });
+                  }}
+                />
+              )
+              : ssh === 'failed'
+              ? <Alert severity='warning'>{t('DeviceNetwork.SshWakeReadError')}</Alert>
+              : <TextField disabled size='small' label={t('DeviceNetwork.SshWake')} value={t('Loading')} />)}
             {report && localPair && candidates.length > 0 && (
               <Autocomplete
                 size='small'
+                disabled={saving}
                 options={candidates}
                 getOptionLabel={connectionLabel}
                 getOptionKey={option => option.peerId}
@@ -128,12 +178,15 @@ export function DeviceDetails(
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={close}>{t('Dialog.Close')}</Button>
+          <Button disabled={saving} onClick={close}>{t('Dialog.Close')}</Button>
           <Button
+            loading={saving}
             disabled={!name?.trim()}
             onClick={() => {
               void save().catch((cause: unknown) => {
                 setError(String(cause));
+              }).finally(() => {
+                setSaving(false);
               });
             }}
           >
