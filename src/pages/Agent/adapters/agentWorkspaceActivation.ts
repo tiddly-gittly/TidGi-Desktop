@@ -1,4 +1,3 @@
-import { getDefaultAgentDefinitionId } from '@services/agentDefinition/defaults';
 import { useTabStore } from '../store/tabStore';
 import { TabState, TabType } from '../types/tab';
 import { consumeExplicitConversationNavigation } from './consumeExplicitConversationNavigation';
@@ -25,12 +24,13 @@ export async function activateAgentWorkspace(isCancelled: () => boolean = () => 
   const conversationId = await window.service.preference.get('mainAgentConversationId');
   if (cancelled()) return;
   const configured = conversationId ? await window.service.agentInstance.getAgentMetadata(conversationId) : undefined;
-  const conversation = configured?.closed ? undefined : configured;
   if (cancelled()) return;
   if (await consumeExplicitConversationNavigation(cancelled)) return;
   if (cancelled()) return;
+  const conversation = configured && !configured.closed ? configured : await window.service.agentInstance.getOrCreateStartupDraft();
+  if (cancelled()) return;
   const store = useTabStore.getState();
-  const existing = conversation && store.tabs.find(tab =>
+  const existing = store.tabs.find(tab =>
     (tab.type === TabType.CHAT && tab.agentId === conversation.id) ||
     (tab.type === TabType.SPLIT_VIEW && tab.childTabs.some(child => child.type === TabType.CHAT && child.agentId === conversation.id))
   );
@@ -40,7 +40,9 @@ export async function activateAgentWorkspace(isCancelled: () => boolean = () => 
   }
   const tab = await store.addTab(TabType.CHAT, {
     state: TabState.INACTIVE,
-    ...(conversation ? { agentId: conversation.id, agentDefId: conversation.agentDefId, title: conversation.name } : { agentDefId: getDefaultAgentDefinitionId() }),
+    agentId: conversation.id,
+    agentDefId: conversation.agentDefId,
+    title: conversation.name,
   });
   if (!cancelled()) useTabStore.getState().setActiveTab(tab.id);
 }

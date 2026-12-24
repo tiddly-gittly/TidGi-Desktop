@@ -32,6 +32,7 @@ import { appendLocalConversationEvent, insertConversationEventsIfAbsent } from '
 import { getConversationListPage } from '../conversationListQueries';
 import { observeConversationListUpdates } from '../conversationListUpdates';
 import { bumpConversationListRevision } from '../conversationStorageUtilities';
+import { writeConversationTitle } from '../conversationTitle';
 
 class ListQueryLogger implements Logger {
   public statements: string[] = [];
@@ -297,6 +298,61 @@ describe('revisioned conversation directory paging', () => {
       expect(events.filter(event => event.kind !== 'omitted').map(event => event.eventId)).toEqual(['purge']);
     } finally {
       subscription.unsubscribe();
+    }
+  });
+
+  it.each(['message', 'rename', 'remote'] as const)('hides a startup draft until its first %s change, then syncs its lifecycle', async change => {
+    const conversationId = `startup-${change}`;
+    const originNodeId = 'desktop-node';
+    const instances = dataSource.getRepository(AgentInstanceEntity);
+    await instances.insert({ id: conversationId, agentDefId: 'definition', status: { state: 'idle' }, startupDraft: true });
+    const metadata = { kind: 'metadataPatch' as const, conversationId, originNodeId };
+    await appendLocalConversationEvent(dataSource, {
+      ...metadata,
+      eventId: `metadata:create:${conversationId}`,
+      timestamp: 1,
+      patch: { definitionId: 'definition', title: 'New chat', executionPeerId: originNodeId, isUserInitiated: true },
+    });
+    const list = (scope: 'active' | 'sync' | 'trash') =>
+      getConversationListPage(dataSource, originNodeId, {
+        limit: 10,
+        maxBytes: 64 * 1024,
+        query: { scope, conversationIds: [conversationId], ...(scope === 'sync' && { isUserInitiated: true }) },
+      });
+    const empty = { total: 0, items: [] };
+    await expect(instances.findOneByOrFail({ id: conversationId })).resolves.toMatchObject({ startupDraft: true, closed: false, volatile: false });
+    await expect(list('active')).resolves.toMatchObject(empty);
+    await expect(list('sync')).resolves.toMatchObject(empty);
+
+    if (change === 'message') {
+      await appendLocalConversationEvent(dataSource, {
+        kind: 'message',
+        conversationId,
+        originNodeId,
+        eventId: 'first-message',
+        timestamp: 2,
+        message: { messageId: 'first-message', turnId: 'first-message', role: 'user', content: 'Hi', parts: [{ type: 'text', text: 'Hi' }] },
+      });
+    } else if (change === 'rename') {
+      await withAgentTransaction(dataSource, manager => writeConversationTitle(manager, conversationId, originNodeId, 'Renamed'));
+    } else {
+      await appendLocalConversationEvent(dataSource, { ...metadata, eventId: 'select-host', timestamp: 2, patch: { executionPeerId: 'remote-node' } });
+    }
+    const row = {
+      conversationId,
+      messageCount: change === 'message' ? 1 : 0,
+      title: change === 'rename' ? 'Renamed' : 'New chat',
+      executionPeerId: change === 'remote' ? 'remote-node' : originNodeId,
+    };
+    for (const scope of ['active', 'sync'] as const) {
+      await expect(list(scope)).resolves.toMatchObject({ total: 1, items: [row] });
+    }
+
+    const lifecycle = { state: 'trash' as const, at: Date.now() };
+    await appendLocalConversationEvent(dataSource, { ...metadata, eventId: `trash:${conversationId}`, timestamp: lifecycle.at, patch: { lifecycle } });
+    await expect(list('active')).resolves.toMatchObject(empty);
+    for (const scope of ['trash', 'sync'] as const) {
+      await expect(list(scope)).resolves.toMatchObject({ total: 1, items: [{ conversationId, lifecycle }] });
     }
   });
 });

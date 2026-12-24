@@ -246,6 +246,10 @@ export class AgentInstanceEntity implements AgentInstanceMetadata {
   @Column({ default: false })
   preview: boolean = false;
 
+  /** Local landing tab, not yet a conversation in the history or sync directory. */
+  @Column({ default: false })
+  startupDraft: boolean = false;
+
   // A synced conversation can reference a definition installed only on its
   // execution peer. Keep the ID and optional local join, not a local-only FK.
   @ManyToOne(() => AgentDefinitionEntity, definition => definition.instances, { createForeignKeyConstraints: false })

@@ -85,6 +85,9 @@ async function ensureMetadataConversationProjection(
     if (typeof title === 'string') instance.name = title;
     instance.modified = new Date(event.timestamp);
   }
+  // The initial local metadata event reserves the tab identity. A later
+  // edit (including selection of a remote host) publishes it before sync.
+  if (event.originSequence > 1) instance.startupDraft = false;
   if (lifecycle) instance.closed = lifecycle.state !== 'active';
   const deltaWinner = await winnerRepository.findOneBy({ conversationId: event.conversationId, field: 'instanceDelta' });
   if (deltaWinner) {
@@ -238,6 +241,7 @@ export async function projectConversationEvent(
   }
   const message = conversationEventProjectionMessage(event);
   if (!message) return;
+  if (instance.startupDraft) await manager.update(AgentInstanceEntity, instance.id, { startupDraft: false });
   const messageRepository = manager.getRepository(AgentInstanceMessageEntity);
   const existing = await messageRepository.findOne({ where: { messageId: message.messageId } });
   if (existing) {

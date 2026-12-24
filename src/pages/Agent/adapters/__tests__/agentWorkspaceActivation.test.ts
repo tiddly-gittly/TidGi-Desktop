@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({ tabs: [] as unknown[], activeTabId: 'old', add
 vi.mock('../../store/tabStore', () => ({ useTabStore: { getState: () => state } }));
 const get = vi.fn();
 const metadata = vi.fn();
+const draft = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   state.tabs = [];
@@ -12,7 +13,8 @@ beforeEach(() => {
   state.addTab.mockResolvedValue({ id: 'created' });
   get.mockResolvedValue('preferred');
   metadata.mockResolvedValue({ id: 'preferred', name: 'Readable title', agentDefId: 'assistant' });
-  Object.assign(window.service, { preference: { get }, agentInstance: { getAgentMetadata: metadata } });
+  draft.mockResolvedValue({ id: 'draft', agentDefId: 'assistant', name: 'New chat' });
+  Object.assign(window.service, { preference: { get }, agentInstance: { getAgentMetadata: metadata, getOrCreateStartupDraft: draft } });
 });
 describe('Agent workspace default activation', () => {
   it('opens an existing conversation by id and readable title', async () => {
@@ -26,12 +28,18 @@ describe('Agent workspace default activation', () => {
     expect(state.addTab).not.toHaveBeenCalled();
     expect(state.setActiveTab).toHaveBeenCalledWith('open');
   });
-  it.each(['', 'deleted'])('creates a new conversation when the preference is %s', async value => {
+  it.each(['', 'deleted'])('opens the local draft when the preference is %s', async value => {
     get.mockResolvedValue(value);
     metadata.mockResolvedValue(undefined);
     await activateAgentWorkspace();
-    expect(state.addTab).toHaveBeenCalledWith(TabType.CHAT, expect.objectContaining({ state: TabState.INACTIVE, agentDefId: expect.any(String) }));
-    expect(state.addTab.mock.calls[0][1]).not.toHaveProperty('agentId');
+    expect(state.addTab).toHaveBeenCalledWith(TabType.CHAT, expect.objectContaining({ state: TabState.INACTIVE, agentId: 'draft' }));
+  });
+  it('reuses a restored landing tab without opening a second one', async () => {
+    get.mockResolvedValue('');
+    state.tabs = [{ id: 'restored', type: TabType.CHAT, agentId: 'draft' }];
+    await activateAgentWorkspace();
+    expect(state.addTab).not.toHaveBeenCalled();
+    expect(state.setActiveTab).toHaveBeenCalledWith('restored');
   });
   it('respects a specific chat navigation already in progress', async () => {
     const finish = beginExplicitAgentNavigation();

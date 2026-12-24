@@ -170,7 +170,7 @@ export async function getConversationListPage(
     }
   }
 
-  const filters = ['instance.volatile = 0'];
+  const filters = ['instance.volatile = 0', 'instance.startupDraft = 0'];
   if (query.scope === 'trash') {
     filters.push(`instance.closed = 1 AND NOT EXISTS (SELECT 1 FROM conversation_metadata_fields AS state
       WHERE state.conversationId = instance.id AND state.field = 'lifecycle' AND json_extract(state.valueJson, '$.state') = 'purged')`);

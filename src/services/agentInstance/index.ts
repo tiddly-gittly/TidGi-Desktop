@@ -10,6 +10,7 @@ import type { DesktopConversationInbox } from './runtime/conversationInbox';
 import { USER_DATA_FOLDER } from '@/constants/appPaths';
 import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
 import type { IAgentBrowserService } from '@services/agentBrowser/interface';
+import { getDefaultAgentDefinitionId } from '@services/agentDefinition/defaults';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import { isScopedWorkflow } from '@services/agentDefinition/workflowScope';
 import type { IAuthenticationService } from '@services/auth/interface';
@@ -406,7 +407,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     try {
       // Find all non-closed, non-volatile agent instances with their definitions
       const activeInstances = await this.agentInstanceRepository.find({
-        where: { closed: false, volatile: false },
+        where: { closed: false, volatile: false, startupDraft: false },
         relations: { agentDefinition: true },
       });
 
@@ -1049,9 +1050,24 @@ export class AgentInstanceService implements IAgentInstanceService {
     }
   }
 
+  private openingDraft?: Promise<AgentRuntimeView>;
+
+  public getOrCreateStartupDraft(): Promise<AgentRuntimeView> {
+    return this.openingDraft ??= this.resolveStartupDraft().finally(() => {
+      this.openingDraft = undefined;
+    });
+  }
+
+  private async resolveStartupDraft(): Promise<AgentRuntimeView> {
+    this.ensureRepositories();
+    const definitionId = getDefaultAgentDefinitionId();
+    const draft = await this.agentInstanceRepository!.findOneBy({ agentDefId: definitionId, startupDraft: true, closed: false });
+    return (draft && await this.getAgentMetadata(draft.id)) ?? this.createAgent(definitionId, { startupDraft: true });
+  }
+
   public async createAgent(
     agentDefinitionID?: string,
-    options?: { id?: string; preview?: boolean; volatile?: boolean; isUserInitiated?: boolean; initialTitle?: string },
+    options?: { id?: string; preview?: boolean; volatile?: boolean; isUserInitiated?: boolean; initialTitle?: string; startupDraft?: boolean },
   ): Promise<AgentRuntimeView> {
     this.ensureRepositories();
     try {

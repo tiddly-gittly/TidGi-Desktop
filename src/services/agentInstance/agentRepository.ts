@@ -35,7 +35,7 @@ export async function createAgent(
   agentInstanceRepo: Repository<AgentInstanceEntity>,
   agentDefinitionService: IAgentDefinitionService,
   agentDefinitionID?: string,
-  options?: { id?: string; preview?: boolean; volatile?: boolean; initialTitle?: string },
+  options?: { id?: string; preview?: boolean; volatile?: boolean; initialTitle?: string; startupDraft?: boolean },
 ): Promise<AgentInstanceMetadata> {
   // Get agent definition with exponential backoff to handle initialization race conditions
   const agentDefinition = await backOff(
@@ -80,6 +80,7 @@ export async function createAgent(
     closed: instanceData.closed ?? false,
     volatile: instanceData.volatile ?? false,
     preview: options?.preview === true,
+    startupDraft: options?.startupDraft === true,
   });
 
   await agentInstanceRepo.save(instanceEntity);

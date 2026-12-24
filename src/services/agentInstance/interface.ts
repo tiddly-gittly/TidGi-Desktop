@@ -125,6 +125,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
     agentDefinitionID?: string,
     options?: { id?: string; preview?: boolean; volatile?: boolean; isUserInitiated?: boolean; initialTitle?: string },
   ): Promise<AgentRuntimeView>;
+  getOrCreateStartupDraft(): Promise<AgentRuntimeView>;
   /** Main-process only; deliberately omitted from the renderer IPC descriptor. */
   getDurableAgentRuntime(): Promise<MemeLoopRuntime>;
   getWikiToolRpcHandler(): import('memeloop/device-network').DeviceRpcHandler;
@@ -452,6 +453,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     setAgentAvatarFromAttachment: ProxyPropertyType.Function,
     closeAgent: ProxyPropertyType.Function,
     createAgent: ProxyPropertyType.Function,
+    getOrCreateStartupDraft: ProxyPropertyType.Function,
     deleteAgent: ProxyPropertyType.Function,
     restoreConversation: ProxyPropertyType.Function,
     purgeConversation: ProxyPropertyType.Function,
