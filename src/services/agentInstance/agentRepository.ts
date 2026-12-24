@@ -82,14 +82,7 @@ export async function createAgent(
     preview: options?.preview === true,
   });
 
-  // Add timeout to database save operation
-  const savePromise = agentInstanceRepo.save(instanceEntity);
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    setTimeout(() => {
-      reject(new Error('Database save timeout after 5 seconds'));
-    }, 5000);
-  });
-  await Promise.race([savePromise, timeoutPromise]);
+  await agentInstanceRepo.save(instanceEntity);
 
   logger.info('Created agent instance', {
     function: 'createAgent',

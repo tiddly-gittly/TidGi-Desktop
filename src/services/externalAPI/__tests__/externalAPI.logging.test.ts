@@ -1,3 +1,4 @@
+import { MemeLoopDesktopLLMProvider } from '@services/agentInstance/runtime/llmProvider';
 import { container } from '@services/container';
 import type { IDatabaseService } from '@services/database/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
@@ -188,6 +189,47 @@ describe('ExternalAPIService canonical provider persistence and logging', () => 
 
     expect(await service.getAIConfig()).not.toHaveProperty('free');
     expect(await service.isAIAvailable()).toBe(false);
+  });
+
+  it.each(['late-first-byte', 'complete', 'stop'])('keeps long agent streams under user control: %s', async mode => {
+    const controller = new AbortController();
+    const desktop = new MemeLoopDesktopLLMProvider({ providerId, externalAPIService: service });
+    vi.spyOn(desktopLlmProviderFactoryPort, 'createFromAccountRoute').mockResolvedValue({
+      name: providerId,
+      chat: async function*(input) {
+        if (mode === 'late-first-byte') {
+          vi.useFakeTimers();
+          await vi.advanceTimersByTimeAsync(145_000);
+          input.signal?.throwIfAborted();
+        }
+        yield { type: 'text-delta', id: 'a', text: 'start' } as const;
+        input.signal?.throwIfAborted();
+        yield { type: 'text-delta', id: 'a', text: 'end' } as const;
+        input.signal?.throwIfAborted();
+        yield { type: 'finish', finishReason: 'stop' } as const;
+      },
+    });
+    const stream = desktop.chat({ ...request(controller.signal), conversationId: `long-${mode}`, stream: true });
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      await expect(stream.next()).resolves.toMatchObject({ value: { text: 'start' } });
+      expect(timeout).not.toHaveBeenCalledWith(120_000);
+      if (mode !== 'late-first-byte') {
+        vi.useFakeTimers();
+        await vi.advanceTimersByTimeAsync(125_000);
+      }
+      await expect(stream.next()).resolves.toMatchObject({ value: { text: 'end' } });
+    } finally {
+      vi.useRealTimers();
+    }
+    if (mode === 'stop') {
+      controller.abort();
+      await expect(stream.next()).rejects.toBe(controller.signal.reason);
+    } else {
+      await expect(stream.next()).resolves.toMatchObject({ value: { type: 'finish' } });
+      await expect(stream.next()).resolves.toMatchObject({ done: true });
+    }
+    expect(await service.getAPILogs(`long-${mode}`)).toMatchObject([{ status: mode === 'stop' ? 'cancel' : 'done' }]);
   });
 
   it('aborts a portable request that exceeds its timeout and records cancellation', async () => {

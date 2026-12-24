@@ -34,22 +34,9 @@ export const createBasicActions = (): Pick<
     if (tabType === TabType.CHAT) {
       const chatData = dataWithoutPosition as Partial<IChatTab>;
 
-      // Add timeout to agent creation to prevent hanging
-      const createAgentWithTimeout = async () => {
-        const timeoutPromise = new Promise<never>((_, reject) => {
-          setTimeout(() => {
-            reject(new Error('Agent creation timeout after 8 seconds'));
-          }, 8000);
-        });
-
-        const createPromise = window.service.agentInstance.createAgent(chatData.agentDefId);
-
-        return Promise.race([createPromise, timeoutPromise]);
-      };
-
       const agent = chatData.agentId
         ? await window.service.agentInstance.getAgentMetadata(chatData.agentId)
-        : await createAgentWithTimeout();
+        : await window.service.agentInstance.createAgent(chatData.agentDefId);
       if (!agent) throw new Error('agent_conversation_not_found');
 
       newTab = {

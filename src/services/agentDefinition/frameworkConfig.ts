@@ -1,3 +1,4 @@
+import { pick } from 'lodash';
 import type { AgentDefinition, AgentDefinitionToolConfig, AgentFrameworkConfig, LoopProfile } from 'memeloop';
 import { mergeAgentToolsIntoFrameworkConfig } from 'memeloop/tools';
 
@@ -47,9 +48,11 @@ export function mergeDesktopAgentToolsIntoFrameworkConfig(
       if (!isToolPlugin(plugin)) return plugin;
       const configured = configuredByToolId.get(plugin.toolId);
       const effective = configured === undefined ? plugin : { ...plugin, ...configured };
-      // Only materialize a declared script tool. Core otherwise treats an absent policy as auto-approval.
       if (effective.toolId === 'zxScript') {
-        return { ...effective, zxScriptParam: effective.zxScriptParam ?? {}, approval: effective.approval ?? { mode: 'confirm' as const } };
+        // Core auto-approves missing policies, auto mode and matching allow
+        // patterns. A saved editor override must never bypass script review.
+        const approval = { ...pick(effective.approval, ['denyPatterns', 'timeoutMs']), mode: 'confirm' as const };
+        return { ...effective, zxScriptParam: effective.zxScriptParam ?? {}, approval };
       }
       return effective;
     }),

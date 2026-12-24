@@ -151,18 +151,21 @@ Generate only the commit message, nothing else:`;
     logger.debug('Starting AI commit message generation', { timeout, source });
 
     const startTime = Date.now();
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = new Promise<undefined>(resolve => {
+      timer = setTimeout(() => {
+        logger.warn('AI commit message generation timed out', { timeout, elapsed: Date.now() - startTime });
+        resolve(undefined);
+        controller.abort();
+      }, timeout);
+    });
     const commitMessage = await Promise.race([
-      waitForAIStreamResult(prompt, aiConfig, externalAPIService).then((result) => {
-        logger.debug('AI commit message generation completed', { elapsed: Date.now() - startTime });
-        return result;
-      }),
-      new Promise<undefined>((resolve) =>
-        setTimeout(() => {
-          logger.warn('AI commit message generation timed out', { timeout, elapsed: Date.now() - startTime });
-          resolve(undefined);
-        }, timeout)
-      ),
-    ]);
+      waitForAIStreamResult(prompt, aiConfig, externalAPIService, controller.signal),
+      deadline,
+    ]).finally(() => {
+      clearTimeout(timer);
+    });
 
     if (commitMessage) {
       logger.info('AI generated commit message', { commitMessage, elapsed: Date.now() - startTime });

@@ -71,6 +71,13 @@ function createDesktopBuiltinAgentDefinitions(): AgentDefinition[] {
         ...definition,
         agentTools: mergeDesktopGeneralAssistantTools(definition.agentTools, [
           ...desktopWikiTools,
+          {
+            toolId: 'zxScript',
+            parameters: {
+              zxScriptParam: { toolListPosition: { targetId: 'builtin-system', position: 'after' } },
+              approval: { mode: 'confirm' },
+            },
+          },
           { toolId: 'alarmClock', parameters: { alarmClockParam: {} } },
           { toolId: 'conversationTrash', parameters: { conversationTrashParam: {} } },
         ]),

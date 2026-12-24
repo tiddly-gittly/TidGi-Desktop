@@ -11,16 +11,17 @@ export async function waitForAIStreamResult(
   prompt: string,
   aiConfig: Awaited<ReturnType<IExternalAPIService['getAIConfig']>>,
   externalAPIService: IExternalAPIService,
-  options?: { requestTimeoutMs?: number },
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
   try {
+    signal?.throwIfAborted();
     const selection = aiConfig.free;
     if (!selection) return undefined;
     if (selection.ownerPeerId) {
       const network = container.get<IDeviceNetworkService>(serviceIdentifier.DeviceNetwork);
       const route = await resolvePeerModelRoute(network, selection);
       if (route) {
-        const signal = options?.requestTimeoutMs ? AbortSignal.timeout(options.requestTimeoutMs) : undefined;
+        signal?.throwIfAborted();
         const { request } = prepareModelRequest({ route, messages: [{ role: 'user', content: prompt }], stream: true, signal });
         return (await collectPortableLlmTextResponse(await route.provider.chat(request), signal)).trim() || undefined;
       }
@@ -28,7 +29,9 @@ export async function waitForAIStreamResult(
     const account = (await externalAPIService.getProviderAccounts()).find(candidate => candidate.providerId === selection.providerId);
     const route = account?.models.find(candidate => candidate.modelId === selection.modelId);
     if (!account || !route) return undefined;
+    signal?.throwIfAborted();
     const request: PortableLlmRequest = {
+      signal,
       providerId: account.providerId,
       logicalModelId: route.modelId,
       wireModelId: route.wireModelId,
@@ -46,10 +49,12 @@ export async function waitForAIStreamResult(
         : { topP: selection.parameters.topP }),
     };
     const result = await collectPortableLlmTextResponse(
-      externalAPIService.generatePortableLlm(request, options),
+      externalAPIService.generatePortableLlm(request),
+      signal,
     );
     return result.trim() || undefined;
   } catch (error) {
+    signal?.throwIfAborted();
     logger.error('AI API call failed', { error });
     return undefined;
   }

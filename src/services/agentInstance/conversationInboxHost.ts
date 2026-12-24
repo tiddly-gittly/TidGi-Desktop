@@ -34,6 +34,7 @@ export function createDesktopConversationInbox(options: {
           content,
         await options.externalAPIService.getAIConfig(),
         options.externalAPIService,
+        signal,
       );
       signal?.throwIfAborted();
       if (!summary) throw new Error('conversation_inbox_summarizer_unavailable');

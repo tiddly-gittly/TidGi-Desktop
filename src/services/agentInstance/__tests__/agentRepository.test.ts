@@ -37,6 +37,24 @@ describe('agentRepository.createAgent', () => {
     getAgentDef: vi.fn(async () => mockDefinition),
   } as unknown as IAgentDefinitionService);
 
+  it('reports the committed instance even when storage takes longer than five seconds', async () => {
+    const { repo, saveMock } = createMockRepo();
+    vi.useFakeTimers();
+    try {
+      saveMock.mockImplementationOnce(async data => {
+        await new Promise(resolve => setTimeout(resolve, 12_000));
+        return data as AgentInstanceEntity;
+      });
+      const created = createAgent(repo, createMockDefinitionService(), mockDefinition.id, { id: 'slow-save' });
+      const check = expect(created).resolves.toMatchObject({ id: 'slow-save' });
+      await vi.advanceTimersByTimeAsync(12_000);
+      await check;
+      expect(saveMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('marks instance as volatile when options.volatile is true', async () => {
     const { repo, createMock, saveMock } = createMockRepo();
     const definitionService = createMockDefinitionService();

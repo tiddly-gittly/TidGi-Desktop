@@ -46,7 +46,6 @@ describe('MemeLoopDesktopLLMProvider', () => {
     expect(generatePortableLlm).toHaveBeenCalledWith(exactRequest, {
       agentInstanceId: 'conversation-1',
       awaitLogs: true,
-      requestTimeoutMs: 120_000,
     });
   });
 

@@ -1,4 +1,4 @@
-import { CONVERSATION_TITLE_INPUT_LENGTH, CONVERSATION_TITLE_REQUEST_TIMEOUT_MS } from '@/constants/agentStorage';
+import { CONVERSATION_TITLE_INPUT_LENGTH } from '@/constants/agentStorage';
 import { withAgentTransaction } from '@services/database/agentTransaction';
 import { AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
 import { ConversationMetadataFieldEntity, ConversationTurnTombstoneEntity } from '@services/database/schema/conversationEvent';
@@ -79,7 +79,6 @@ export async function generateConversationTitle(
     conversationIdentityPrompt(context),
     aiConfig,
     externalAPIService,
-    { requestTimeoutMs: CONVERSATION_TITLE_REQUEST_TIMEOUT_MS },
   );
   const identity = parseConversationIdentity(generated ?? '');
   const title = identity.title || initialConversationTitle(input);

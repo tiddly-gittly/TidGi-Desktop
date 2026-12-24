@@ -47,7 +47,6 @@ export class MemeLoopDesktopLLMProvider implements ILLMProvider {
           ...(this.options.wikiConversationId !== undefined && { omitLogs: true }),
           ...(this.options.wikiExecutorPeerId !== undefined && { wikiExecutorPeerId: this.options.wikiExecutorPeerId }),
           awaitLogs: true,
-          requestTimeoutMs: 120_000,
         })
       ) {
         request.signal?.throwIfAborted();
