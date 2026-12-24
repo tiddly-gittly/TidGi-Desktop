@@ -332,6 +332,8 @@
     "HTTPSUploadCert": "Add Cert file",
     "HTTPSUploadKey": "Add Key file",
     "HibernateDescription": "Save CPU usage, memory and battery. This will disable auto sync, you need to manually commit and sync to backup data.",
+    "HtmlBackupKeepCount": "HTML backup copies to keep",
+    "HtmlBackupKeepCountDescription": "Each save keeps a copy of the previous version of the HTML file next to it. Enter how many of the most recent copies to keep; 0 keeps none. Older versions stay in Git history.",
     "HtmlWorkspaceCannotMove": "HTML wiki workspaces cannot be moved to another folder from TidGi settings.",
     "HibernateTitle": "Enable auto-hibernate when not used",
     "IgnoreSymlinks": "Ignore Symlinks",

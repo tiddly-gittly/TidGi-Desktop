@@ -327,6 +327,8 @@
     "HTTPSUploadCert": "添加Cert文件",
     "HTTPSUploadKey": "添加Key文件",
     "HibernateDescription": "在工作區未使用時休眠以節省 CPU 和記憶體消耗並省電，這會關閉所有自動同步功能，需要手動同步備份數據。",
+    "HtmlBackupKeepCount": "保留的 HTML 備份份數",
+    "HtmlBackupKeepCountDescription": "每次儲存都會在 HTML 檔案旁保留一份修改前的副本。填寫要保留的最近副本數量，0 表示不保留。更早的版本仍在 Git 歷史中。",
     "HibernateTitle": "開啟休眠",
     "IgnoreSymlinks": "忽略符號連結",
     "IgnoreSymlinksDescription": "符號連結類似捷徑，舊版曾用它實現子工作區功能，但新版已經不再需要。你可以手動刪除遺留的符號連結。",

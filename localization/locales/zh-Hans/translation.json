@@ -332,6 +332,8 @@
     "HTTPSUploadCert": "添加Cert文件",
     "HTTPSUploadKey": "添加Key文件",
     "HibernateDescription": "在工作区未使用时休眠以节省 CPU 和内存消耗并省电，这会关闭所有自动同步功能，需要手动同步备份数据。",
+    "HtmlBackupKeepCount": "保留的 HTML 备份份数",
+    "HtmlBackupKeepCountDescription": "每次保存都会在 HTML 文件旁保留一份修改前的副本。填写要保留的最近副本数量，0 表示不保留。更早的版本仍在 Git 历史中。",
     "HtmlWorkspaceCannotMove": "HTML 知识库工作区无法在 TidGi 设置中移动到其他文件夹。",
     "HibernateTitle": "开启自动休眠",
     "IgnoreSymlinks": "忽略符号链接",

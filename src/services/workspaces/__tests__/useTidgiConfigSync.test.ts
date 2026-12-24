@@ -914,6 +914,25 @@ describe('Workspace useTidgiConfigSync', () => {
       expect(result.useTidgiConfigSync).toBe(false);
     });
 
+    it.each([
+      ['the default when the workspace has no count', undefined, 10],
+      ['the default for a negative count', -5, 10],
+      ['the default for a fractional count', 2.5, 10],
+      ['the count the workspace asks for', 3, 3],
+    ])('gives an html workspace %s', (_case, stored, expected) => {
+      const service = new TestableWorkspace();
+      const workspace = createWorkspace({
+        workspaceType: WorkspaceType.html,
+        htmlFileLocation: '/tmp/demo.html',
+        wikiFolderLocation: '/tmp',
+        htmlBackupKeepCount: stored,
+      });
+
+      const result = service.sanitizeWorkspaceForTest(workspace);
+
+      expect(isWikiWorkspace(result) && result.htmlBackupKeepCount).toBe(expected);
+    });
+
     it('decodes an omitted default workspace type from the sparse settings representation', () => {
       const workspace = createWorkspace({});
       Reflect.deleteProperty(workspace, 'workspaceType');

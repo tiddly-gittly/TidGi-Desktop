@@ -136,7 +136,7 @@ export class HtmlWiki implements IHtmlWikiService {
     if (workspace.readOnlyMode) {
       return { statusCode: 403, headers: { 'Content-Type': 'text/plain' }, data: 'Read-only mode' };
     }
-    await writeHtmlWikiFile(workspace.htmlFileLocation, htmlContent);
+    await writeHtmlWikiFile(workspace.htmlFileLocation, htmlContent, { backupKeepCount: workspace.htmlBackupKeepCount });
     const gitService = container.get<import('@services/git/interface').IGitService>(serviceIdentifier.Git);
     gitService.notifyFileChange(workspace.wikiFolderLocation, { onlyWhenGitLogOpened: true });
     logger.info('[test-id-HTML_WIKI_SAVED] HTML wiki saved', {
@@ -161,6 +161,16 @@ export class HtmlWiki implements IHtmlWikiService {
     };
   }
 
+  /**
+   * The HTTP server calls this before it starts reading a request body, so that a client without credentials
+   * cannot make it hold a body it would only reject. `handleHttpRequest` checks again on its own, because it is
+   * also called directly and must not depend on this having run first.
+   */
+  public async authorizeHttpRequest(workspaceID: string, request: IHtmlWikiHttpRequest): Promise<boolean> {
+    const workspace = await this.getHtmlWorkspaceOrThrow(workspaceID);
+    return this.isHttpRequestAuthorized(workspace, request);
+  }
+
   public async handleHttpRequest(
     workspaceID: string,
     request: IHtmlWikiHttpRequest,
@@ -169,8 +179,10 @@ export class HtmlWiki implements IHtmlWikiService {
     const method = request.method.toUpperCase();
     const url = new URL(request.url ?? '/', getRequestBaseUrl(request, workspace));
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
-    const requiresAuthentication = pathname.startsWith('/tidgi-html-sync') || method === 'PUT' || method === 'POST';
-    if (requiresAuthentication && !this.isHttpRequestAuthorized(workspace, request)) {
+    // The server listens on all interfaces, so with Token Auth enabled every request must present the
+    // credentials, including reads of the wiki file (`GET`/`HEAD`) and `/status`. Checking per route here is
+    // what previously left those reads open. `isHttpRequestAuthorized` allows everything when Token Auth is off.
+    if (!this.isHttpRequestAuthorized(workspace, request)) {
       return { statusCode: 403, headers: { 'Content-Type': 'text/plain' }, body: 'Forbidden' };
     }
 
@@ -206,12 +218,12 @@ export class HtmlWiki implements IHtmlWikiService {
     }
 
     if (method === 'GET' || method === 'HEAD') {
-      const html = await readHtmlWikiFile(workspace.htmlFileLocation);
       const revision = await getHtmlWikiRevision(workspace.htmlFileLocation);
+      const html = method === 'GET' ? await readHtmlWikiFile(workspace.htmlFileLocation) : '';
       return {
         statusCode: 200,
         headers: { 'Content-Type': 'text/html; charset=utf-8', ETag: `"${revision}"`, [HTML_SYNC_REVISION_HEADER]: revision },
-        body: method === 'HEAD' ? '' : html,
+        body: html,
       };
     }
     if (method === 'PUT' || method === 'POST') {
@@ -221,7 +233,7 @@ export class HtmlWiki implements IHtmlWikiService {
       if (typeof request.body !== 'string' || request.body.length === 0) {
         return { statusCode: 400, headers: { 'Content-Type': 'text/plain' }, body: 'Empty body' };
       }
-      await writeHtmlWikiFile(workspace.htmlFileLocation, request.body);
+      await writeHtmlWikiFile(workspace.htmlFileLocation, request.body, { backupKeepCount: workspace.htmlBackupKeepCount });
       const gitService = container.get<import('@services/git/interface').IGitService>(serviceIdentifier.Git);
       gitService.notifyFileChange(workspace.wikiFolderLocation, { onlyWhenGitLogOpened: true });
       const revision = await getHtmlWikiRevision(workspace.htmlFileLocation);
