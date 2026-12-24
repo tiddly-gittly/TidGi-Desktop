@@ -55,6 +55,8 @@ Object.defineProperty(window, 'observables', {
     deviceNetwork: {
       cloudStatus$: serviceInstances.deviceNetwork.cloudStatus$!.asObservable(),
       devices$: serviceInstances.deviceNetwork.devices$!.asObservable(),
+      syncReports$: serviceInstances.deviceNetwork.syncReports$!.asObservable(),
+      pendingSettings$: serviceInstances.deviceNetwork.pendingSettings$!.asObservable(),
       pairingSessions$: serviceInstances.deviceNetwork.pairingSessions$!.asObservable(),
     },
   },

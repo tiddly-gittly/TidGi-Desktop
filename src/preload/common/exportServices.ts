@@ -1,13 +1,14 @@
-import { WindowNames } from '@services/windows/WindowProperties';
+import { appWindows } from '@services/libs/rendererServicePolicy';
 import { contextBridge } from 'electron';
 import { windowName } from './browserViewMetaData';
 import * as service from './services';
 
 // Wiki pages can run third-party plugins. Keep diagnostic APIs that can read
 // logs from other workspaces available only to trusted TidGi BrowserWindows.
-const exposedService = windowName === WindowNames.view
-  ? Object.fromEntries(Object.entries(service).filter(([key]) => key !== 'logViewer'))
-  : service;
+// services.ts filters descriptors *before* creating proxies, including observable subscription helpers.
+const exposedService = appWindows.includes(windowName)
+  ? service
+  : Object.fromEntries(Object.entries(service).filter(([key]) => key !== 'logViewer'));
 
 const attachServiceToTw = () => {
   if (typeof $tw === 'undefined') return false;

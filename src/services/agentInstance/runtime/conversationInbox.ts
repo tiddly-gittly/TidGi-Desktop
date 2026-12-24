@@ -1,4 +1,5 @@
 import { withAgentTransaction } from '@/services/database/agentTransaction';
+import { resolveConversationLink } from '@/services/deepLink/conversationLink';
 import type { Database } from 'better-sqlite3';
 import {
   type ConversationInbox,
@@ -14,6 +15,7 @@ export type DesktopInboxLifecycle = ConversationInboxLifecycle;
 
 /** Bind the shared coordinator to Desktop's existing SQLite connection and transaction lock. */
 export class DesktopConversationInbox implements ConversationInbox {
+  public readonly resolveLink = resolveConversationLink;
   private readonly coordinator: ConversationInboxCoordinator;
   public constructor(options: Omit<ConversationInboxCoordinatorOptions, 'store'> & { dataSource: DataSource }) {
     const database = (options.dataSource.driver as unknown as { databaseConnection: Database }).databaseConnection;

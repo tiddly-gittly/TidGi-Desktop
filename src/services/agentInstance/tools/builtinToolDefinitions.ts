@@ -3,6 +3,7 @@ import type { ToolDefinition } from 'memeloop';
 import { alarmClockDefinition } from './alarmClock';
 import { askQuestionDefinition } from './askQuestion';
 import { backlinksDefinition } from './backlinks';
+import { conversationTrashDefinition } from './conversationTrash';
 import { editAgentDefinitionDefinition } from './editAgentDefinition';
 import { editTiddlerDefinition } from './editTiddler';
 import { getErrorsDefinition } from './getErrors';
@@ -12,7 +13,6 @@ import { mcpDefinition } from './modelContextProtocol';
 import { recentDefinition } from './recent';
 import { spawnAgentDefinition } from './spawnAgent';
 import { summaryDefinition } from './summary';
-import { tiddlyWikiPluginDefinition } from './tiddlywikiPlugin';
 import { tocDefinition } from './toc';
 import { webFetchDefinition } from './webFetch';
 import { wikiOperationDefinition } from './wikiOperation';
@@ -26,10 +26,10 @@ export const desktopBuiltinToolDefinitions: readonly ToolDefinition[] = Object.f
   wikiOperationDefinition,
   workspacesListDefinition,
   gitToolDefinition,
-  tiddlyWikiPluginDefinition,
   mcpDefinition,
   summaryDefinition,
   alarmClockDefinition,
+  conversationTrashDefinition,
   editAgentDefinitionDefinition,
   askQuestionDefinition,
   backlinksDefinition,

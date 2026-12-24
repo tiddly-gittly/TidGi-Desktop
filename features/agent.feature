@@ -39,19 +39,81 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     And the last AI request user message should contain "The next draft"
     And the last AI request should not contain "EMPTY_HISTORY_COMPACT_SENT"
 
+  @agent @mockOpenAI @agentSelectorRings
+  Scenario: Open the arc picker from a compact summary and use a filtered model for the next message
+    When I click on a "settings button" element with selector "#open-preferences-button"
+    And I switch to "preferences" window
+    And I click on an "agent settings section" element with selector "[data-testid='preference-section-aiAgent']"
+    Then I should see a "classic selectors by default" element with selector "select[aria-label='模型选择器样式']:has(option[value='dropdowns']:checked)"
+    When I focus on a "selector style" element with selector "select[aria-label='模型选择器样式']"
+    And I press "ArrowDown" key
+    And I press "Enter" key
+    Then I should see a "ring style" element with selector "select[aria-label='模型选择器样式']:has(option[value='rings']:checked)"
+    When I close "preferences" window
+    And I switch to "main" window
+    Then I should see a "current model" element with selector "[data-testid='agent-selector-trigger'] [data-testid='model-selector-button-value']:has-text('test-model')"
+    And I should see a "current workspace" element with selector "[data-testid='agent-selector-trigger'] [data-testid='conversation-workspace-select-value']:has-text('wiki')"
+    And I should see a "current device" element with selector "[data-testid='agent-selector-trigger'] [data-testid='conversation-execution-target-select-value']:has-text('此设备')"
+    And I should not see an "open picker" element with selector "[data-testid='agent-selector-rings']"
+    And I capture the current window as "agent-summary.png"
+    # Only Preferences can edit provider accounts. Keep the live conversation open.
+    When I click on a "settings button" element with selector "#open-preferences-button"
+    And I switch to "preferences" window
+    Given the test model has catalog metadata:
+      """
+      {"reasoningEfforts":["low","high"]}
+      """
+    When I close "preferences" window
+    And I switch to "main" window
+    Then I should see a "reasoning effort summary" element with selector "[data-testid='conversation-reasoning-effort-value']"
+    When I click on a "selection summary" element with selector "[data-testid='agent-selector-trigger']"
+    Then I should see a "workspace arc" element with selector "[data-testid='conversation-workspace-select-wheel']"
+    And I should see an "execution device arc" element with selector "[data-testid='conversation-execution-target-select-wheel']"
+    When I click on a "high effort stop" element with selector "[data-testid='conversation-reasoning-effort-wheel'] [role='option']:has-text('高')"
+    Then I should see a "selected effort" element with selector "[data-testid='conversation-reasoning-effort-value']:has-text('高')"
+    And I capture the current window as "agent-rings.png"
+    When I type "speech" in "model search" element with selector "[data-testid='model-selector-button'] input"
+    Then I should see a "matching model" element with selector "[data-testid='model-selector-listbox'] [role='option']:has-text('test-speech-model')"
+    And I should not see an "unrelated model" element with selector "[data-testid='model-selector-listbox'] [role='option']:has-text('test-embedding-model')"
+    And I capture the current window as "agent-ring-search.png"
+    When I click on a "matching model" element with selector "[data-testid='model-selector-listbox'] [role='option']:has-text('test-speech-model')"
+    Then I should see a "selected model on the arc" element with selector "[data-testid='model-selector-button-wheel'] [aria-selected='true']:has-text('test-speech-model')"
+    And I click on a "done button" element with selector "[data-testid='agent-selector-done']"
+    Then I should see a "changed model" element with selector "[data-testid='agent-selector-trigger'] [data-testid='model-selector-button-value']:has-text('test-speech-model')"
+    And I should not see a "reasoning effort for the speech model" element with selector "[data-testid='conversation-reasoning-effort-value']"
+    Given I add mock OpenAI responses:
+      | response         | stream |
+      | RING_MODEL_REPLY | false  |
+    When I type "Check my model selection" in "chat input" element with selector "[data-testid='agent-message-input']"
+    And I press "Enter" key
+    Then I should see "RING_MODEL_REPLY" text in "[data-testid='message-bubble']" or its frames
+    And the last AI request should have parameters:
+      | model | "test-speech-model" |
+
   @agent @mockOpenAI @modelParameters
   Scenario: Model parameters open for the current conversation
+    When I click on a "settings button" element with selector "#open-preferences-button"
+    And I switch to "preferences" window
     Given the test model has catalog metadata:
       """
       {"limit":{"output":8192}}
       """
+    When I close "preferences" window
+    And I switch to "main" window
     When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
+    Then I should see a "prompt editing description" element with selector "[data-testid='prompt-edit-action']:has-text('调整助手和提示词')"
+    And I should see a "goal description" element with selector "[data-testid='workflow-action-goal']:has-text('暂停')"
+    And I capture the current window as "composer-action-descriptions.png"
     Then I should not see a "model parameter action" element with selector "[data-testid='conversation-model-parameters']"
     And I press "Escape" key
+    When I click on a "settings button" element with selector "#open-preferences-button"
+    And I switch to "preferences" window
     Given the test model has catalog metadata:
       """
       {"reasoning":true,"reasoningEfforts":["low","high"],"temperature":true,"limit":{"output":8192}}
       """
+    When I close "preferences" window
+    And I switch to "main" window
     When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
     And I click on a "current model parameters button" element with selector "[data-testid='conversation-model-parameters']"
     Then I should see a "current conversation model parameters dialog" element with selector "[data-testid='conversation-model-parameters-dialog'] [role='dialog']"
@@ -195,6 +257,13 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then I should see a "code editor" element with selector ".monaco-editor"
     And I capture the current window as "prompt-code.png"
     When I click on a "form editor tab" element with selector "[role='tab']:has-text('表单编辑')"
+    And I click on a "last model request" element with selector "button[value='last-request']"
+    Then I should see a "sent user message" element with selector "[data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('PROMPT_HISTORY_USER')"
+    And I should not see an "unsent draft in the last request" element with selector "[data-prompt-entry-id]:has-text('UNSENT_PREVIEW_INPUT')"
+    And I should not see a "reply generated after the request" element with selector "[data-prompt-entry-id]:has-text('PROMPT_HISTORY_ASSISTANT')"
+    And I capture the current window as "prompt-last-request.png"
+    When I click on a "next model request" element with selector "button[value='next']"
+    Then I should see a "restored draft" element with selector "[data-prompt-entry-id]:has-text('UNSENT_PREVIEW_INPUT')"
     And I close "promptPreview" window
     And I switch to "main" window
     Then the "unsent chat input" element with selector "[data-testid='agent-message-input']" should have value "UNSENT_PREVIEW_INPUT"

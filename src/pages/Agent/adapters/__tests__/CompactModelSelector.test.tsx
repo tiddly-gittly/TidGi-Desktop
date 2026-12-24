@@ -1,8 +1,11 @@
-import type { ScopedAIConfigManagementResult } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { type ScopedAIConfigManagementResult, useAIConfigManagement } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
+import { SelectorRings } from '@memeloop/react-ui/agent';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { type AgentModelConfig, assertCanonicalConversationEventDraft, type ProviderAccountConfig } from 'memeloop';
 import type { SharedModelAccount } from 'memeloop/device-network';
 import React from 'react';
+import { BehaviorSubject } from 'rxjs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CompactModelSelector } from '../components/CompactModelSelector';
 
@@ -137,6 +140,58 @@ describe('CompactModelSelector outlined input', () => {
     expect(missing).not.toHaveTextContent('offline-peer-id');
   });
 
+  it('keeps a newly added model selected in the ring after replacing a missing model without parameters', async () => {
+    const providers = new BehaviorSubject<ProviderAccountConfig[]>([]);
+    const previous = window.service.agentInstance;
+    const previousAccounts = window.observables.externalAPI.providerAccounts$;
+    let saved: AgentModelConfig = { providerId: 'missing', modelId: 'gpt-6.1-luna' };
+    const updateAgent = vi.fn(async (conversationId: string, { modelConfig }: { modelConfig: AgentModelConfig }) => {
+      assertCanonicalConversationEventDraft({
+        kind: 'metadataPatch',
+        eventId: 'model-change',
+        conversationId,
+        originNodeId: 'test-peer-id',
+        timestamp: 1,
+        patch: { instanceDelta: { modelConfig } },
+      });
+      saved = modelConfig;
+    });
+    Object.assign(window.service, { agentInstance: { getAgentMetadata: async () => ({ agentDefId: 'def', modelConfig: saved }), updateAgent } });
+    Object.assign(window.observables.externalAPI, { providerAccounts$: providers });
+    function Ring() {
+      const management = useAIConfigManagement({ agentId: 'chat', agentDefId: 'def' });
+      return (
+        <SelectorRings>
+          <CompactModelSelector configManagement={management} />
+        </SelectorRings>
+      );
+    }
+    try {
+      const user = userEvent.setup();
+      const view = render(<Ring />);
+      await screen.findByText('gpt-6.1-luna');
+      act(() => {
+        providers.next([{
+          providerId: 'new-account',
+          providerType: 'openai',
+          secretRef: 'ai-provider/new-account',
+          models: [{ modelId: 'GLM', wireModelId: 'glm', apiMode: 'chat-completions' }],
+        }]);
+      });
+      await user.click(screen.getByTestId('agent-selector-trigger'));
+      await user.type(input(), 'GLM');
+      await user.click(within(await screen.findByTestId('model-selector-listbox')).getByRole('option'));
+      expect(updateAgent).toHaveBeenCalledOnce();
+      expect(saved).toStrictEqual({ ownerPeerId: 'test-peer-id', providerId: 'new-account', modelId: 'GLM' });
+      view.unmount();
+      render(<Ring />);
+      await screen.findByText('GLM');
+    } finally {
+      Object.assign(window.service, { agentInstance: previous });
+      Object.assign(window.observables.externalAPI, { providerAccounts$: previousAccounts });
+    }
+  });
+
   it('does not offer disabled accounts and blocks changes while saving', async () => {
     const config = management({ config: null, accounts: [accounts[0], { ...accounts[1], enabled: false }] });
     const view = render(<CompactModelSelector configManagement={config} />);
@@ -145,5 +200,25 @@ describe('CompactModelSelector outlined input', () => {
     expect(await screen.findAllByRole('option')).toHaveLength(1);
     view.rerender(<CompactModelSelector configManagement={{ ...config, saving: true }} />);
     expect(input()).toBeDisabled();
+  });
+
+  it('refreshes and searches the full model directory from the ring without losing a query', async () => {
+    const user = userEvent.setup();
+    const config = management();
+    const renderRing = (data: ScopedAIConfigManagementResult) => (
+      <SelectorRings>
+        <CompactModelSelector configManagement={data} />
+      </SelectorRings>
+    );
+    const view = render(renderRing(config));
+    await user.click(screen.getByTestId('agent-selector-trigger'));
+    expect(config.refreshSharedAccounts).toHaveBeenCalledOnce();
+    await user.type(input(), 'work');
+    view.rerender(renderRing({ ...config, accounts: accounts.map(account => ({ ...account })) }));
+    expect(input()).toHaveValue('work');
+    const suggestions = within(await screen.findByTestId('model-selector-listbox'));
+    expect(suggestions.getByRole('option')).toHaveTextContent('Mac · work');
+    await user.keyboard('{Enter}');
+    expect(config.handleModelChange).toHaveBeenCalledExactlyOnceWith({ ownerPeerId: 'mac', providerId: 'work', modelId: 'logical-model' });
   });
 });

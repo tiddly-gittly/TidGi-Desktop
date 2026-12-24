@@ -22,7 +22,8 @@ function truncateUTF8(value: string, maximumBytes: number): string {
 }
 
 function safeSegment(value: string): string {
-  const normalized = value.trim().replaceAll(/[^a-zA-Z0-9._-]/g, '-').replaceAll(/-+/g, '-');
+  // LogViewer uses the directory name as the workspace ID. Consecutive hyphens are valid in Nano IDs.
+  const normalized = value.trim().replaceAll(/[^a-zA-Z0-9._-]+/g, '-');
   return normalized || 'unknown';
 }
 

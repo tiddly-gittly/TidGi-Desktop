@@ -15,9 +15,16 @@ import {
   ConversationTurnTombstoneEntity,
 } from '@services/database/schema/conversationEvent';
 import type { AgentDeviceRpcDeleteTurnRequest, ConversationEvent, ConversationEventDraft, ConversationTombstoneEvent } from 'memeloop';
-import { assertCanonicalConversationEvent, assertCanonicalConversationEventDraft, assertCanonicalConversationEventDrafts, assertCanonicalConversationEvents } from 'memeloop';
+import {
+  assertCanonicalConversationEvent,
+  assertCanonicalConversationEventDraft,
+  assertCanonicalConversationEventDrafts,
+  assertCanonicalConversationEvents,
+  erasedConversationEvent,
+} from 'memeloop';
 import { DataSource, EntityManager } from 'typeorm';
 import { insertConversationAttachmentReferences, insertMessageProjectionsBatch, projectConversationEvent } from './conversationEventProjection';
+import { applyConversationLifecycle, purgedIds } from './conversationLifecycle';
 import {
   bumpConversationListRevision,
   canonicalEventJson,
@@ -274,6 +281,7 @@ async function appendLocalConversationEventsWithManager(
 ): Promise<ConversationEvent[]> {
   const rawRepository = manager.getRepository(ConversationEventEntity);
   const sequenceRepository = manager.getRepository(ConversationEventSequenceEntity);
+  if ((await purgedIds(manager, drafts)).size) throw eventStoreError('CONFLICT', 'conversation_purged');
   const stagedByEventId = new Map<string, ConversationEvent>();
   const nextSequenceByOrigin = new Map<string, number>();
   const nextLamportByConversation = new Map<string, number>();
@@ -329,7 +337,10 @@ async function appendLocalConversationEventsWithManager(
     }
   }
   await finalizeTimelineRankCheckpoints(manager);
-  if (changed) await bumpConversationListRevision(manager);
+  if (changed) {
+    await applyConversationLifecycle(manager, prepared);
+    await bumpConversationListRevision(manager);
+  }
   return prepared;
 }
 
@@ -422,7 +433,8 @@ export async function insertConversationEventsIfAbsent(
 ): Promise<void> {
   assertCanonicalConversationEvents(events);
   await withAgentTransaction(dataSource, async manager => {
-    const inserted = await insertRawConversationEventsBatch(manager, events);
+    const erased = await purgedIds(manager, events);
+    const inserted = await insertRawConversationEventsBatch(manager, events.map(event => erased.has(event.conversationId) ? erasedConversationEvent(event) : event));
     if (inserted.length === 0) return;
     // Metadata creates the owning conversation; tombstones are projected
     // before messages so a tombstone-first and tombstone-late merge converge.
@@ -452,6 +464,7 @@ export async function insertConversationEventsIfAbsent(
       }
     }
     await finalizeTimelineRankCheckpoints(manager);
+    await applyConversationLifecycle(manager, inserted);
     await bumpConversationListRevision(manager);
   });
 }

@@ -16,6 +16,7 @@ import { DeepLinkServiceIPCDescriptor, type IDeepLinkService } from '@services/d
 import { ExternalAPIServiceIPCDescriptor, type IExternalAPIService } from '@services/externalAPI/interface';
 import { GitServiceIPCDescriptor, type IGitService } from '@services/git/interface';
 import { GitServerServiceIPCDescriptor, type IGitServerService } from '@services/gitServer/interface';
+import { rendererDescriptor } from '@services/libs/rendererServicePolicy';
 import { type IMenuService, MenuServiceIPCDescriptor } from '@services/menu/interface';
 import { type INativeService, NativeServiceIPCDescriptor } from '@services/native/interface';
 import { type INotificationService, NotificationServiceIPCDescriptor } from '@services/notifications/interface';
@@ -29,27 +30,29 @@ import { type IWikiService, WikiServiceIPCDescriptor } from '@services/wiki/inte
 import { type IWikiEmbeddingService, WikiEmbeddingServiceIPCDescriptor } from '@services/wikiEmbedding/interface';
 import { type IWikiGitWorkspaceService, WikiGitWorkspaceServiceIPCDescriptor } from '@services/wikiGitWorkspace/interface';
 import { type IWindowService, WindowServiceIPCDescriptor } from '@services/windows/interface';
+import { WindowNames } from '@services/windows/WindowProperties';
 import { type IWorkspaceService, WorkspaceServiceIPCDescriptor } from '@services/workspaces/interface';
 import { type IWorkspaceViewService, WorkspaceViewServiceIPCDescriptor } from '@services/workspacesView/interface';
 
 // Create the utility process transport once — all proxies share it.
 const utilityProcessTransport = createDefaultUtilityProcessTransport();
+const wikiDescriptor = (descriptor: Parameters<typeof rendererDescriptor>[0]) => rendererDescriptor(descriptor, WindowNames.view);
 
 // Create service proxies
 export const agentBrowser = createWorkerProxy<WorkerProxy<IAgentBrowserService>>(AgentBrowserServiceIPCDescriptor, Observable, utilityProcessTransport);
 export const agentDefinition = createWorkerProxy<WorkerProxy<IAgentDefinitionService>>(AgentDefinitionServiceIPCDescriptor, Observable, utilityProcessTransport);
 export const agentInstance = createWorkerProxy<WorkerProxy<IAgentInstanceService>>(AgentInstanceServiceIPCDescriptor, Observable, utilityProcessTransport);
-export const auth = createWorkerProxy<WorkerProxy<IAuthenticationService>>(AuthenticationServiceIPCDescriptor, Observable, utilityProcessTransport);
+export const auth = createWorkerProxy<WorkerProxy<IAuthenticationService>>(wikiDescriptor(AuthenticationServiceIPCDescriptor), Observable, utilityProcessTransport);
 export const context = createWorkerProxy<WorkerProxy<IContextService>>(ContextServiceIPCDescriptor, Observable, utilityProcessTransport);
-export const database = createWorkerProxy<WorkerProxy<IDatabaseService>>(DatabaseServiceIPCDescriptor, Observable, utilityProcessTransport);
+export const database = createWorkerProxy<WorkerProxy<IDatabaseService>>(wikiDescriptor(DatabaseServiceIPCDescriptor), Observable, utilityProcessTransport);
 export const deepLink = createWorkerProxy<WorkerProxy<IDeepLinkService>>(DeepLinkServiceIPCDescriptor, Observable, utilityProcessTransport);
-export const externalAPI = createWorkerProxy<WorkerProxy<IExternalAPIService>>(ExternalAPIServiceIPCDescriptor, Observable, utilityProcessTransport);
+export const externalAPI = createWorkerProxy<WorkerProxy<IExternalAPIService>>(wikiDescriptor(ExternalAPIServiceIPCDescriptor), Observable, utilityProcessTransport);
 export const git = createWorkerProxy<WorkerProxy<IGitService>>(GitServiceIPCDescriptor, Observable, utilityProcessTransport);
 export const gitServer = createWorkerProxy<WorkerProxy<IGitServerService>>(GitServerServiceIPCDescriptor, Observable, utilityProcessTransport);
 export const menu = createWorkerProxy<WorkerProxy<IMenuService>>(MenuServiceIPCDescriptor, Observable, utilityProcessTransport);
-export const native = createWorkerProxy<WorkerProxy<INativeService>>(NativeServiceIPCDescriptor, Observable, utilityProcessTransport);
+export const native = createWorkerProxy<WorkerProxy<INativeService>>(wikiDescriptor(NativeServiceIPCDescriptor), Observable, utilityProcessTransport);
 export const notification = createWorkerProxy<WorkerProxy<INotificationService>>(NotificationServiceIPCDescriptor, Observable, utilityProcessTransport);
-export const preference = createWorkerProxy<WorkerProxy<IPreferenceService>>(PreferenceServiceIPCDescriptor, Observable, utilityProcessTransport);
+export const preference = createWorkerProxy<WorkerProxy<IPreferenceService>>(wikiDescriptor(PreferenceServiceIPCDescriptor), Observable, utilityProcessTransport);
 export const sync = createWorkerProxy<WorkerProxy<ISyncService>>(SyncServiceIPCDescriptor, Observable, utilityProcessTransport);
 export const systemPreference = createWorkerProxy<WorkerProxy<ISystemPreferenceService>>(SystemPreferenceServiceIPCDescriptor, Observable, utilityProcessTransport);
 export const theme = createWorkerProxy<WorkerProxy<IThemeService>>(ThemeServiceIPCDescriptor, Observable, utilityProcessTransport);

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as repo from '../agentRepository';
+import * as store from '../conversationEventStore';
+import * as lifecycle from '../conversationLifecycle';
 import { AgentInstanceService } from '../index';
 import * as mcp from '../tools/modelContextProtocol';
 import * as scheduling from '../tools/scheduledTaskManager';
@@ -50,6 +51,8 @@ describe('AgentInstance goal lifecycle', () => {
     Object.assign(service, {
       goalCoordinator: { pauseConversation },
       getDurableAgentRuntime: vi.fn().mockResolvedValue({ cancelAgent }),
+      getLocalNodeId: async () => 'local',
+      agentBrowserService: { getAllTabs: async () => [], tabs$: { observed: false } },
       ensureRepositories: vi.fn(),
       agentInstanceRepository: {
         findOne: vi.fn().mockResolvedValue({ id: 'conversation', closed: false }),
@@ -63,17 +66,22 @@ describe('AgentInstance goal lifecycle', () => {
     const stopHeartbeat = vi.spyOn(scheduling, 'stopHeartbeat').mockImplementation(() => {});
     const cancelTasks = vi.spyOn(scheduling, 'cancelTasksForAgent').mockResolvedValue(undefined);
     const cleanupMCP = vi.spyOn(mcp, 'cleanupMCPClient').mockResolvedValue(undefined);
-    const deleteAgent = vi.spyOn(repo, 'deleteAgent').mockResolvedValue(undefined);
+    const metadata = vi.spyOn(lifecycle, 'localLifecycle').mockResolvedValue({ conversationId: 'conversation', lifecycle: undefined });
+    const append = vi.spyOn(store, 'appendLocalConversationEventsInTransaction').mockResolvedValue([]);
     try {
       await service[method]('conversation');
       expect(pauseConversation).toHaveBeenCalledWith('conversation');
       expect(order).toEqual(['pause', 'cancel']);
-      if (method !== 'cancelAgent') expect(deleteAgent).toHaveBeenCalledOnce();
+      if (method !== 'cancelAgent') {
+        expect(append.mock.calls[0][1]).toMatchObject([{ patch: { lifecycle: { state: 'trash' } } }]);
+        expect(cancelTasks).toHaveBeenCalledWith('conversation');
+      }
     } finally {
       stopHeartbeat.mockRestore();
       cancelTasks.mockRestore();
       cleanupMCP.mockRestore();
-      deleteAgent.mockRestore();
+      metadata.mockRestore();
+      append.mockRestore();
     }
   });
 

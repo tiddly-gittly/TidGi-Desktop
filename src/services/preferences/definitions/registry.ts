@@ -3,6 +3,7 @@ import { aiAgentSection } from './aiAgent';
 import { customPreferenceFieldSchemas } from './customPreferenceFields';
 import { defaultModelsSection } from './defaultModels';
 import { developersSection } from './developers';
+import { devicesSection } from './devices';
 import { downloadsSection } from './downloads';
 import { externalAPISection } from './externalAPI';
 import { generalSection } from './general';
@@ -41,6 +42,7 @@ export const allSections: ISectionDefinition[] = [
   externalAPISection,
   defaultModelsSection,
   aiAgentSection,
+  devicesSection,
   notificationsSection,
   systemSection,
   languagesSection,

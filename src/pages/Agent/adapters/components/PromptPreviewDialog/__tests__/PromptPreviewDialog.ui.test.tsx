@@ -7,11 +7,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import { useAgentFrameworkConfigManagement } from '@/windows/Preferences/sections/ExternalAPI/useAgentFrameworkConfigManagement';
-import { ThemeProvider } from '@mui/material/styles';
+import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { lightTheme } from '@services/theme/defaultTheme';
 import { getBuiltinLoopProfiles, PromptPreviewAuditSessionStore } from 'memeloop';
 import type { PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
+import { useSyncExternalStore } from 'react';
 
+import { createDesktopPromptPreviewController, type DesktopPromptPreviewBridge } from '../../../DesktopPromptPreviewController';
 import { PromptPreviewDialog, togglePromptPreviewPane } from '../index';
 import { PreviewTabsView } from '../PreviewTabsView';
 
@@ -97,6 +99,104 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
     expect(controller.generate).toHaveBeenCalledOnce();
   });
 
+  it('switches between the draft and a read-only capture, without falling back when the capture disappears', async () => {
+    const user = userEvent.setup();
+    const live = auditExecution();
+    const last = auditExecution('last');
+    for (const audit of [live, last]) {
+      audit.initialPage.items[0].promptPath = [{ id: 'system', caption: 'System prompt', fieldPaths: ['prompts', 'system'] }];
+    }
+    const prepare = vi.fn<DesktopPromptPreviewBridge['preparePromptPreviewExecutionModelRequest']>()
+      .mockResolvedValueOnce(live)
+      .mockResolvedValueOnce(last)
+      .mockResolvedValueOnce(auditExecution())
+      .mockRejectedValueOnce(new Error('prompt_preview_last_request_unavailable'));
+    const release = vi.fn();
+    const controller = createDesktopPromptPreviewController({
+      bridge: { preparePromptPreviewExecutionModelRequest: prepare, cancelPromptPreview: vi.fn() },
+      createRequestId: () => `request-ui-${prepare.mock.calls.length}`,
+      previewClient: {
+        generatePreview: vi.fn(),
+        getAuditPage: vi.fn(),
+        getAuditDetail: vi.fn(),
+        releaseAuditSession: release,
+      },
+    });
+    controller.open();
+    const select = vi.spyOn(controller, 'setFormFieldsToScrollTo');
+    function ConnectedPreview() {
+      const state = useSyncExternalStore(listener => controller.subscribe(listener), () => controller.getState());
+      return (
+        <PromptPreviewDialog
+          agentId='conversation'
+          agentDefinitionId='definition'
+          state={state}
+          controller={controller}
+          inputText='draft'
+          open
+          onClose={vi.fn()}
+        />
+      );
+    }
+    // The shared jsdom setup stubs document.body.addEventListener, preventing React portal events.
+    const theme = createTheme(lightTheme, {
+      components: { MuiDialog: { defaultProps: { container: () => document.getElementById('preview-portal') } } },
+    });
+    render(
+      <ThemeProvider theme={theme}>
+        <div id='preview-portal' />
+        <ConnectedPreview />
+      </ThemeProvider>,
+    );
+    const nextButton = screen.getByRole('button', { name: 'Prompt.NextRequest' });
+    const lastButton = screen.getByRole('button', { name: 'Prompt.LastRequest' });
+    expect(nextButton).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('current unsent input')).toBeVisible();
+    expect(screen.getByText('Prompt.NextRequestDescription')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Prompt.Edit' }));
+    expect(select).toHaveBeenCalledWith(['prompts', 'system']);
+    expect(screen.getByRole('switch', { name: 'Prompt.ShowEditor' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Preference.SaveToDefinition' })).toBeVisible();
+    await user.click(lastButton);
+    expect(await screen.findByText('previously sent input')).toBeVisible();
+    expect(screen.getByText('Prompt.LastRequestDescription')).toBeVisible();
+    expect(screen.queryByText('Prompt.NextRequestDescription')).not.toBeInTheDocument();
+    expect(screen.queryByText('current unsent input')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Prompt.LastUpdated/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Prompt.ShowPreview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Prompt.ShowEditor' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('save-to-definition-button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Prompt.Edit' })).not.toBeInTheDocument();
+    expect(prepare.mock.calls[1][0]).toEqual({ requestId: 'request-ui-1', conversationId: 'conversation', source: 'last-request' });
+    await user.click(nextButton);
+    expect(await screen.findByText('current unsent input')).toBeVisible();
+    expect(screen.getByRole('switch', { name: 'Prompt.ShowPreview' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Prompt.ShowEditor' })).toBeChecked();
+    expect(prepare.mock.calls[2][0]).toEqual({ requestId: 'request-ui-2', conversationId: 'conversation', inputText: 'draft' });
+    expect(release).toHaveBeenCalledWith({ sessionId: last.sessionId, expectedRevision: last.revision });
+    await user.click(lastButton);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Prompt.LastRequestUnavailable');
+    expect(lastButton).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('prompt-preview-execution-audit')).not.toBeInTheDocument();
+    expect(prepare).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    { historical: true, lastRequestUnavailable: false, message: 'Prompt.LastRequestFailed' },
+    { historical: true, lastRequestUnavailable: undefined, message: 'Prompt.LastRequestFailed' },
+    { historical: false, lastRequestUnavailable: false, message: 'Prompt.Progress.Error' },
+  ])('shows a read error instead of missing history for $message (missing: $lastRequestUnavailable)', ({ historical, lastRequestUnavailable, message }) => {
+    const state = previewState({ currentStep: 'error', lastRequestUnavailable });
+    render(
+      <TestWrapper>
+        <PreviewTabsView isFullScreen={false} historical={historical} state={state} controller={previewController()} />
+      </TestWrapper>,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByText('Prompt.LastRequestUnavailable')).not.toBeInTheDocument();
+  });
+
   it('should render dialog when open=true', async () => {
     const controller = previewController();
     const onClose = vi.fn();
@@ -119,8 +219,8 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
       </TestWrapper>,
     );
 
-    // Check dialog title is visible
-    expect(screen.getByText('Prompt.Preview')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Prompt.Preview' })).toBeVisible();
+    expect(screen.queryByText('Prompt.Preview')).not.toBeInTheDocument();
 
     let previewSwitch = screen.getByRole('switch', { name: 'Prompt.ShowPreview' });
     let editorSwitch = screen.getByRole('switch', { name: 'Prompt.ShowEditor' });
@@ -258,6 +358,66 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
     expect(exactRequest).toHaveTextContent('responses');
   });
 
+  it('localizes built-in paths and inline sources without changing request text, custom captions or editor IDs', async () => {
+    const user = userEvent.setup();
+    const controller = previewController();
+    const audit = auditExecution();
+    const item = audit.initialPage.items[0];
+    item.source = 'prompt';
+    item.promptPath = [{ id: 'builtin-system', fieldPaths: ['prompts', 'builtin-system'] }];
+    item.inlineSources = [
+      { id: 'workspaces-list-default', depth: 1, caption: 'Available Workspaces' },
+      { id: 'ask-question-tool-list-123', depth: 1, caption: 'Ask Question Tools' },
+      { id: 'spawnAgent-tool-list-123', depth: 1, caption: 'My delegated tasks' },
+      { id: 'custom', depth: 1, caption: 'Goal' },
+    ];
+    item.preview = 'builtin-system: Available Workspaces';
+    const original = structuredClone(item);
+    const state = previewState({ result: { flatPrompts: [], processedPrompts: [], audit } });
+    render(
+      <TestWrapper>
+        <PreviewTabsView isFullScreen={false} state={state} controller={controller} />
+      </TestWrapper>,
+    );
+    expect(screen.getByText('Schema.WorkspacesList.Title')).toBeVisible();
+    expect(screen.getByText('Prompt.BuiltinSource.AskQuestion')).toBeVisible();
+    expect(screen.getByText('My delegated tasks')).toBeVisible();
+    expect(screen.getByText('Goal')).toBeVisible();
+    expect(screen.getByText('builtin-system: Available Workspaces')).toBeVisible();
+    const system = screen.getByText('Prompt.AuditSource.System');
+    await user.click(within(system).getByRole('button', { name: 'Prompt.Edit' }));
+    expect(controller.setFormFieldsToScrollTo).toHaveBeenCalledWith(['prompts', 'builtin-system']);
+    expect(item).toEqual(original);
+  });
+
+  it('also localizes later history pages and preserves a renamed built-in system prompt', async () => {
+    const user = userEvent.setup();
+    const controller = previewController();
+    const audit = auditExecution('last');
+    const page = audit.initialPage;
+    page.hasMoreAfter = true;
+    page.nextCursor = 'next';
+    page.totalEntries += 1;
+    const later = {
+      ...page.items[0],
+      entryId: 'later',
+      entryIndex: page.items.length,
+      promptPath: [{ id: 'builtin-system', caption: 'My system rules' }],
+      inlineSources: [{ id: 'builtin:goal', caption: 'Goal', depth: 1 }],
+    };
+    vi.mocked(controller.getAuditPage).mockResolvedValueOnce({ ...page, hasMoreAfter: false, items: [later] });
+    const state = previewState({ result: { flatPrompts: [], processedPrompts: [], audit } });
+    render(
+      <TestWrapper>
+        <PreviewTabsView isFullScreen={false} historical state={state} controller={controller} />
+      </TestWrapper>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Prompt.NextPage' }));
+    expect(await screen.findByText('Prompt.BuiltinSource.Goal')).toBeVisible();
+    expect(screen.getByText('My system rules')).toBeVisible();
+    expect(later.inlineSources[0].caption).toBe('Goal');
+  });
+
   it('groups generated tool prompts in an expandable tree and forwards the selected editor path', async () => {
     const user = userEvent.setup();
     const controller = previewController();
@@ -325,10 +485,10 @@ function previewController(): PromptPreviewController {
   } as unknown as PromptPreviewController;
 }
 
-function auditExecution() {
+function auditExecution(source: 'next' | 'last' = 'next') {
   const store = new PromptPreviewAuditSessionStore({
-    createSessionId: () => 'session-ui',
-    createRevision: () => 'revision-ui',
+    createSessionId: () => `session-ui-${source}`,
+    createRevision: () => `revision-ui-${source}`,
   });
   const execution = store.createSession({
     request: {
@@ -341,7 +501,7 @@ function auditExecution() {
         { role: 'assistant', content: 'durable compaction one' },
         { role: 'user', content: 'historical user turn' },
         { role: 'assistant', content: 'historical assistant turn' },
-        { role: 'user', content: 'current unsent input' },
+        { role: 'user', content: source === 'last' ? 'previously sent input' : 'current unsent input' },
       ],
     },
     sources: [
@@ -349,7 +509,7 @@ function auditExecution() {
       'context-compaction-summary',
       'conversation-message',
       'conversation-message',
-      'preview-input',
+      source === 'last' ? 'conversation-message' : 'preview-input',
     ],
     compactionSummaryCount: 2,
   });

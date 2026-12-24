@@ -19,6 +19,7 @@ import {
   conversationEventToMessage,
   type ConversationMessagePayload,
   createAtomicAgentRetryEventDrafts,
+  type MemeLoopRunHandle,
 } from 'memeloop';
 import type { DataSource, EntityManager, Repository } from 'typeorm';
 import { In, LessThan } from 'typeorm';
@@ -235,6 +236,23 @@ export class DesktopAgentRunStateStore implements AtomicAgentRetryStore {
 
   public async hasActiveConversationRun(conversationId: string): Promise<boolean> {
     return (await this.repository().findOne({ where: { conversationId, state: In([...ACTIVE_STATES]) }, select: { runId: true } })) !== null;
+  }
+
+  public async getActiveRunHandle(conversationId: string, definitionId: string, requestPeerId: string): Promise<MemeLoopRunHandle | undefined> {
+    assertIdentifier(conversationId, 'conversationId');
+    assertIdentifier(definitionId, 'definitionId');
+    assertIdentifier(requestPeerId, 'requestPeerId');
+    // Scope before limiting: listActive() is a bounded, global recovery page.
+    const run = await this.repository().createQueryBuilder('run')
+      .select(['run.runId', 'run.requestId', 'run.turnId'])
+      .where({ conversationId, definitionId, requestPeerId, state: In([...ACTIVE_STATES]) })
+      .orderBy("CASE run.state WHEN 'running' THEN 0 WHEN 'accepted' THEN 1 ELSE 2 END", 'ASC')
+      .addOrderBy('run.acceptedAt', 'ASC')
+      .addOrderBy('run.runId', 'ASC')
+      .limit(1)
+      .getOne();
+    if (!run) return undefined;
+    return { conversationId, runId: run.runId, requestId: run.requestId, turnId: run.turnId, state: 'accepted' };
   }
 
   public async listActive(): Promise<AgentRunRecord[]> {

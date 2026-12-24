@@ -769,6 +769,15 @@ describe('Desktop canonical conversation event store', () => {
         },
         summary: { turnId: 'rank-summary-turn', content: 'bounded summary' },
       },
+      {
+        kind: 'omitted',
+        eventId: 'rank-local-tool',
+        conversationId: 'conversation',
+        originNodeId: 'rank-control',
+        originSequence: 4,
+        lamportClock: 10_003,
+        timestamp: 52,
+      },
     ]);
     const [integrity] = await dataSource.query<Array<{ checkpoints: number; mismatches: number }>>(
       `WITH ranked AS (
@@ -1249,7 +1258,7 @@ describe('Desktop canonical conversation event store', () => {
     expect((await dataSource.getRepository(AgentInstanceEntity).findOneByOrFail({ id: 'conversation' })).name).toBe('high');
   });
 
-  it('materializes a remote send default once and keeps unrelated instance settings through a rebuild', async () => {
+  async function modelService() {
     const { AgentInstanceService } = await import('../index');
     const service = Object.create(AgentInstanceService.prototype) as InstanceType<typeof AgentInstanceService>;
     const selection = { providerId: 'preset', modelId: 'logical', parameters: { temperature: 0.2 } };
@@ -1265,6 +1274,26 @@ describe('Desktop canonical conversation event store', () => {
       agentBrowserService: { tabs$: { observed: false } },
       notifyAgentUpdate: vi.fn(),
     });
+    return { service, getAIConfig, selection };
+  }
+
+  it('persists model changes from IPC callers with absent optional fields and rejects invalid values', async () => {
+    const { service } = await modelService();
+    const model = { providerId: 'new-account', modelId: 'GLM' };
+    const selected = { ...model, ownerPeerId: 'desktop' };
+    await service.updateAgent('conversation', { modelConfig: { ...selected, parameters: undefined } });
+    expect((await service.getAgentMetadata('conversation'))?.modelConfig).toStrictEqual(selected);
+
+    const parameters = { temperature: 0, topP: 0.5 };
+    await service.updateAgent('conversation', { modelConfig: { ...model, ownerPeerId: undefined, parameters: { ...parameters, reasoningEffort: undefined } } });
+    await expect(service.updateAgent('conversation', { modelConfig: { ...model, parameters: { temperature: NaN } } })).rejects.toThrow();
+    await rebuildConversationEventProjection(dataSource, 'conversation');
+    expect((await service.getAgentMetadata('conversation'))?.modelConfig).toStrictEqual({ ...model, parameters });
+    expect((await getConversationMeta(dataSource, 'desktop', 'conversation'))?.instanceDelta?.modelConfig).toStrictEqual({ ...model, parameters });
+  });
+
+  it('materializes a remote send default once and keeps unrelated instance settings through a rebuild', async () => {
+    const { service, getAIConfig, selection } = await modelService();
     await appendLocalConversationEvent(dataSource, {
       kind: 'metadataPatch',
       eventId: 'metadata:unrelated',

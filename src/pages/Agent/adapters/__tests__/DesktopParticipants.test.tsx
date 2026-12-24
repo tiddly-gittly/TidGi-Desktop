@@ -5,11 +5,13 @@ import React from 'react';
 import { EMPTY, type Observable, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDesktopAvatarThumbnail, pickDesktopAvatar } from '../desktopAvatarUpload';
+import { loadDesktopCanonicalMessage } from '../DesktopMessageContent';
 import { openDesktopToolConversation } from '../openToolConversation';
 import { useParticipantDraftStore } from '../participantDraftStore';
 import { useDesktopParticipants } from '../useDesktopParticipants';
 vi.mock('@/services/auth/hooks', () => ({ useUserInfoObservable: () => ({ userName: 'Alice' }) }));
 vi.mock('../desktopAvatarUpload', () => ({ pickDesktopAvatar: vi.fn(), createDesktopAvatarThumbnail: vi.fn() }));
+vi.mock('../DesktopMessageContent', () => ({ loadDesktopCanonicalMessage: vi.fn() }));
 vi.mock('../openToolConversation', () => ({ openDesktopToolConversation: vi.fn() }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, values?: Record<string, string>) => key + (values?.name ? ':' + values.name : '') }) }));
 const agent = { id: 'current', name: 'Current conversation' } as AgentRuntimeView;
@@ -55,6 +57,41 @@ beforeEach(() => {
 });
 
 describe('Desktop participant binding', () => {
+  it('copies the visible name, current conversation, message anchor and full text on demand', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const { result } = renderHook(() => useDesktopParticipants('current', agent, [message]));
+      await waitFor(() => {
+        expect(result.current.participants.byConversationId?.current).toBeDefined();
+      });
+      const participants = result.current.participants;
+      expect(participants.canOpen?.(participants.agent!)).toBe(false);
+      expect(participants.canOpen?.(participants.user!)).toBe(true);
+      const copy = participants.onCopyMessageAction!;
+      const context = { conversationId: 'current', messageId: message.messageId, signal: new AbortController().signal };
+      await copy({ ...context, action: 'copy-name', text: '小柚' });
+      await copy({ ...context, action: 'copy-conversation-link' });
+      await copy({ ...context, action: 'copy-message-link' });
+      await copy({ ...context, action: 'copy-message', text: message.content });
+      expect(loadDesktopCanonicalMessage).not.toHaveBeenCalled();
+      vi.mocked(loadDesktopCanonicalMessage).mockResolvedValueOnce({ ...message, content: 'Full text', parts: [{ type: 'text', text: 'Full text' }] });
+      await copy({ ...context, action: 'copy-message' });
+      await expect(copy({ ...context, action: 'copy-message', signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+      expect(loadDesktopCanonicalMessage).toHaveBeenCalledOnce();
+      expect(writeText.mock.calls.flat()).toEqual([
+        '小柚',
+        'tidgi-test://agent?conversationId=current',
+        'tidgi-test://agent?conversationId=current&messageId=reply',
+        'A reply',
+        'Full text',
+      ]);
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
   it('shares visible tool targets with inbox identities and releases only unused targets', async () => {
     const inbox = {
       ...message,

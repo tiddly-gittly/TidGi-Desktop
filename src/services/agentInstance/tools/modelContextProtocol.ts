@@ -6,9 +6,11 @@
  * Each agent instance creates its own MCP client connection(s).
  * Connections are managed per-instance and cleaned up when the agent closes.
  */
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { Client } from '@modelcontextprotocol/sdk/client';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { container } from '@services/container';
 import { t } from '@services/libs/i18n/placeholder';
 import { logger } from '@services/libs/log';
@@ -17,6 +19,11 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import { assertPortableLlmJsonValue, type PortableLlmJsonValue, type ToolExecutionResult } from 'memeloop';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
+
+const DEFAULT_SETUP_SECONDS = 30;
+// SDK v1 always starts a timer (60s if omitted). Zero and Infinity both fire
+// immediately in Node. Use its longest safe *idle* interval, renewed on progress.
+const SDK_IDLE_TIMEOUT_MS = 2_147_483_647;
 
 /**
  * Model Context Protocol Parameter Schema
@@ -42,10 +49,13 @@ export const ModelContextProtocolParameterSchema = z.object({
     title: 'Server URL (HTTP)',
     description: 'URL for an MCP Streamable HTTP endpoint (for example http://localhost:3001/mcp)',
   }),
-  /** Timeout for MCP operations in seconds */
-  timeoutSecond: z.number().optional().default(30).meta({
+  timeoutSecond: z.number().optional().meta({
     title: t('Schema.MCP.TimeoutSecondTitle'),
     description: t('Schema.MCP.TimeoutSecond'),
+  }),
+  toolTimeoutSecond: z.number().positive().optional().meta({
+    title: t('Schema.MCP.ToolTimeoutSecondTitle'),
+    description: t('Schema.MCP.ToolTimeoutSecond'),
   }),
   /** Position for tool list injection */
   toolListPosition: z.object({
@@ -67,15 +77,26 @@ export function getModelContextProtocolParameterSchema() {
   return ModelContextProtocolParameterSchema;
 }
 
+function isBuiltinHost(config: ModelContextProtocolParameter, definitionId: string): boolean {
+  return !config.command && definitionId.startsWith('memeloop:') && config.serverUrl === 'http://127.0.0.1:38385/mcp';
+}
+
+function toolTimeoutMs(config: ModelContextProtocolParameter, definitionId: string): number | undefined {
+  if (config.toolTimeoutSecond !== undefined) return config.toolTimeoutSecond * 1000;
+  // MemeLoop ships timeoutSecond: 30 in its host profiles, even before a
+  // user sets any limit. Preserve other explicit legacy limits, including
+  // 30s for external servers, and allow an explicit 30s via toolTimeoutSecond.
+  if (config.timeoutSecond === undefined) return undefined;
+  if (config.timeoutSecond === DEFAULT_SETUP_SECONDS && config.useHostServer !== false && isBuiltinHost(config, definitionId)) return undefined;
+  return Math.max(1, config.timeoutSecond) * 1000;
+}
+
 export async function resolveMCPHostConnection(
   config: ModelContextProtocolParameter,
   definitionId: string,
   getPreferences: () => Pick<IPreferenceService, 'get'>,
 ): Promise<{ config: ModelContextProtocolParameter; token?: string } | undefined> {
-  const useHost = config.useHostServer === true || (
-    config.useHostServer === undefined && !config.command &&
-    definitionId.startsWith('memeloop:') && config.serverUrl === 'http://127.0.0.1:38385/mcp'
-  );
+  const useHost = config.useHostServer === true || (config.useHostServer === undefined && isBuiltinHost(config, definitionId));
   if (!useHost) return { config };
   const preferences = getPreferences();
   if (!await preferences.get('mcpServerEnabled')) return undefined;
@@ -89,19 +110,9 @@ interface MCPClientState {
   connectionKey: string;
   /** Available tools from the MCP server */
   tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>;
-  /** Client connection (lazy-loaded to avoid import issues if SDK not installed) */
-  client: {
-    callTool: (parameters: {
-      name: string;
-      arguments: Record<string, unknown>;
-    }) => Promise<{ content: unknown[] }>;
-    close: () => Promise<void>;
-  };
-  /** Transport */
-  transport: unknown;
+  client: Client;
   /** Whether the client is connected */
   connected: boolean;
-  timeoutMs: number;
 }
 
 function normalizeMCPInputSchema(value: unknown): Record<string, PortableLlmJsonValue> {
@@ -125,22 +136,41 @@ export function createMCPModelToolDefinitions(
 
 const clientStates = new Map<string, MCPClientState>();
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, operation: string): Promise<T> {
+async function runMCPRequest<T>(
+  operation: string,
+  signal: AbortSignal | undefined,
+  timeoutMs: number | undefined,
+  request: (options: RequestOptions) => Promise<T>,
+): Promise<T> {
+  signal?.throwIfAborted();
+  // Scope the SDK's abort listener to this request. A later stop must not
+  // send cancellation notifications for completed calls on the same client.
+  const controller = new AbortController();
+  const stop = () => {
+    controller.abort(signal?.reason);
+  };
+  signal?.addEventListener('abort', stop, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => {
-            reject(new Error(`${operation} timed out after ${timeoutMs}ms`));
-          },
-          timeoutMs,
-        );
-      }),
-    ]);
+    // Transport startup precedes the SDK's initialize request and timer.
+    const cancelled = new Promise<never>((_resolve, reject) => {
+      controller.signal.addEventListener('abort', () => {
+        const reason: unknown = controller.signal.reason;
+        reject(reason instanceof Error ? reason : new DOMException('MCP request cancelled', 'AbortError'));
+      }, { once: true });
+    });
+    if (timeoutMs !== undefined) {
+      timer = setTimeout(() => {
+        controller.abort(new Error(`${operation} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    }
+    const options: RequestOptions = timeoutMs === undefined
+      ? { signal: controller.signal, timeout: SDK_IDLE_TIMEOUT_MS, resetTimeoutOnProgress: true, onprogress: () => {} }
+      : { signal: controller.signal, timeout: timeoutMs };
+    return await Promise.race([cancelled, request(options)]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
   }
 }
 
@@ -148,13 +178,19 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, operation:
  * Try to connect to MCP server and list available tools.
  * Returns tool list on success, empty array on failure.
  */
-async function connectAndListTools(config: ModelContextProtocolParameter, agentId: string, connectionKey: string, token?: string): Promise<MCPClientState['tools']> {
+async function connectAndListTools(
+  config: ModelContextProtocolParameter,
+  agentId: string,
+  connectionKey: string,
+  signal?: AbortSignal,
+  token?: string,
+): Promise<MCPClientState['tools']> {
   const client = new Client({ name: 'TidGi-Agent', version: '1.0.0' }, { capabilities: {} });
   try {
-    let transport: unknown;
+    let transport: Transport;
 
     if (config.command) {
-      transport = new StdioClientTransport({ command: config.command, args: config.args ?? [] });
+      transport = new StdioClientTransport({ command: config.command, args: config.args ?? [] }) as Transport;
     } else if (config.serverUrl) {
       const serverURL = new URL(config.serverUrl);
       transport = new StreamableHTTPClientTransport(serverURL, token ? { requestInit: { headers: { Authorization: `Bearer ${token}` } } } : undefined);
@@ -163,11 +199,12 @@ async function connectAndListTools(config: ModelContextProtocolParameter, agentI
       return [];
     }
 
-    const timeoutMs = Math.max(1, config.timeoutSecond ?? 30) * 1000;
-    await withTimeout(client.connect(transport), timeoutMs, 'MCP connection');
+    const timeoutMs = Math.max(1, config.timeoutSecond ?? DEFAULT_SETUP_SECONDS) * 1000;
+    await runMCPRequest('MCP connection', signal, timeoutMs, options => client.connect(transport, options));
 
     // List available tools
-    const toolsResult = await withTimeout(client.listTools(), timeoutMs, 'MCP tool discovery');
+    const toolsResult = await runMCPRequest('MCP tool discovery', signal, timeoutMs, options => client.listTools(undefined, options));
+    signal?.throwIfAborted();
     const tools = (toolsResult.tools ?? []).map((t: { name: string; description?: string; inputSchema?: Record<string, unknown> }) => ({
       name: t.name,
       description: t.description,
@@ -177,17 +214,15 @@ async function connectAndListTools(config: ModelContextProtocolParameter, agentI
     clientStates.set(agentId, {
       connectionKey,
       tools,
-      client: client as MCPClientState['client'],
-      transport,
+      client,
       connected: true,
-      timeoutMs,
     });
 
     logger.info('MCP connected', { agentId, toolCount: tools.length, tools: tools.map((t: { name: string }) => t.name) });
     return tools;
   } catch (error) {
     if (client.close) await client.close().catch(() => undefined);
-    logger.error('MCP connection failed', { error, agentId });
+    if (!signal?.aborted) logger.error('MCP connection failed', { error, agentId });
     return [];
   }
 }
@@ -195,17 +230,24 @@ async function connectAndListTools(config: ModelContextProtocolParameter, agentI
 /**
  * Call an MCP tool via the connected client.
  */
-async function callMCPTool(agentId: string, toolName: string, arguments_: Record<string, unknown>): Promise<ToolExecutionResult> {
+async function callMCPTool(
+  agentId: string,
+  toolName: string,
+  arguments_: Record<string, unknown>,
+  signal: AbortSignal | undefined,
+  timeoutMs: number | undefined,
+): Promise<ToolExecutionResult | undefined> {
   const state = clientStates.get(agentId);
   if (!state?.connected || !state.client) {
     return { success: false, error: 'MCP client not connected. Reconnect needed.' };
   }
 
   try {
-    const result = await withTimeout(
-      state.client.callTool({ name: toolName, arguments: arguments_ }),
-      state.timeoutMs,
+    const result = await runMCPRequest(
       `MCP tool "${toolName}"`,
+      signal,
+      timeoutMs,
+      options => state.client.callTool({ name: toolName, arguments: arguments_ }, undefined, options),
     );
     const contentParts = (result.content ?? []) as Array<{ type: string; text?: string }>;
     const textContent = contentParts
@@ -213,10 +255,14 @@ async function callMCPTool(agentId: string, toolName: string, arguments_: Record
       .map((c) => c.text)
       .join('\n');
 
-    return { success: true, data: textContent || JSON.stringify(result.content), metadata: { toolName } };
+    const output = textContent || JSON.stringify(result.content);
+    return result.isError
+      ? { success: false, error: output, metadata: { toolName } }
+      : { success: true, data: output, metadata: { toolName } };
   } catch (error) {
+    if (signal?.aborted) return undefined;
     state.connected = false;
-    clientStates.delete(agentId);
+    if (clientStates.get(agentId) === state) clientStates.delete(agentId);
     await state.client.close().catch(() => undefined);
     return { success: false, error: `MCP tool "${toolName}" failed: ${error instanceof Error ? error.message : String(error)}` };
   }
@@ -251,7 +297,8 @@ export const mcpDefinition = defineDesktopTool({
 
   async onProcessPrompts({ config, agentFrameworkContext, injectContent, registerModelTool }) {
     const agentId = agentFrameworkContext?.agent?.id;
-    if (!agentId) return;
+    const signal = agentFrameworkContext?.operationSignal;
+    if (!agentId || signal?.aborted) return;
     const connection = await resolveMCPHostConnection(
       config,
       agentFrameworkContext.agent.agentDefId,
@@ -262,6 +309,7 @@ export const mcpDefinition = defineDesktopTool({
       return;
     }
     const { config: effectiveConfig, token } = connection;
+    if (signal?.aborted) return;
     // This value stays in process memory and is never logged or persisted.
     const connectionKey = JSON.stringify([effectiveConfig.command, effectiveConfig.args, effectiveConfig.serverUrl, token]);
 
@@ -272,12 +320,12 @@ export const mcpDefinition = defineDesktopTool({
       state = undefined;
     }
     if (!state?.connected) {
-      const tools = await connectAndListTools(effectiveConfig, agentId, connectionKey, token);
+      const tools = await connectAndListTools(effectiveConfig, agentId, connectionKey, signal, token);
       state = clientStates.get(agentId);
       if (!tools.length) return;
     }
 
-    if (!state?.tools.length) return;
+    if (!state?.tools.length || signal?.aborted) return;
 
     for (const tool of createMCPModelToolDefinitions(state.tools)) registerModelTool(tool);
 
@@ -292,15 +340,19 @@ export const mcpDefinition = defineDesktopTool({
     }
   },
 
-  async onResponseComplete({ toolCall, addToolResult, agentFrameworkContext, hooks, requestId, yieldToSelf }) {
+  async onResponseComplete({ config, toolCall, addToolResult, agentFrameworkContext, hooks, requestId, yieldToSelf }) {
     if (!toolCall || !toolCall.found || !toolCall.toolId.startsWith('mcp-')) return;
 
+    const signal = agentFrameworkContext.operationSignal;
+    if (signal?.aborted) return;
     const agentId = agentFrameworkContext.agent.id;
     const mcpToolName = toolCall.toolId.replace(/^mcp-/, '');
 
     logger.debug('Executing MCP tool', { agentId, mcpToolName });
 
-    const result = await callMCPTool(agentId, mcpToolName, toolCall.parameters ?? {});
+    const timeoutMs = config && toolTimeoutMs(config, agentFrameworkContext.agent.agentDefId);
+    const result = await callMCPTool(agentId, mcpToolName, toolCall.parameters ?? {}, signal, timeoutMs);
+    if (!result || signal?.aborted) return;
 
     addToolResult({
       toolName: toolCall.toolId,
@@ -317,6 +369,6 @@ export const mcpDefinition = defineDesktopTool({
       toolInfo: { toolId: toolCall.toolId, parameters: toolCall.parameters ?? {}, originalText: toolCall.originalText },
       requestId,
     });
-    yieldToSelf();
+    if (!signal?.aborted) yieldToSelf();
   },
 });

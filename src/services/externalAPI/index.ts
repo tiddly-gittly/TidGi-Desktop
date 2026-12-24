@@ -4,18 +4,23 @@ import { nanoid } from 'nanoid';
 import path from 'node:path';
 import { BehaviorSubject } from 'rxjs';
 
+import type { IAgentInstanceService } from '@services/agentInstance/interface';
+import { isWikiModelProviderId, WikiModelProviderDirectory } from '@services/agentInstance/wikiExtensions/providersDirectory';
+import { container } from '@services/container';
 import type { IDatabaseService } from '@services/database/interface';
 import { ExternalAPICallType, ExternalAPILogEntity, RequestMetadata, ResponseMetadata } from '@services/database/schema/externalAPILog';
+import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import { getLocalAuthStore } from '@services/libs/authFileStore';
 import { logger } from '@services/libs/log';
 import type { IPreferenceService } from '@services/preferences/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
+import type { IWikiService } from '@services/wiki/interface';
+import type { IWorkspaceService } from '@services/workspaces/interface';
 import {
   assertPortableLlmRequest,
   assertPortableLlmStreamPart,
   type ModelAssignments,
   type ModelCatalogManager,
-  type ModelCatalogModel,
   type ModelCatalogResolution,
   normalizeModelAssignments,
   normalizeProviderAccountConfig,
@@ -32,7 +37,16 @@ import { resolveProviderModelRoute } from './callProviderAPI';
 import { generateSpeechFromProvider } from './callSpeechAPI';
 import { generateTranscriptionFromProvider } from './callTranscriptionsAPI';
 import { extractErrorDetails } from './errorHandlers';
-import type { AIEmbeddingResponse, AIImageGenerationResponse, AISpeechResponse, AITranscriptionResponse, IExternalAPIService } from './interface';
+import type {
+  AIEmbeddingResponse,
+  AIImageGenerationResponse,
+  AISpeechResponse,
+  AITranscriptionResponse,
+  IExternalAPIService,
+  WikiModelProvider,
+  WikiModelProviderBindingResult,
+} from './interface';
+import { modelOptionsForAssignment } from './modelAssignments';
 import { discoverOfficialModelIds, mergeDiscoveredProviderRoutes } from './officialModels';
 import { createDesktopModelCatalogManager } from './providerCatalog';
 import { hasUsableProviderCredential, hasUsableProviderCredentialReference } from './providerCredentials';
@@ -60,6 +74,7 @@ export class ExternalAPIService implements IExternalAPIService {
   private activeRequests: Map<string, AbortController> = new Map();
   private settingsLoaded = false;
   private modelCatalogManager: ModelCatalogManager | undefined;
+  private wikiBindingReview?: { conversationId: string; providerId: string; result: Promise<WikiModelProviderBindingResult> };
 
   private userSettings: ProviderAccountSettings = {
     accounts: [],
@@ -120,7 +135,7 @@ export class ExternalAPIService implements IExternalAPIService {
   }
 
   private getPublicProviderAccounts(): ProviderAccountConfig[] {
-    return [...this.userSettings.accounts];
+    return this.userSettings.accounts.filter(account => !isWikiModelProviderId(account.providerId));
   }
 
   private getRuntimeProviderAccount(providerId: string): [ProviderAccountConfig, string] | undefined {
@@ -144,72 +159,16 @@ export class ExternalAPIService implements IExternalAPIService {
     const accounts = this.userSettings.accounts;
     let configChanged = false;
 
-    const allModels: Array<{
-      account: ProviderAccountConfig;
-      model: ModelCatalogModel | undefined;
-      modelId: string;
-    }> = [];
-    for (const account of accounts) {
-      if (
-        account.enabled === false ||
-        !hasUsableProviderCredentialReference(account)
-      ) continue;
-      for (const route of account.models) {
-        const model = account.catalogProvider?.models.find(candidate => candidate.id === route.modelId || candidate.id === route.wireModelId);
-        allModels.push({ account, model, modelId: route.modelId });
-      }
-    }
-
-    for (const { account, model, modelId } of allModels) {
-      const selection = { providerId: account.providerId, modelId };
-      if (
-        isCatalogModelCapability(model, 'language') &&
-        (!defaultConfig.default?.modelId || !defaultConfig.default?.providerId)
-      ) {
-        defaultConfig.default = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default language model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'embedding') &&
-        (!defaultConfig.embedding?.modelId || !defaultConfig.embedding?.providerId)
-      ) {
-        defaultConfig.embedding = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default embedding model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'speech') &&
-        (!defaultConfig.speech?.modelId || !defaultConfig.speech?.providerId)
-      ) {
-        defaultConfig.speech = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default speech model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'imageGeneration') &&
-        (!defaultConfig.imageGeneration?.modelId || !defaultConfig.imageGeneration?.providerId)
-      ) {
-        defaultConfig.imageGeneration = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default image generation model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'transcriptions') &&
-        (!defaultConfig.transcriptions?.modelId || !defaultConfig.transcriptions?.providerId)
-      ) {
-        defaultConfig.transcriptions = selection;
-        configChanged = true;
-        logger.info(`Auto-filled default transcriptions model: ${account.providerId}/${modelId}`);
-      }
-      if (
-        isCatalogModelCapability(model, 'language') &&
-        (!defaultConfig.free?.modelId || !defaultConfig.free?.providerId)
-      ) {
-        defaultConfig.free = selection;
-        configChanged = true;
-        logger.info(`Auto-filled auxiliary text model: ${account.providerId}/${modelId}`);
-      }
+    for (const key of ['default', 'embedding', 'speech', 'imageGeneration', 'transcriptions'] as const) {
+      if (defaultConfig[key]) continue;
+      const match = modelOptionsForAssignment(accounts, key)[0];
+      if (!match) continue;
+      const [account, route] = match;
+      const selection = { providerId: account.providerId, modelId: route.modelId };
+      defaultConfig[key] = selection;
+      // Only seed the auxiliary model alongside the first text default.
+      if (key === 'default') defaultConfig.free ??= selection;
+      configChanged = true;
     }
 
     // Only save if we actually changed something
@@ -317,6 +276,46 @@ export class ExternalAPIService implements IExternalAPIService {
   async getProviderAccounts(): Promise<ProviderAccountConfig[]> {
     this.ensureSettingsLoaded();
     return this.getPublicProviderAccounts();
+  }
+
+  private wikiModelProviders(): WikiModelProviderDirectory {
+    // Resolve lazily: AgentInstance itself depends on ExternalAPI.
+    this.ensureSettingsLoaded();
+    return new WikiModelProviderDirectory({
+      instances: container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance),
+      localPeerId: async () => (await container.get<IDeviceNetworkService>(serviceIdentifier.DeviceNetwork).getLocalIdentity()).peerId,
+      workspaces: container.get<IWorkspaceService>(serviceIdentifier.Workspace),
+      wiki: container.get<IWikiService>(serviceIdentifier.Wiki),
+      auth: getLocalAuthStore(),
+      localAccounts: () => this.userSettings.accounts,
+    });
+  }
+
+  async listWikiModelProviders(conversationId: string): Promise<WikiModelProvider[]> {
+    try {
+      return await this.wikiModelProviders().list(conversationId);
+    } catch {
+      // A stopped or unavailable Wiki must not break the ordinary account registry.
+      return [];
+    }
+  }
+
+  async setWikiModelProviderBinding(conversationId: string, providerId: string, localProviderId: string | null): Promise<void> {
+    await this.wikiModelProviders().bind(conversationId, providerId, localProviderId);
+  }
+
+  async requestWikiModelProviderBinding(conversationId: string, providerId: string): Promise<WikiModelProviderBindingResult> {
+    if (typeof providerId !== 'string' || !isWikiModelProviderId(providerId)) return 'unavailable';
+    // Never stack permission dialogs or reuse a decision for a different request.
+    const review = this.wikiBindingReview;
+    if (review) return review.conversationId === conversationId && review.providerId === providerId ? review.result : 'unavailable';
+    const result = this.wikiModelProviders().requestBinding(conversationId, providerId).catch(() => 'unavailable' as const);
+    this.wikiBindingReview = { conversationId, providerId, result };
+    try {
+      return await result;
+    } finally {
+      this.wikiBindingReview = undefined;
+    }
   }
 
   async getProviderApiKey(providerId: string): Promise<string> {
@@ -433,6 +432,7 @@ export class ExternalAPIService implements IExternalAPIService {
   }
 
   async setProviderAccount(account: ProviderAccountConfig): Promise<void> {
+    if (isWikiModelProviderId(account.providerId)) throw new Error('wiki_provider_reserved_id');
     this.ensureSettingsLoaded();
     const index = this.userSettings.accounts.findIndex(candidate => candidate.providerId === account.providerId);
     const existing = index < 0 ? undefined : this.userSettings.accounts[index];
@@ -490,7 +490,6 @@ export class ExternalAPIService implements IExternalAPIService {
       ),
     });
     this.saveSettingsToDatabase();
-    this.reactToConfigChange();
   }
 
   async deleteFieldFromDefaultAIConfig(field: keyof ModelAssignments): Promise<void> {
@@ -523,7 +522,7 @@ export class ExternalAPIService implements IExternalAPIService {
 
   async *generatePortableLlm(
     request: PortableLlmRequest,
-    options?: { agentInstanceId?: string; awaitLogs?: boolean; omitLogs?: boolean; requestTimeoutMs?: number },
+    options?: { agentInstanceId?: string; awaitLogs?: boolean; omitLogs?: boolean; requestTimeoutMs?: number; wikiExecutorPeerId?: string },
   ): AsyncGenerator<PortableLlmStreamPart, void, unknown> {
     assertPortableLlmRequest(request);
     const { requestId, controller } = this.prepareAIRequest();
@@ -538,7 +537,13 @@ export class ExternalAPIService implements IExternalAPIService {
         [request.signal, controller.signal, timeoutSignal]
           .filter((candidate): candidate is AbortSignal => candidate !== undefined),
       );
-      const runtimeAccount = await this.getProviderAccount(request.providerId);
+      const wikiProvider = isWikiModelProviderId(request.providerId);
+      if (wikiProvider && (!request.conversationId || options?.agentInstanceId !== request.conversationId)) {
+        throw new Error('wiki_provider_conversation_required');
+      }
+      const runtimeAccount = wikiProvider
+        ? await this.wikiModelProviders().resolve(request, signal, options?.wikiExecutorPeerId)
+        : await this.getProviderAccount(request.providerId);
       if (!runtimeAccount) throw new Error(`Provider account not found: ${request.providerId}`);
       const [account, apiKey] = runtimeAccount;
       const route = resolveProviderModelRoute(account, request.logicalModelId);
@@ -556,7 +561,8 @@ export class ExternalAPIService implements IExternalAPIService {
         apiMode: request.apiMode,
         messageCount: request.messages.length,
       };
-      const logStart = options?.omitLogs ? undefined : this.logAPICall(requestId, 'streaming', 'start', {
+      const omitLogs = wikiProvider || options?.omitLogs;
+      const logStart = omitLogs ? undefined : this.logAPICall(requestId, 'streaming', 'start', {
         agentInstanceId: options?.agentInstanceId,
         requestMetadata: {
           providerId: request.providerId,
@@ -566,7 +572,7 @@ export class ExternalAPIService implements IExternalAPIService {
         },
         requestPayload: loggedRequest,
       });
-      loggingStarted = !options?.omitLogs;
+      loggingStarted = !omitLogs;
       if (options?.awaitLogs) await logStart;
       else void logStart;
 
@@ -993,6 +999,10 @@ function retainValidModelAssignments(
       NonNullable<ModelAssignments[keyof ModelAssignments]>,
     ]>
   ) {
+    if (selection.ownerPeerId) {
+      retained[purpose] = selection;
+      continue;
+    }
     const account = accounts.find(candidate => candidate.providerId === selection.providerId);
     const hasRoute = account?.models.some(route => route.modelId === selection.modelId) === true;
     const hasCredential = account !== undefined && hasUsableProviderCredentialReference(account);
@@ -1001,27 +1011,4 @@ function retainValidModelAssignments(
     }
   }
   return normalizeModelAssignments(retained);
-}
-
-type CatalogModelCapability = 'language' | 'embedding' | 'speech' | 'imageGeneration' | 'transcriptions';
-
-function isCatalogModelCapability(
-  model: ModelCatalogModel | undefined,
-  capability: CatalogModelCapability,
-): boolean {
-  if (model === undefined) return capability === 'language';
-  const inputs = new Set(model.modalities?.input ?? []);
-  const outputs = new Set(model.modalities?.output ?? []);
-  switch (capability) {
-    case 'language':
-      return inputs.has('text') && outputs.has('text');
-    case 'embedding':
-      return /embed/i.test(model.id) || /embed/i.test(model.name);
-    case 'speech':
-      return outputs.has('audio');
-    case 'imageGeneration':
-      return outputs.has('image');
-    case 'transcriptions':
-      return inputs.has('audio') && outputs.has('text');
-  }
 }

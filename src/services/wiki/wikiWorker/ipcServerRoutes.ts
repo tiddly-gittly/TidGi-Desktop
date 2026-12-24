@@ -10,6 +10,7 @@ import { Observable, Subject, type Subscription } from 'rxjs';
 import type { ITiddlerFields, ITiddlyWiki, Syncer } from 'tiddlywiki';
 import { applyInitialPaletteBeforeIndexRender } from './applyInitialPalette';
 import { serializeTiddlerMutation, waitForTiddlerDeletion, waitForTiddlerPersistence } from './tiddlerPersistence';
+import { watchComposerSources } from './watchComposerSources';
 
 /**
  * Change info emitted by TidGi's change Observable.
@@ -20,6 +21,7 @@ export interface ITidGiChangedTiddlerMeta {
   modified?: boolean;
   /** The tiddler's changeCount at the time this change was emitted */
   revision: number;
+  composerChanged?: true;
 }
 export type ITidGiChangedTiddlers = Record<string, ITidGiChangedTiddlerMeta>;
 
@@ -331,6 +333,7 @@ export class IpcServerRoutes {
     if (this.changeListenerInstalled || this.wikiInstance === undefined) return;
     this.changeListenerInstalled = true;
 
+    const affectsComposer = watchComposerSources(this.wikiInstance.wiki);
     this.wikiInstance.wiki.addEventListener('change', (changes) => {
       const enrichedChanges: ITidGiChangedTiddlers = {};
       let hasChanges = false;
@@ -343,6 +346,7 @@ export class IpcServerRoutes {
         }
         enrichedChanges[title] = {
           ...changes[title],
+          ...(affectsComposer(title) && { composerChanged: true as const }),
           revision: this.wikiInstance.wiki.getChangeCount(title),
         };
         hasChanges = true;

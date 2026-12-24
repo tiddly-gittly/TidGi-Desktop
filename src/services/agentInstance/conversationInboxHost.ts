@@ -34,6 +34,7 @@ export function createDesktopConversationInbox(options: {
           content,
         await options.externalAPIService.getAIConfig(),
         options.externalAPIService,
+        signal,
       );
       signal?.throwIfAborted();
       if (!summary) throw new Error('conversation_inbox_summarizer_unavailable');
@@ -41,12 +42,12 @@ export function createDesktopConversationInbox(options: {
     },
     canAccessConversation: async conversationId => {
       const agent = await service.getAgentMetadata(conversationId);
-      return agent !== null && agent !== undefined && !agent.volatile;
+      return !!agent && !agent.volatile && !agent.closed;
     },
     lifecycle: {
       acceptsInbox: async conversationId => {
         const agent = await service.getAgentMetadata(conversationId);
-        if (!agent) return false;
+        if (!agent || agent.closed) return false;
         const definition = await resolveDesktopAgentDefinition({
           agentId: conversationId,
           definitionId: agent.agentDefId,
@@ -67,7 +68,7 @@ export function createDesktopConversationInbox(options: {
     },
     wake: async (message, requestId) => {
       const agent = await service.getAgentMetadata(message.targetConversationId);
-      if (!agent || agent.volatile) throw new Error('conversation_inbox_access_denied');
+      if (!agent || agent.volatile || agent.closed) throw new Error('conversation_inbox_access_denied');
       const root = await service.getMessageById(message.targetConversationId, requestId);
       if (!root) throw new Error('conversation_inbox_wake_snapshot_missing');
       await service.executeAgentRun({

@@ -7,6 +7,7 @@ import { editTiddlerDefinition } from '../tools/editTiddler';
 import { getErrorsDefinition } from '../tools/getErrors';
 import { listTiddlersDefinition } from '../tools/listTiddlers';
 import { recentDefinition } from '../tools/recent';
+import { spawnAgentDefinition } from '../tools/spawnAgent';
 import { tocDefinition } from '../tools/toc';
 import { wikiOperationDefinition } from '../tools/wikiOperation';
 import { wikiSearchDefinition } from '../tools/wikiSearch';
@@ -19,6 +20,7 @@ const scriptApplicationDefinitions = [
   backlinksDefinition,
   tocDefinition,
   recentDefinition,
+  spawnAgentDefinition,
   listTiddlersDefinition,
   getErrorsDefinition,
 ];

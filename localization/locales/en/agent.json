@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "Trash",
+    "MoveToTrash": "Move to trash",
+    "Restore": "Restore",
+    "Purge": "Delete permanently",
+    "ConfirmPurge": "Permanently delete this conversation on all synced devices?",
+    "TrashTool": "List, read, restore or permanently delete conversations in the trash. Use purge only when the user requests permanent deletion.",
     "Title": "All conversations",
     "Retry": "Could not load conversations. Retry",
     "Empty": "No conversations yet",
@@ -111,7 +117,8 @@
     },
     "Workspace": {
       "Label": "Workspace",
-      "Active": "Active workspace"
+      "Active": "Active workspace",
+      "None": "No workspace"
     },
     "Rendering": {
       "Source": "Source",
@@ -149,7 +156,7 @@
       "KeepRunning": "Keep running",
       "StopAndRestart": "Stop and restart",
       "RunOnThisDesktop": "Run on this Desktop",
-      "RunOnThisDesktopWithPeerId": "Run on this Desktop ({{peerId}})",
+      "OtherDevice": "Other device",
       "ThisDevice": "This device"
     },
     "ConfigError": {
@@ -240,6 +247,10 @@
       "Actions": "Avatar actions for {{name}}",
       "Upload": "Upload avatar",
       "Generate": "Generate avatar…",
+      "CopyName": "Copy name",
+      "CopyConversationLink": "Copy conversation link",
+      "CopyMessageLink": "Copy message link",
+      "CopyMessage": "Copy message",
       "GeneratePrompt": "Please use generateImage to create a distinctive avatar for this conversation, “{{name}}”, then use updateAvatar to set the generated image as this conversation’s avatar."
     }
   },
@@ -432,6 +443,17 @@
     "NewTab": "New Tab"
   },
   "Workflow": {
+    "LocalOnly": "This device only",
+    "RemoteSuspended": "This device’s Wiki workflow is paused. The remote device uses its own workflow. Switch back to recheck the local version.",
+    "Label": "Workflow",
+    "Help": "Determines how the assistant handles messages, uses tools and manages context.",
+    "Unavailable": "Wiki workflow changed or unavailable. Review the new version or restore the original workflow.",
+    "SwitchFailed": "Could not switch workflows. Check the current workspace and try again.",
+    "TrustWarning": "Trust this Wiki workflow? It runs local JavaScript with Desktop privileges, including file and network access. Declared permissions are not a sandbox. Approve only code you trust.",
+    "TrustVersion": "Trust this version",
+    "CodeVersion": "Version",
+    "DeclaredPermissions": "Declared permissions",
+    "OutOfScope": "Unavailable in this workspace. Select the default workflow.",
     "Title": "Workflows",
     "Description": "Choose how to send messages and compact conversations for each workflow.",
     "Default": "Default agent workflow",
@@ -461,6 +483,10 @@
     "ModelAdvanced": "Advanced API and model settings",
     "AgentMessageFormat": "Message rendering",
     "AgentMessageFormatDescription": "Choose how chat messages are displayed and how the assistant formats its replies.",
+    "AgentSelectorStyle": "Model selector style",
+    "AgentSelectorStyleDescription": "The wheel picker combines the model, workspace and device in one control. Open it to scroll, drag, click an option or type to search.",
+    "SelectorDropdowns": "Classic dropdowns",
+    "SelectorRings": "Wheel picker",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "AI Agent",
@@ -624,6 +650,16 @@
   "Prompt": {
     "PreviousPage": "Previous page",
     "NextPage": "Next page",
+    "BuiltinSource": {
+      "MessageFormat": "Reply format",
+      "Goal": "Current goal",
+      "ProjectMemory": "Project memory",
+      "AskQuestion": "Ask the user",
+      "SpawnAgent": "Start a sub-agent",
+      "WebFetch": "Fetch web content",
+      "GetErrors": "View Wiki errors",
+      "McpTools": "MCP tools"
+    },
     "AuditSource": {
       "CompactionSummary": "Compaction summary",
       "ConversationMessage": "Conversation message",
@@ -639,6 +675,7 @@
     "ContextSegments": "Effective context segments",
     "ContextStats": "Effective context statistics",
     "Edit": "Edit",
+    "EditDescription": "Preview the request and change the assistant or prompt.",
     "EditorModeTabs": "Prompt editor mode tabs",
     "Enabled": "enable",
     "EnterFullScreen": "Enter full screen",
@@ -649,7 +686,15 @@
     "LastUpdated": "Last updated",
     "Loading": "Loading preview...",
     "MessageCount": "Context messages",
-    "ModelRequest": "Exact model request",
+    "ModelRequest": "Model request",
+    "RequestSource": "Request source",
+    "NextRequest": "Next request",
+    "NextRequestDescription": "This preview uses the current conversation history. If the context is compacted when you send, the actual request may differ.",
+    "LastRequest": "Last request",
+    "LastRequestDescription": "This is the last request the execution device sent to the model for this conversation. It’s read-only and unaffected by your current draft or settings.",
+    "LastRequestUnavailable": "The execution device has no previous request for this conversation. It only keeps recent requests temporarily.",
+    "LastRequestFailed": "Couldn’t load the last request. Check your connection to the execution device and your access permissions, then try again.",
+    "RequestMessageCount": "Messages in request",
     "NoMessages": "No message available for preview",
     "Progress": {
       "Complete": "Complete",
@@ -839,8 +884,10 @@
       "IdTitle": "Server ID",
       "TimeoutMessage": "timeout message",
       "TimeoutMessageTitle": "timeout message",
-      "TimeoutSecond": "Timeout (seconds)",
-      "TimeoutSecondTitle": "timeout period",
+      "TimeoutSecond": "Connection and discovery each default to 30 seconds. An explicit value also limits tool calls, except for the built-in host preset of 30 seconds.",
+      "TimeoutSecondTitle": "MCP timeout (seconds)",
+      "ToolTimeoutSecond": "Override the timeout for each tool call without changing connection or discovery timeouts. By default, calls have no total time limit.",
+      "ToolTimeoutSecondTitle": "Tool call timeout (seconds)",
       "Title": "Model Context Protocol Parameters"
     },
     "ModelParameters": {
@@ -905,38 +952,6 @@
       "Id": "Unique identifier for response configuration, facilitating reference.",
       "IdTitle": "ID",
       "Title": "response"
-    },
-    "TiddlyWikiPlugin": {
-      "ActionsTag": {
-        "Description": "Tag marking Action Tiddlers, which AI can find to discover executable actions",
-        "Title": "Actions Tag"
-      },
-      "DataSourceTag": {
-        "Description": "Tag marking DataSource tiddlers, which AI can use to understand data fetching and filtering methods",
-        "Title": "DataSource Tag"
-      },
-      "DescribeTag": {
-        "Description": "Tag marking brief descriptions, which auto-load into prompts to help AI understand available functionality",
-        "Title": "Describe Tag"
-      },
-      "Description": "Load DataSource and Actions details for specific plugins. Describe-tagged entries auto-load as background information",
-      "EnableCache": {
-        "Description": "Enable caching to avoid re-querying wiki each time prompts are generated. Disable cache to refresh and reload descriptions",
-        "Title": "Enable Cache"
-      },
-      "Title": "TiddlyWiki Plugin",
-      "Tool": {
-        "Parameters": {
-          "pluginTitle": {
-            "Description": "Plugin title to load details for. System searches for DataSource and Actions entries containing this title",
-            "Title": "Plugin Title"
-          }
-        }
-      },
-      "WorkspaceNameOrID": {
-        "Description": "Workspace name or ID to load plugin info from (default 'wiki')",
-        "Title": "Workspace Name or ID"
-      }
     },
     "Tool": {
       "Caption": "Brief description (for UI display.",
@@ -1070,6 +1085,26 @@
       "WikiEmbed": "Wiki"
     }
   },
+  "Wizard": {
+    "WikiProvider": {
+      "Title": "Wiki model access",
+      "Warning": "Allow this Wiki to use a local account? When you select this provider and start a turn here, a paired executor can ask this device to send messages to the endpoint below. Charges may apply. The executor never receives the API key.",
+      "Workspace": "Workspace",
+      "Provider": "Provider",
+      "Plugin": "Plugin",
+      "Endpoint": "Endpoint",
+      "Models": "Models",
+      "Current": "Current account",
+      "NoMatch": "No matching account. In AI settings, enable an OpenAI-compatible account with this exact base URL and a saved API key.",
+      "Authorize": "Allow",
+      "Revoke": "Revoke access",
+      "Next": "More accounts"
+    }
+  },
+  "WikiTool": {
+    "Confirm": "Allow this conversation to run {{tool}} in {{workspace}} until you quit TidGi?",
+    "Requester": "Requesting device"
+  },
   "ToolApproval": {
     "Add": "Add",
     "AddRule": "Add Rule",
@@ -1116,12 +1151,6 @@
       "Optional": "Optional",
       "Parameters": "Parameters",
       "Required": "Required"
-    },
-    "TiddlyWikiPlugin": {
-      "Error": {
-        "PluginTitleRequired": "Plugin title is required",
-        "WorkspaceNotFound": "The workspace name or ID \"{{workspaceNameOrID}}\" does not exist"
-      }
     },
     "WikiOperation": {
       "Error": {

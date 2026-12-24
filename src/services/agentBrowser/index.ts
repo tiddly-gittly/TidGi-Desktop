@@ -379,7 +379,7 @@ export class AgentBrowserService implements IAgentBrowserService {
     if (!definition) throw new Error('Assistant definition unavailable');
     const network = container.get<IDeviceNetworkService>(serviceIdentifier.DeviceNetwork);
     const originNodeId = (await network.getLocalIdentity()).peerId;
-    const result = await switchChatAssistant(this.dataSource!, request, definition, originNodeId);
+    const result = await switchChatAssistant(this.dataSource!, request, definition, originNodeId, container.get<IWorkspaceService>(serviceIdentifier.Workspace));
     await container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance).refreshConversationMetadata([result.agentId]);
     await this.updateTabsObservable();
     return result;

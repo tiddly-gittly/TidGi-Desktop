@@ -7,6 +7,7 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWorkspace, IWorkspaceService } from '@services/workspaces/interface';
 import type { IWorkspaceViewService } from '@services/workspacesView/interface';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveConversationLink } from '../conversationLink';
 import { DeepLinkService } from '../index';
 
 describe('Wiki linked conversation deep links', () => {
@@ -54,7 +55,18 @@ describe('Wiki linked conversation deep links', () => {
     },
   );
 
-  it.each(['tidgi://agent?conversationId=', 'tidgi://agent?conversationId=wiki-linked&agentId=other'])(
+  it('accepts only agent links for agent tools', () => {
+    expect(resolveConversationLink('wiki-linked')).toBeUndefined();
+    expect(() => resolveConversationLink('tidgi://preferences?conversationId=wiki-linked')).toThrow('agent_conversation_invalid_link');
+  });
+
+  it.each([
+    'tidgi://agent?conversationId=',
+    'tidgi://agent?conversationId=wiki-linked&agentId=other',
+    'tidgi://agent?messageId=orphan',
+    'tidgi://agent?conversationId=wiki-linked&messageId=',
+    'tidgi://agent?conversationId=wiki-linked&messageId=one&messageId=two',
+  ])(
     'does not open a default chat for malformed explicit links: %s',
     async url => {
       await service.openDeepLink(url);

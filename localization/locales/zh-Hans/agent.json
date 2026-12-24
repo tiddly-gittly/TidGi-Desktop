@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "回收站",
+    "MoveToTrash": "移到回收站",
+    "Restore": "恢复会话",
+    "Purge": "彻底删除",
+    "ConfirmPurge": "彻底删除这条会话？此操作会同步至所有关联设备，删除后无法恢复。",
+    "TrashTool": "查看、读取、恢复或彻底删除回收站中的会话。仅在用户明确要求彻底删除时使用 purge。",
     "Title": "全部会话",
     "Retry": "无法加载会话，重试",
     "Empty": "暂无会话",
@@ -111,7 +117,8 @@
     },
     "Workspace": {
       "Label": "工作区",
-      "Active": "当前激活的工作区"
+      "Active": "当前激活的工作区",
+      "None": "无工作区"
     },
     "Rendering": {
       "Source": "源文本",
@@ -149,7 +156,7 @@
       "KeepRunning": "继续运行",
       "StopAndRestart": "停止并重新运行",
       "RunOnThisDesktop": "在此桌面端运行",
-      "RunOnThisDesktopWithPeerId": "在此桌面端运行（{{peerId}}）",
+      "OtherDevice": "其他设备",
       "ThisDevice": "此设备"
     },
     "ConfigError": {
@@ -241,6 +248,10 @@
       "Actions": "{{name}}的头像操作",
       "Upload": "上传头像",
       "Generate": "生成头像…",
+      "CopyName": "复制名字",
+      "CopyConversationLink": "复制当前会话深度链接",
+      "CopyMessageLink": "复制这句话的深度链接",
+      "CopyMessage": "复制这句话",
       "GeneratePrompt": "请使用 generateImage 为当前会话“{{name}}”生成一个有辨识度的头像，然后使用 updateAvatar 将生成的图片设置为当前会话头像。"
     }
   },
@@ -433,6 +444,17 @@
     "NewTab": "新建标签页"
   },
   "Workflow": {
+    "LocalOnly": "仅本机",
+    "RemoteSuspended": "本机的 Wiki 工作流已暂停，远程设备使用自己的工作流。切回本机后将重新校验本地版本。",
+    "Label": "工作流",
+    "Help": "决定智能体怎样处理消息、使用工具和整理上下文。",
+    "Unavailable": "Wiki 工作流已更改或不可用。请审核新版本或恢复原工作流。",
+    "SwitchFailed": "无法切换工作流，请检查当前工作区后重试。",
+    "TrustWarning": "信任这个 Wiki 工作流吗？它将在本机以桌面应用的权限运行 JavaScript，可访问文件和网络。声明的权限并不限制代码实际行为。请仅批准你信任的代码。",
+    "TrustVersion": "信任此版本",
+    "CodeVersion": "版本",
+    "DeclaredPermissions": "声明的权限",
+    "OutOfScope": "当前工作区无法使用此工作流，请选择默认工作流。",
     "Title": "工作流",
     "Description": "按工作流设置默认发送方式和对话压缩策略。",
     "Default": "默认智能体工作流",
@@ -462,6 +484,10 @@
     "ModelAdvanced": "高级 API 与模型设置",
     "AgentMessageFormat": "对话渲染格式",
     "AgentMessageFormatDescription": "选择消息的显示方式，并用于后续助手回复。",
+    "AgentSelectorStyle": "模型选择器样式",
+    "AgentSelectorStyleDescription": "将模型、工作区和执行设备合并到一个选择框。点开后可拖动弧形滚轮、点选或输入关键词搜索。",
+    "SelectorDropdowns": "经典下拉框",
+    "SelectorRings": "滚轮选择器",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "智能体",
@@ -625,6 +651,16 @@
   "Prompt": {
     "PreviousPage": "上一页",
     "NextPage": "下一页",
+    "BuiltinSource": {
+      "MessageFormat": "回复格式",
+      "Goal": "当前目标",
+      "ProjectMemory": "项目记忆",
+      "AskQuestion": "向用户提问",
+      "SpawnAgent": "启动子智能体",
+      "WebFetch": "获取网页内容",
+      "GetErrors": "查看 Wiki 错误",
+      "McpTools": "MCP 工具"
+    },
     "AuditSource": {
       "CompactionSummary": "压缩摘要",
       "ConversationMessage": "对话消息",
@@ -640,6 +676,7 @@
     "ContextSegments": "有效上下文片段",
     "ContextStats": "有效上下文统计",
     "Edit": "提示词编辑",
+    "EditDescription": "查看本次请求的内容，调整助手和提示词。",
     "EditorModeTabs": "提示词编辑模式标签页",
     "Enabled": "启用",
     "EnterFullScreen": "进入全屏",
@@ -650,7 +687,15 @@
     "LastUpdated": "上次更新时间",
     "Loading": "加载预览中...",
     "MessageCount": "上下文消息数",
-    "ModelRequest": "实际模型请求",
+    "ModelRequest": "模型请求",
+    "RequestSource": "请求来源",
+    "NextRequest": "下一次请求",
+    "NextRequestDescription": "预览使用当前会话记录。发送时若压缩了上下文，实际请求可能与预览不同。",
+    "LastRequest": "上次请求",
+    "LastRequestDescription": "这是执行设备上次为此会话发送的模型请求，仅供查看。当前草稿和设置不会改变这份记录。",
+    "LastRequestUnavailable": "执行设备上没有此会话的上次请求记录。最近发送的请求只会临时保留。",
+    "LastRequestFailed": "无法读取上次请求。请检查与执行设备的连接和访问权限，然后重试。",
+    "RequestMessageCount": "请求中的消息数",
     "NoMessages": "还没有消息可以预览",
     "Progress": {
       "Complete": "已完成",
@@ -832,8 +877,10 @@
       "IdTitle": "服务器 ID",
       "TimeoutMessage": "超时消息",
       "TimeoutMessageTitle": "超时消息",
-      "TimeoutSecond": "超时时间（秒）",
-      "TimeoutSecondTitle": "超时时间",
+      "TimeoutSecond": "连接和工具发现默认各限 30 秒。显式设置的值也限制工具调用，内置宿主预设的 30 秒除外。",
+      "TimeoutSecondTitle": "MCP 超时时间（秒）",
+      "ToolTimeoutSecond": "单独设置每次工具调用的总时限，优先于 MCP 超时设置，不影响连接和工具发现。默认不限制调用总时长。",
+      "ToolTimeoutSecondTitle": "工具调用超时时间（秒）",
       "Title": "模型上下文协议参数"
     },
     "ModelParameters": {
@@ -896,38 +943,6 @@
       "Id": "响应配置的唯一标识符，便于引用",
       "IdTitle": "ID",
       "Title": "响应"
-    },
-    "TiddlyWikiPlugin": {
-      "ActionsTag": {
-        "Description": "标记 Action Tiddler 的标签，AI 可以通过这个标签找到可执行的动作",
-        "Title": "Actions 标签"
-      },
-      "DataSourceTag": {
-        "Description": "标记数据源条目的标签，AI 可以通过这个标签了解数据的获取和筛选方法",
-        "Title": "DataSource 标签"
-      },
-      "DescribeTag": {
-        "Description": "标记简短描述的标签，这些描述会自动加载到提示词中，帮助 AI 理解可用功能",
-        "Title": "Describe 标签"
-      },
-      "Description": "加载特定插件的数据源和动作说明。系统会自动加载 Describe 标签的条目作为背景信息。",
-      "EnableCache": {
-        "Description": "启用缓存以避免每次生成提示词时重新查询 wiki。禁用缓存时将清除并重新加载描述内容。",
-        "Title": "启用缓存"
-      },
-      "Title": "TiddlyWiki 插件",
-      "Tool": {
-        "Parameters": {
-          "pluginTitle": {
-            "Description": "要加载详情的插件标题。系统会搜索包含该标题的 DataSource 和 Actions 条目。",
-            "Title": "插件标题"
-          }
-        }
-      },
-      "WorkspaceNameOrID": {
-        "Description": "要加载插件信息的工作区名称或ID（默认为 'wiki'）",
-        "Title": "工作区名称或ID"
-      }
     },
     "Tool": {
       "Caption": "简短描述（用于 UI 展示）",
@@ -1061,6 +1076,26 @@
       "WikiEmbed": "Wiki"
     }
   },
+  "Wizard": {
+    "WikiProvider": {
+      "Title": "Wiki 模型授权",
+      "Warning": "允许此 Wiki 使用本机账户吗？当你选中此提供商并在本机发起对话时，已配对的执行设备可请求本机向下方地址发送消息，可能产生费用。执行设备不会收到 API 密钥。",
+      "Workspace": "工作区",
+      "Provider": "提供商",
+      "Plugin": "插件",
+      "Endpoint": "服务地址",
+      "Models": "模型",
+      "Current": "当前账户",
+      "NoMatch": "没有匹配的账户。请在 AI 设置中启用兼容 OpenAI 的账户，确保基础地址与上方完全一致，并保存 API 密钥。",
+      "Authorize": "允许使用",
+      "Revoke": "撤销授权",
+      "Next": "更多账户"
+    }
+  },
+  "WikiTool": {
+    "Confirm": "允许此对话在「{{workspace}}」运行「{{tool}}」吗？授权持续到退出太记。",
+    "Requester": "请求设备"
+  },
   "ToolApproval": {
     "Add": "添加",
     "AddRule": "添加规则",
@@ -1107,12 +1142,6 @@
       "Optional": "可选",
       "Parameters": "参数",
       "Required": "必需"
-    },
-    "TiddlyWikiPlugin": {
-      "Error": {
-        "PluginTitleRequired": "插件标题不能为空",
-        "WorkspaceNotFound": "工作区名称或ID\"{{workspaceNameOrID}}\"不存在"
-      }
     },
     "WikiOperation": {
       "Error": {

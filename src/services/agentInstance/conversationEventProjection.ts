@@ -21,6 +21,7 @@ import {
   shouldIndexMessageDetail,
 } from 'memeloop';
 import { EntityManager } from 'typeorm';
+import { lifecycleOf } from './conversationLifecycle';
 import { bumpConversationListRevision, canonicalJson, compareLww, conversationEventProjectionMessage, eventStoreError } from './conversationStorageUtilities';
 import { projectTimelineCompaction, projectTimelineMessage, projectTimelineTombstone } from './conversationTimelineProjection';
 import { CANONICAL_MESSAGE_FIELDS, projectChatMessageEntity } from './messageEntityProjection';
@@ -34,7 +35,11 @@ async function ensureMetadataConversationProjection(
     const current = await winnerRepository.findOne({
       where: { conversationId: event.conversationId, field },
     });
-    if (current && compareLww(event, current) <= 0) continue;
+    if (current) {
+      const previousPurge = field === 'lifecycle' && (JSON.parse(current.valueJson) as import('memeloop').ConversationLifecycle).state === 'purged';
+      const nextPurge = event.patch.lifecycle?.state === 'purged';
+      if (previousPurge === nextPurge ? compareLww(event, current) <= 0 : previousPurge) continue;
+    }
     const valueJson = canonicalJson(value);
     if (Buffer.byteLength(valueJson, 'utf8') > 48 * 1024) {
       throw eventStoreError('VALIDATION_ERROR', `metadataPatch field ${field} exceeds 48 KiB`);
@@ -57,7 +62,8 @@ async function ensureMetadataConversationProjection(
   const titleWinner = await winnerRepository.findOne({
     where: { conversationId: event.conversationId, field: 'title' },
   });
-  const definitionId = definitionWinner ? JSON.parse(definitionWinner.valueJson) as unknown : undefined;
+  const lifecycle = await lifecycleOf(manager, event.conversationId);
+  const definitionId = definitionWinner ? JSON.parse(definitionWinner.valueJson) as unknown : lifecycle ? 'memeloop:general-assistant' : undefined;
   const title = titleWinner ? JSON.parse(titleWinner.valueJson) as unknown : undefined;
 
   if (!instance) {
@@ -79,6 +85,10 @@ async function ensureMetadataConversationProjection(
     if (typeof title === 'string') instance.name = title;
     instance.modified = new Date(event.timestamp);
   }
+  // The initial local metadata event reserves the tab identity. A later
+  // edit (including selection of a remote host) publishes it before sync.
+  if (event.originSequence > 1) instance.startupDraft = false;
+  if (lifecycle) instance.closed = lifecycle.state !== 'active';
   const deltaWinner = await winnerRepository.findOneBy({ conversationId: event.conversationId, field: 'instanceDelta' });
   if (deltaWinner) {
     const delta = JSON.parse(deltaWinner.valueJson) as Record<string, unknown>;
@@ -221,7 +231,7 @@ export async function projectConversationEvent(
     return;
   }
 
-  if (event.kind === 'compaction' && event.mode === 'coverage-only') return;
+  if (event.kind === 'omitted' || (event.kind === 'compaction' && event.mode === 'coverage-only')) return;
 
   const instance = await manager.getRepository(AgentInstanceEntity).findOne({
     where: { id: event.conversationId },
@@ -231,6 +241,7 @@ export async function projectConversationEvent(
   }
   const message = conversationEventProjectionMessage(event);
   if (!message) return;
+  if (instance.startupDraft) await manager.update(AgentInstanceEntity, instance.id, { startupDraft: false });
   const messageRepository = manager.getRepository(AgentInstanceMessageEntity);
   const existing = await messageRepository.findOne({ where: { messageId: message.messageId } });
   if (existing) {

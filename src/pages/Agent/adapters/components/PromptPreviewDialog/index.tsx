@@ -11,6 +11,8 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import Snackbar from '@mui/material/Snackbar';
 import Switch from '@mui/material/Switch';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import type { PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -69,8 +71,10 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
     preview: initialBaseMode === 'preview',
     edit: initialBaseMode === 'edit',
   }));
-  const showPreview = visiblePanes.preview;
-  const showEdit = visiblePanes.edit;
+  const [source, setSource] = useState<'next' | 'last-request'>('next');
+  const historical = source === 'last-request';
+  const showPreview = historical || visiblePanes.preview;
+  const showEdit = !historical && visiblePanes.edit;
   const [savedSnackbarOpen, setSavedSnackbarOpen] = useState(false);
   const initialGenerationKey = useRef<string | undefined>(undefined);
   const wasOpen = useRef(open);
@@ -88,7 +92,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
 
   /** Copy current instance prompt config to the agent definition */
   const handleSaveToDefinition = useCallback(async () => {
-    if (!agentFrameworkConfig) return;
+    if (historical || !agentFrameworkConfig) return;
     try {
       const agentDefinition = await window.service.agentDefinition.getAgentDef(agentDefinitionId);
       if (agentDefinition) {
@@ -101,11 +105,19 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
     } catch (error) {
       void window.service.native.log('error', 'Failed to save config to definition', { error });
     }
-  }, [agentDefinitionId, agentFrameworkConfig]);
+  }, [agentDefinitionId, agentFrameworkConfig, historical]);
 
   useEffect(() => {
     if (!open) {
       initialGenerationKey.current = undefined;
+      setSource('next');
+      return;
+    }
+    if (historical) {
+      const key = `last-request\u0000${agentId}`;
+      if (initialGenerationKey.current === key) return;
+      initialGenerationKey.current = key;
+      void controller.generate(agentFrameworkConfig ?? { prompts: [], plugins: [] }, agentId, undefined, 'last-request');
       return;
     }
     if (agentFrameworkConfigLoading || !agentFrameworkConfig) return;
@@ -117,7 +129,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
       agentId,
       inputText.trim().length === 0 ? undefined : inputText,
     );
-  }, [agentDefinitionId, agentFrameworkConfig, agentFrameworkConfigLoading, agentId, controller, inputText, open]);
+  }, [agentDefinitionId, agentFrameworkConfig, agentFrameworkConfigLoading, agentId, controller, historical, inputText, open]);
 
   const handleToggleFullScreen = useCallback((): void => {
     setIsFullScreen(previous => !previous);
@@ -126,10 +138,10 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
   // A tree selection always reveals the editor while preserving the preview.
   const { formFieldsToScrollTo } = state;
   useEffect(() => {
-    if (formFieldsToScrollTo.length > 0) {
+    if (!historical && formFieldsToScrollTo.length > 0) {
       setVisiblePanes(previous => previous.edit ? previous : { ...previous, edit: true });
     }
-  }, [formFieldsToScrollTo]);
+  }, [formFieldsToScrollTo, historical]);
 
   useEffect(() => {
     const justOpened = open && !wasOpen.current;
@@ -166,36 +178,56 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
         },
       }}
     >
-      <DialogTitle>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-          <Box>{t('Prompt.Preview')}</Box>
-          <Box sx={{ display: 'flex', alignItems: 'center' }}>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={showPreview}
-                  disabled={showPreview && !showEdit}
-                  onChange={() => {
-                    setVisiblePanes(previous => togglePromptPreviewPane(previous, 'preview'));
-                  }}
-                  slotProps={{ input: { 'aria-label': t('Prompt.ShowPreview') } }}
+      <DialogTitle aria-label={t('Prompt.Preview')}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, width: '100%' }}>
+          <ToggleButtonGroup
+            exclusive
+            size='small'
+            color='primary'
+            value={source}
+            aria-label={t('Prompt.RequestSource')}
+            onChange={(_, next: typeof source | null) => {
+              if (!next) return;
+              // Drop the previous audit and any selected editor path before changing the label.
+              controller.open(initialBaseMode);
+              setSource(next);
+            }}
+            sx={{ '& button': { textTransform: 'none' } }}
+          >
+            <ToggleButton value='next'>{t('Prompt.NextRequest')}</ToggleButton>
+            <ToggleButton value='last-request'>{t('Prompt.LastRequest')}</ToggleButton>
+          </ToggleButtonGroup>
+          <Box sx={{ display: 'flex', alignItems: 'center', ml: 'auto' }}>
+            {!historical && (
+              <>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={showPreview}
+                      disabled={showPreview && !showEdit}
+                      onChange={() => {
+                        setVisiblePanes(previous => togglePromptPreviewPane(previous, 'preview'));
+                      }}
+                      slotProps={{ input: { 'aria-label': t('Prompt.ShowPreview') } }}
+                    />
+                  }
+                  label={t('Prompt.ShowPreview')}
                 />
-              }
-              label={t('Prompt.ShowPreview')}
-            />
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={showEdit}
-                  disabled={showEdit && !showPreview}
-                  onChange={() => {
-                    setVisiblePanes(previous => togglePromptPreviewPane(previous, 'edit'));
-                  }}
-                  slotProps={{ input: { 'aria-label': t('Prompt.ShowEditor') } }}
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={showEdit}
+                      disabled={showEdit && !showPreview}
+                      onChange={() => {
+                        setVisiblePanes(previous => togglePromptPreviewPane(previous, 'edit'));
+                      }}
+                      slotProps={{ input: { 'aria-label': t('Prompt.ShowEditor') } }}
+                    />
+                  }
+                  label={t('Prompt.ShowEditor')}
                 />
-              }
-              label={t('Prompt.ShowEditor')}
-            />
+              </>
+            )}
             {/* Save to definition button — only in edit mode */}
             {showEdit && (
               <Tooltip title={t('Preference.SaveToDefinition')}>
@@ -297,11 +329,12 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
 
         {showPreview && !showEdit && (
           <Box sx={{ display: 'flex', flexDirection: 'column', height: contentFullScreen ? '100%' : '70vh' }}>
-            <PreviewProgressBar show={state.loading} state={state} />
+            <PreviewProgressBar show={state.loading && !historical} state={state} />
             <PreviewTabsView
               isFullScreen={contentFullScreen}
               state={state}
               controller={controller}
+              historical={historical}
             />
           </Box>
         )}

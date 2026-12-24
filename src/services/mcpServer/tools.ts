@@ -392,9 +392,9 @@ export const TOOLS: McpToolDefinition[] = [
   {
     name: 'ui_evaluate',
     description:
-      'Evaluate JavaScript and return the result. In wiki webviews, $tw.wiki API is available. Use "main-window" or "preferences-window" to query app window state (window.service, React state, etc.).',
+      'Run JavaScript inside a TidGi UI page to inspect the DOM, app window state or the wiki webview ($tw.wiki). Use runToolScript to orchestrate tools and the approved host shell tool for terminal, SSH or filesystem work.',
     inputSchema: {
-      script: z.string().describe('JavaScript to evaluate. The last expression value is returned.'),
+      script: z.string().describe('JavaScript for the page. Use an explicit return statement to return a value.'),
       workspaceId: z.string().optional().describe('Workspace ID, or "main-window" / "preferences-window" for app windows. Omit to use active workspace.'),
     },
   },

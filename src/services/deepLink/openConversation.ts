@@ -1,6 +1,7 @@
 import { type TabItem, TabState, TabType } from '@/pages/Agent/types/tab';
 import type { IAgentBrowserService } from '@services/agentBrowser/interface';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
+import { validateConversationId } from './conversationLink';
 
 type ConversationBrowser = Pick<IAgentBrowserService, 'getAllTabs' | 'addTab' | 'setActiveTab'>;
 const pendingNavigation = new WeakMap<ConversationBrowser, Promise<string>>();
@@ -17,12 +18,7 @@ export async function openExistingConversation(
   instances: Pick<IAgentInstanceService, 'getAgentMetadata'>,
   browser: ConversationBrowser,
 ): Promise<string> {
-  if (
-    !conversationId || conversationId.trim() !== conversationId || conversationId.length > 512 ||
-    /\p{Cc}/u.test(conversationId)
-  ) {
-    throw new Error('agent_conversation_invalid_id');
-  }
+  validateConversationId(conversationId);
   const previous = pendingNavigation.get(browser) ?? Promise.resolve('');
   const navigation = previous.catch(() => {}).then(async () => {
     const conversation = await instances.getAgentMetadata(conversationId);

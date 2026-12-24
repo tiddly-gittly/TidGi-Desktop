@@ -6,6 +6,7 @@ import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity 
 import { AgentBrowserTabEntity } from '@services/database/schema/agentBrowser';
 import * as editingEntities from '@services/database/schema/conversationEditing';
 import * as conversationEntities from '@services/database/schema/conversationEvent';
+import type { RemoteAgentExecuteRequest } from 'memeloop';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,8 @@ import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forkConversation, getConversationBranches, loadConversationEditSource, saveConversationEditDraft } from '../conversationEditingStore';
 import { appendLocalConversationEventsAtomic } from '../conversationEventStore';
+import { getMessageIdentity } from '../conversationMessageQueries';
+import { acknowledgeWikiBranch, preparePendingWikiBranch } from '../wikiBranchSubmission';
 
 describe('durable conversation editing', () => {
   let database: DataSource;
@@ -79,6 +82,51 @@ describe('durable conversation editing', () => {
     await saveConversationEditDraft(database, { conversationId: 'parent', messageId: 'u2', text: null, expectedRevision: revision });
     await expect(saveConversationEditDraft(database, { conversationId: 'parent', messageId: 'u2', text: 'stale', expectedRevision: revision })).rejects.toThrow('conflict');
     expect((await loadConversationEditSource(database, 'parent', 'u2')).draft).toEqual({ text: null, revision: 2 });
+  });
+
+  it('locates a reply by scoped identity without reading its content', async () => {
+    const identity = await getMessageIdentity(database, 'parent', 'a2');
+    expect(identity).toMatchObject({ messageId: 'a2', turnId: 'u2' });
+    expect(identity).not.toHaveProperty('content');
+    expect(await getMessageIdentity(database, 'other', 'a2')).toBeNull();
+  });
+
+  it('recovers a staged Wiki fork after reopening SQLite, freezes admission and acknowledges only the matching run', async () => {
+    const revision = await saveConversationEditDraft(database, { conversationId: 'parent', messageId: 'u2', text: 'edited', expectedRevision: 0 });
+    const { sourceRevision } = await loadConversationEditSource(database, 'parent', 'u2');
+    const fork = {
+      conversationId: 'parent',
+      messageId: 'u2',
+      sourceRevision,
+      text: 'edited',
+      requestId: 'wiki-request',
+      targetConversationId: 'child',
+      replacementMessageId: 'replacement',
+    };
+    await forkConversation(database, fork, 'node', revision);
+    await expect(forkConversation(database, fork, 'node', revision)).resolves.toBe('child');
+    await expect(forkConversation(database, { ...fork, requestId: 'other', targetConversationId: 'duplicate' }, 'node', revision)).rejects.toThrow('pending');
+    const prepare = vi.fn(async (input: RemoteAgentExecuteRequest) => ({ ...input.provenance, message: input.message }));
+    const first = await preparePendingWikiBranch(database, 'parent', 'node', prepare);
+    expect(first?.request).toMatchObject({ conversationId: 'child', turnId: 'replacement', requestId: 'wiki-request', message: 'edited' });
+    await database.destroy();
+    await database.initialize();
+    await expect(preparePendingWikiBranch(database, 'child', 'node', prepare)).resolves.toEqual(first);
+    expect(prepare).toHaveBeenCalledOnce();
+    await expect(preparePendingWikiBranch(database, 'child', 'other-device', prepare)).rejects.toThrow('origin_changed');
+    await saveConversationEditDraft(database, { conversationId: 'parent', messageId: 'u2', text: 'newer', expectedRevision: revision });
+    const handle = { conversationId: 'child', requestId: 'wiki-request', turnId: 'replacement', state: 'accepted' as const, runId: 'run' };
+    await expect(acknowledgeWikiBranch(database, { ...handle, turnId: 'foreign' }, false)).rejects.toThrow('mismatch');
+    await acknowledgeWikiBranch(database, handle, false);
+    await acknowledgeWikiBranch(database, handle, false);
+    expect((await loadConversationEditSource(database, 'parent', 'u2')).draft?.text).toBe('newer');
+    expect(await preparePendingWikiBranch(database, 'parent', 'node', prepare)).toBeNull();
+    expect((await preparePendingWikiBranch(database, 'child', 'node', prepare))?.runId).toBe('run');
+    await expect(acknowledgeWikiBranch(database, { ...handle, runId: 'other' }, true)).rejects.toThrow('mismatch');
+    await acknowledgeWikiBranch(database, handle, true);
+    await acknowledgeWikiBranch(database, handle, false);
+    expect(await preparePendingWikiBranch(database, 'child', 'node', prepare)).toBeNull();
+    expect(prepare).toHaveBeenCalledOnce();
   });
 
   it('allows exactly one competing write for the same draft revision', async () => {

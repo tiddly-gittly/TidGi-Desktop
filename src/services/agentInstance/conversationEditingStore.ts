@@ -86,19 +86,27 @@ export async function saveConversationEditDraft(database: DataSource, input: Con
 }
 
 /** One SQLite snapshot and transaction, bounded history reads, idempotent publication. */
-export async function forkConversation(database: DataSource, input: ConversationForkRequest, originNodeId: string): Promise<string> {
+export async function forkConversation(database: DataSource, input: ConversationForkRequest, originNodeId: string, wikiDraftRevision?: number): Promise<string> {
   assertConversationEditText(input.text);
   if (!input.text.trim()) throw new Error('conversation_edit_empty');
   for (const value of [input.conversationId, input.messageId, input.requestId, input.targetConversationId, input.replacementMessageId]) {
     if (!value || value.length > 512) throw new Error('conversation_fork_identity_invalid');
   }
-  const payloadDigest = digest(input);
+  if (wikiDraftRevision !== undefined && (input.navigation || !Number.isSafeInteger(wikiDraftRevision) || wikiDraftRevision < 0)) {
+    throw new Error('conversation_wiki_fork_invalid');
+  }
+  const payloadDigest = digest(wikiDraftRevision === undefined ? input : { input, wikiDraftRevision, originNodeId });
   return withAgentTransaction(database, async manager => {
     const forks = manager.getRepository(ConversationForkEntity);
     const existing = await forks.findOne({ where: { requestId: input.requestId } });
     if (existing) {
       if (existing.payloadDigest !== payloadDigest) throw new Error('conversation_fork_request_conflict');
       return existing.targetConversationId;
+    }
+    if (wikiDraftRevision !== undefined) {
+      if (await forks.existsBy({ wikiPendingSource: input.conversationId })) throw new Error('conversation_wiki_fork_pending');
+      const draft = await manager.getRepository(ConversationEditDraftEntity).findOneBy({ conversationId: input.conversationId, messageId: input.messageId });
+      if ((draft?.revision ?? 0) !== wikiDraftRevision) throw new Error('conversation_draft_conflict');
     }
     const source = await fullMessage(manager, input.conversationId, input.messageId);
     if (source.role !== 'user' || digest(source) !== input.sourceRevision) throw new Error('conversation_edit_source_changed');
@@ -211,6 +219,10 @@ export async function forkConversation(database: DataSource, input: Conversation
       payloadDigest,
       source,
       replacementText: input.text,
+      ...(wikiDraftRevision === undefined ? {} : {
+        wikiPendingSource: input.conversationId,
+        wikiSubmission: { origin: originNodeId, executionPeerId: executionPeerId ?? originNodeId, draftRevision: wikiDraftRevision },
+      }),
     });
     const choice = await manager.getRepository(ConversationWorkspaceChoiceEntity).findOne({ where: { conversationId: input.conversationId } });
     if (choice) await manager.getRepository(ConversationWorkspaceChoiceEntity).save({ workspaceId: choice.workspaceId, conversationId: input.targetConversationId });

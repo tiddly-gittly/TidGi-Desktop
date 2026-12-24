@@ -1,5 +1,6 @@
 import { listDesktopExecutionModels } from '@/pages/Agent/adapters/DesktopAgentExecutionCoordinator';
 import { hasUsableProviderCredentialReference } from '@/services/externalAPI/providerCredentials';
+import { getModelParameterFields } from '@memeloop/react-ui/agent/core';
 import { type AgentModelConfig, type AgentModelParameters, type ModelAssignments, type ProviderAccountConfig, sameModelSelection } from 'memeloop';
 import type { SharedModelAccount } from 'memeloop/device-network';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -248,19 +249,21 @@ export function useAIConfigManagement(
   const handleScopedModelChange = useCallback(async (selection: AgentModelConfig) => {
     const operation = ++mutation.current;
     const previousConfig = scopedConfig;
+    const ownerPeerId = selection.ownerPeerId ?? localOwner?.ownerPeerId;
+    const parameters = selection.parameters ?? effectiveConfig?.parameters;
     const updatedConfig: AgentModelConfig = {
-      ...selection,
-      ownerPeerId: selection.ownerPeerId ?? localOwner?.ownerPeerId,
-      parameters: selection.parameters ?? effectiveConfig?.parameters,
+      providerId: selection.providerId,
+      modelId: selection.modelId,
+      ...(ownerPeerId !== undefined && { ownerPeerId }),
+      ...(parameters !== undefined && { parameters }),
     };
-    const model = catalogModel(selectedAccount(modelAccounts, updatedConfig), updatedConfig.modelId);
+    const account = selectedAccount(modelAccounts, updatedConfig);
+    const model = catalogModel(account, updatedConfig.modelId);
     const modelChanged = !sameModelSelection(effectiveConfig, updatedConfig);
-    if (modelChanged && updatedConfig.parameters?.reasoningEffort && model && !model.reasoningEfforts?.includes(updatedConfig.parameters.reasoningEffort)) {
-      updatedConfig.parameters = { ...updatedConfig.parameters };
-      delete updatedConfig.parameters.reasoningEffort;
-    }
     if (modelChanged && model && updatedConfig.parameters) {
       updatedConfig.parameters = { ...updatedConfig.parameters };
+      const effort = getModelParameterFields(model, account?.catalogProvider).find(field => field.key === 'reasoningEffort');
+      if (updatedConfig.parameters.reasoningEffort && !effort?.options.includes(updatedConfig.parameters.reasoningEffort)) delete updatedConfig.parameters.reasoningEffort;
       if (model.temperature === false) delete updatedConfig.parameters.temperature;
       if (model.limit?.output && (updatedConfig.parameters.maxOutputTokens ?? 0) > model.limit.output) {
         delete updatedConfig.parameters.maxOutputTokens;

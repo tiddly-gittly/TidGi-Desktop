@@ -1,3 +1,4 @@
+import { getReasoningEffortLabels } from '@memeloop/react-ui/agent/core';
 import {
   Box,
   Button,
@@ -20,13 +21,6 @@ import { type AgentReasoningEffort, type ModelCatalogModel, normalizeProviderMod
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-const REASONING_EFFORTS: readonly AgentReasoningEffort[] = [
-  'minimal',
-  'low',
-  'medium',
-  'high',
-];
-
 interface NewModelDialogProps {
   open: boolean;
   defaultApiMode?: ProviderModelRoute['apiMode'];
@@ -44,7 +38,9 @@ export function NewModelDialog({
   onClose,
   onSave,
 }: NewModelDialogProps) {
-  const { t } = useTranslation('agent');
+  const { t, i18n } = useTranslation('agent');
+  const effortLabels = getReasoningEffortLabels(i18n.language);
+  const availableEfforts = Object.keys(effortLabels) as AgentReasoningEffort[];
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [wireModelId, setWireModelId] = useState('');
   const [name, setName] = useState('');
@@ -344,7 +340,7 @@ export function NewModelDialog({
               {t('Preference.SupportedReasoningEffort')}
             </FormHelperText>
             <FormGroup row sx={{ columnGap: 1, flexWrap: 'wrap' }}>
-              {REASONING_EFFORTS.map((effort) => (
+              {availableEfforts.map((effort) => (
                 <FormControlLabel
                   key={effort}
                   control={
@@ -359,7 +355,7 @@ export function NewModelDialog({
                       }}
                     />
                   }
-                  label={t(`Preference.ReasoningEffort${capitalize(effort)}`)}
+                  label={effortLabels[effort]}
                 />
               ))}
             </FormGroup>
@@ -456,10 +452,6 @@ function parseOptionalPositiveInteger(value: string): number | undefined {
   if (value.trim() === '') return undefined;
   const number = Number(value);
   return Number.isSafeInteger(number) && number > 0 ? number : undefined;
-}
-
-function capitalize(value: string): string {
-  return `${value[0].toUpperCase()}${value.slice(1)}`;
 }
 
 /**

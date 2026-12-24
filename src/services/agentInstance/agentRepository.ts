@@ -35,7 +35,7 @@ export async function createAgent(
   agentInstanceRepo: Repository<AgentInstanceEntity>,
   agentDefinitionService: IAgentDefinitionService,
   agentDefinitionID?: string,
-  options?: { id?: string; preview?: boolean; volatile?: boolean; initialTitle?: string },
+  options?: { id?: string; preview?: boolean; volatile?: boolean; initialTitle?: string; startupDraft?: boolean },
 ): Promise<AgentInstanceMetadata> {
   // Get agent definition with exponential backoff to handle initialization race conditions
   const agentDefinition = await backOff(
@@ -80,16 +80,10 @@ export async function createAgent(
     closed: instanceData.closed ?? false,
     volatile: instanceData.volatile ?? false,
     preview: options?.preview === true,
+    startupDraft: options?.startupDraft === true,
   });
 
-  // Add timeout to database save operation
-  const savePromise = agentInstanceRepo.save(instanceEntity);
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    setTimeout(() => {
-      reject(new Error('Database save timeout after 5 seconds'));
-    }, 5000);
-  });
-  await Promise.race([savePromise, timeoutPromise]);
+  await agentInstanceRepo.save(instanceEntity);
 
   logger.info('Created agent instance', {
     function: 'createAgent',
@@ -139,25 +133,12 @@ export async function updateAgent(
     throw new Error(`Agent instance not found: ${agentId}`);
   }
 
-  const pickedProperties = pick(data, ['name', 'status', 'avatarUrl', 'modelConfig', 'closed', 'agentFrameworkConfig']);
+  const pickedProperties = pick(data, ['name', 'status', 'avatarUrl', 'modelConfig', 'agentFrameworkConfig']);
   Object.assign(instanceEntity, pickedProperties);
   await agentInstanceRepo.save(instanceEntity);
   await bumpConversationListRevision(agentInstanceRepo.manager);
 
   return projectAgentInstanceMetadata(instanceEntity);
-}
-
-export async function deleteAgent(
-  agentInstanceRepo: Repository<AgentInstanceEntity>,
-  _agentMessageRepo: Repository<AgentInstanceMessageEntity>,
-  agentId: string,
-): Promise<void> {
-  // Conversation audit rows are append-only. "Delete" removes the instance
-  // from normal directory views; Preferences' clear-data action deletes the
-  // entire disposable MemeLoop database when irreversible erasure is wanted.
-  await agentInstanceRepo.update(agentId, { closed: true, modified: new Date() });
-  await bumpConversationListRevision(agentInstanceRepo.manager);
-  logger.info(`Archived agent instance: ${agentId}`);
 }
 
 export interface DiscardVolatileAgentPreviewInput {

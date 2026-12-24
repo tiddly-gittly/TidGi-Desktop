@@ -9,8 +9,10 @@ import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentInstanceService } from '@services/agentInstance';
+import { getAgentMetadata } from '@services/agentInstance/agentRepository';
 import { resolveDesktopAgentDefinition } from '@services/agentInstance/runtime/runtime';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
+import { getDefaultAgentDefinitionId } from '../defaults';
 import { AgentDefinitionService } from '../index';
 
 const optionalFields = ['avatarUrl', 'agentFrameworkID', 'agentFrameworkConfig', 'agentTools', 'heartbeat'] as const;
@@ -73,6 +75,46 @@ afterEach(async () => {
 });
 
 describe('SQLite nullable AgentDefinition projection', () => {
+  it.each([
+    { customized: false, disabled: false, available: true },
+    { customized: false, disabled: true, available: false },
+    { customized: true, disabled: false, available: false },
+  ])('resolves a pre-zx conversation after bundled profile refresh: %o', async ({ customized, disabled, available }) => {
+    const definitionId = getDefaultAgentDefinitionId();
+    const builtin = (await definitions.getAgentTemplates()).find(definition => definition.id === definitionId)!;
+    const savedConfig = {
+      prompts: [{ id: 'builtin-system', text: 'Saved conversation prompt' }],
+      plugins: disabled ? [{ id: 'saved-zx', toolId: 'zxScript', enabled: false }] : [],
+    };
+    await database.getRepository(AgentDefinitionEntity).save({
+      ...builtin,
+      agentTools: builtin.agentTools?.filter(tool => tool.toolId !== 'zxScript'),
+      isCustomized: customized,
+    });
+    const agentId = 'existing-conversation';
+    await database.getRepository(AgentInstanceEntity).save({
+      id: agentId,
+      agentDefId: definitionId,
+      status: { state: 'idle' },
+      agentFrameworkConfig: savedConfig,
+    });
+    await reopenDatabase();
+    Object.assign(definitions, { databaseService: { initializeDatabase: async () => {}, getDatabase: async () => database } });
+    await definitions.initialize();
+    await reopenDatabase();
+    const instances = new AgentInstanceService();
+    const repository = database.getRepository(AgentInstanceEntity);
+    vi.spyOn(instances, 'getAgentMetadata').mockImplementation(id => getAgentMetadata(repository, id));
+    const resolved = await resolveDesktopAgentDefinition({ agentId, definitionId, agentDefinitionService: definitions, agentInstanceService: instances });
+    const plugin = resolved?.agentFrameworkConfig?.plugins.find(item => item.toolId === 'zxScript');
+    if (available) expect(plugin).toMatchObject({ enabled: true, approval: { mode: 'confirm' } });
+    else if (disabled) expect(plugin).toMatchObject({ enabled: false });
+    else expect(plugin).toBeUndefined();
+    expect(resolved?.agentTools?.some(tool => tool.toolId === 'zxScript')).toBe(available);
+    expect(resolved?.agentFrameworkConfig?.prompts).toEqual(savedConfig.prompts);
+    expect((await repository.findOneByOrFail({ id: agentId })).agentFrameworkConfig).toEqual(savedConfig);
+  });
+
   it('projects omitted fields after disk reload and resolves the definition for execution', async () => {
     const created = await definitions.createAgentDef({ ...baseDefinition });
     await reopenDatabase();

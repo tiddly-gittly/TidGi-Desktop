@@ -1,13 +1,16 @@
 import { catalogModel, type ScopedAIConfigManagementResult, selectedAccount } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
-import { Autocomplete, Box, TextField, Typography } from '@mui/material';
-import { type AgentModelConfig, type ProviderModelRoute, sameModelSelection } from 'memeloop';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import { Box, Typography } from '@mui/material';
+import { type AgentModelConfig, type ModelShortcuts, prioritizeModels, type ProviderModelRoute, sameModelSelection } from 'memeloop';
 import type { SharedModelAccount } from 'memeloop/device-network';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ComposerSelector } from './ComposerSelector';
 
 interface ModelSelectorProps {
   configManagement: ScopedAIConfigManagementResult;
   disabled?: boolean;
+  shortcuts?: ModelShortcuts;
 }
 
 interface ModelOption {
@@ -33,7 +36,7 @@ function modelDisplayName(option: ModelOption, name = catalogModel(option.accoun
   return `${providerName} - ${name}`;
 }
 
-export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManagement, disabled }) => {
+export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManagement, disabled, shortcuts }) => {
   const { t } = useTranslation('agent');
   const { accounts, handleModelChange, config } = configManagement;
   const [query, setQuery] = useState<string>();
@@ -55,14 +58,18 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManag
       selectedModel = { value: config, account, route: account?.models.find(route => route.modelId === config.modelId), unavailable: true };
       modelOptions.unshift(selectedModel);
     }
-    return { modelOptions, selectedModel };
-  }, [accounts, config]);
+    return { modelOptions: prioritizeModels(modelOptions, shortcuts, option => option.value), selectedModel };
+  }, [accounts, config, shortcuts]);
   const unavailable = Boolean(selectedModel?.unavailable && !configManagement.directoryLoading);
 
   return (
-    <Autocomplete<ModelOption, false, boolean>
-      size='small'
-      autoHighlight
+    <ComposerSelector<ModelOption>
+      icon={<AutoAwesomeOutlinedIcon />}
+      label={t('ModelSelector.SelectModel')}
+      testId='model-selector-button'
+      inputTestId='model-selector-search'
+      error={unavailable}
+      loading={configManagement.directoryLoading}
       disableClearable
       disabled={busy}
       options={modelOptions}
@@ -80,18 +87,13 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManag
       getOptionKey={option => JSON.stringify([option.value.ownerPeerId, option.value.providerId, option.value.modelId])}
       getOptionLabel={modelName}
       getOptionDisabled={option => option.unavailable === true}
-      isOptionEqualToValue={(option, value) => sameModelSelection(option.value, value.value)}
-      noOptionsText={t('Agent.Attachment.NoOptions')}
-      openText={t('translation:Open')}
-      closeText={t('ContextMenu.Close')}
-      data-testid='model-selector-button'
+      describeOption={option => `${modelDisplayName(option, modelName(option))} · ${deviceName(option)}${option.accountLabel ? ` · ${option.accountLabel}` : ''}`}
       title={unavailable
         ? t('agent.run.error.modelNotFound', { modelId: config?.modelId, providerId: config?.providerId })
         : selectedModel
         ? `${modelDisplayName(selectedModel)} · ${deviceName(selectedModel)}`
         : t('ModelSelector.NoModelSelected')}
-      sx={{ width: 160 }}
-      onChange={(_event, option) => {
+      onChoose={option => {
         if (!option || busy || option.unavailable || sameModelSelection(option.value, config ?? undefined)) return;
         void handleModelChange(option.value).catch(() => undefined);
       }}
@@ -109,7 +111,6 @@ export const CompactModelSelector: React.FC<ModelSelectorProps> = ({ configManag
           ].some(value => value?.toLowerCase().includes(query))
         );
       }}
-      renderInput={parameters => <TextField {...parameters} error={unavailable} label={t('ModelSelector.SelectModel')} data-testid='model-selector-search' />}
       renderOption={({ key, ...props }, option) => (
         <Box
           component='li'

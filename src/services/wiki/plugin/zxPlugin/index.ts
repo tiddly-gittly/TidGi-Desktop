@@ -12,11 +12,10 @@ import { IZxWorkerMessage, ZxWorkerControlActions } from '../../interface';
 import { fixZxPath } from './fixZxPath';
 import {
   addVariableIOToContentAPIVersion,
-  addVariableIOToContentLogVersion,
-  extractVariablesFromExecutionLog,
+  addVariableIOToContentIPCVersion,
   IVariableContext,
   type IVariableContextList,
-  VARIABLES_MAP_LOG_PREFIX,
+  ZX_VARIABLES_MESSAGE,
 } from './passVariableBetweenContext';
 
 export * from './passVariableBetweenContext';
@@ -43,10 +42,9 @@ export async function executeScriptInZxScriptContext(
 ): Promise<void> {
   const { filePathToExecute, zxPath } = paths;
   try {
-    let contextWithVariableExtraction = '';
     if (content !== undefined) {
       const previousVariableContext = variableContextList?.[(index ?? 0) - 1];
-      contextWithVariableExtraction = addVariableIOToContentLogVersion(content, previousVariableContext);
+      const contextWithVariableExtraction = addVariableIOToContentIPCVersion(content, previousVariableContext);
       await writeFile(filePathToExecute, fixZxPath(contextWithVariableExtraction));
     }
     paths.signal?.throwIfAborted();
@@ -61,28 +59,18 @@ export async function executeScriptInZxScriptContext(
         observer.next({ type: 'control', actions: ZxWorkerControlActions.ended, message: `child process exited with code ${String(code)}` });
         resolve();
       });
-      /**
-       * zx script may have multiple console.log, we need to extract some of them and execute them in the $tw context (`executeScriptInTWContext`). And send some of them back to frontend.
-       */
-      execution.stdout?.on('data', (stdout: Buffer) => {
-        const message = ansiConverter.toHtml(String(stdout));
-        if (message.startsWith(VARIABLES_MAP_LOG_PREFIX)) {
-          // deserialize variables from zx script's context, and prepare to execute them in the next $tw context.
-          const variables = extractVariablesFromExecutionLog(message);
-          variableContextList?.push(variables);
-          // this message is very long, and not human-readable, should not send back to frontend.
-          return;
-        }
-        // send back to frontend.
-        observer.next({ type: 'stdout', message });
+      execution.on('message', (payload: { type: string; variables: IVariableContext }) => {
+        if (payload?.type === ZX_VARIABLES_MESSAGE) variableContextList?.push(payload.variables);
       });
-      execution.stderr?.on('data', (stderr: Buffer) => {
-        observer.next({ type: 'stderr', message: ansiConverter.toHtml(String(stderr)) });
+      execution.stdout?.setEncoding('utf8').on('data', (stdout: string) => {
+        observer.next({ type: 'stdout', message: ansiConverter.toHtml(stdout) });
+      });
+      execution.stderr?.setEncoding('utf8').on('data', (stderr: string) => {
+        observer.next({ type: 'stderr', message: ansiConverter.toHtml(stderr) });
       });
       execution.on('error', (error) => {
-        const message = `${error.message} ${error.stack ?? ''}\n${contextWithVariableExtraction}`;
-        observer.next({ type: 'stderr', message });
-        reject(new Error(message));
+        observer.next({ type: 'stderr', message: error.message });
+        reject(error);
       });
     });
   } catch (error) {

@@ -34,7 +34,9 @@ Feature: Deep Link
     And I switch to "main" window
     Then I should see a "new tab button" element with selector "[data-tab-id='new-tab-button']"
     When I hide the main window as if closing with runOnBackground
+    Then I confirm the "main" window not visible
     And I reopen the main window as second instance would
+    Then I confirm the "main" window visible
     And I click on a "new chat button" element with selector "[data-tab-id='new-tab-button']"
     Then I should see a "chat input" element with selector "[data-testid='agent-message-input']"
     When I type "Foreground restore input test" in "chat input" element with selector "[data-testid='agent-message-input']"

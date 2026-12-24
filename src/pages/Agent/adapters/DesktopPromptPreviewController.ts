@@ -1,15 +1,13 @@
-import type { PromptPreviewClient, PromptPreviewPreparedExecution } from 'memeloop';
-import { PromptPreviewController } from 'memeloop';
+import type { PromptPreviewClient, PromptPreviewPreparedExecution, PromptPreviewPrepareRequest } from 'memeloop';
+import { createDevicePromptPreviewEndpoint, PromptPreviewController } from 'memeloop';
+import { createAgentDeviceRpcClient } from 'memeloop/device-network';
 
 import { createSecureBrowserUuid } from './createSecureBrowserUuid';
 import { createDesktopPromptPreviewClient } from './DesktopPromptPreviewClient';
+import { sendDesktopDeviceRpc } from './sendDesktopDeviceRpc';
 
 export interface DesktopPromptPreviewBridge {
-  preparePromptPreviewExecutionModelRequest(input: {
-    requestId: string;
-    conversationId: string;
-    inputText?: string;
-  }): Promise<PromptPreviewPreparedExecution>;
+  preparePromptPreviewExecutionModelRequest(input: PromptPreviewPrepareRequest): Promise<PromptPreviewPreparedExecution>;
   cancelPromptPreview(requestId: string): Promise<void>;
 }
 
@@ -29,6 +27,15 @@ export function createDesktopPromptPreviewController(
 
   return new PromptPreviewController({
     previewClient,
+    resolveExecutor: options.bridge ? undefined : async (conversationId, signal) => {
+      const agent = await window.service.agentInstance.getAgentMetadata(conversationId);
+      signal.throwIfAborted();
+      if (agent?.id !== conversationId || agent.closed) throw new Error('prompt_preview_conversation_invalid');
+      const peerId = agent.executionPeerId;
+      if (!peerId || peerId === (await window.service.deviceNetwork.getLocalIdentity()).peerId) return;
+      const peer = createAgentDeviceRpcClient({ peerId, createRequestId, sendRpc: sendDesktopDeviceRpc });
+      return createDevicePromptPreviewEndpoint(peer, conversationId, createRequestId);
+    },
     prepareExecutionModelRequest: async (conversationId, _agentFrameworkConfig, callOptions) => {
       const requestId = createRequestId();
       const cancel = () => {
@@ -40,7 +47,7 @@ export function createDesktopPromptPreviewController(
         const execution = await bridge.preparePromptPreviewExecutionModelRequest({
           requestId,
           conversationId,
-          ...(callOptions.inputText === undefined ? {} : { inputText: callOptions.inputText }),
+          ...(callOptions.source ? { source: callOptions.source } : callOptions.inputText === undefined ? {} : { inputText: callOptions.inputText }),
         });
         if (callOptions.signal.aborted) {
           await Promise.resolve(previewClient.releaseAuditSession({

@@ -5,7 +5,6 @@ import type {
   AgentLoopInput,
   AgentLoopRuntime,
   AgentModelConfig,
-  AgentRunStateStore,
   BuiltinToolContext,
   ChatMessage,
   Device,
@@ -18,6 +17,9 @@ import type {
   PromptPreviewAuditReleaseRequest,
   PromptPreviewPreparedExecution,
   PromptPreviewPrepareRequest,
+  RequestToolApprovalOptions,
+  ToolApprovalRequest,
+  ToolApprovalRequestInput,
   ToolApprovalResolution,
 } from 'memeloop';
 import {
@@ -25,6 +27,8 @@ import {
   CONVERSATION_SEND_TOOL_ID,
   createAgentLoopRunner,
   createMemeLoopRuntime,
+  createPromptInspectionHost,
+  LatestModelRequests,
   materializeAgentInstanceModel,
   ProviderRegistry,
   registerBuiltinPromptPlugins,
@@ -41,11 +45,16 @@ import type { HostDeviceNetworkRuntimeOptions, IDeviceNetworkService } from '@se
 import { resolveProviderCatalogModel } from '@services/externalAPI/callProviderAPI';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { hasUsableProviderCredential, hasUsableProviderCredentialReference } from '@services/externalAPI/providerCredentials';
+import { i18n } from '@services/libs/i18n';
 import { logger } from '@services/libs/log';
 import type { IPreferences } from '@services/preferences/interface';
+import { dialog } from 'electron';
+import { type Observable, skip, type Subscription } from 'rxjs';
 import type { DataSource } from 'typeorm';
 import type { IAgentInstanceService } from '../interface';
-import { DesktopPromptPreviewService } from '../promptPreview';
+import { registerWikiModelProviders } from '../wikiExtensions/providers';
+import { isWikiModelProviderId } from '../wikiExtensions/providersDirectory';
+import { DesktopAgentRunStateStore } from './agentRunStateStore';
 import { createDesktopImageToolHost } from './imageTools';
 import { MemeLoopDesktopLLMProvider } from './llmProvider';
 import { DesktopLoopCheckpointStore } from './loopCheckpointStore';
@@ -67,9 +76,10 @@ export async function resolveDesktopAgentDefinition(options: {
   agentDefinitionService: IAgentDefinitionService;
   messageFormat?: IPreferences['agentMessageFormat'];
 }): Promise<AgentDefinition | null> {
-  const definition = await options.agentDefinitionService.getAgentDef(options.definitionId);
+  const definition = await options.agentDefinitionService.getAgentDef(options.definitionId, options.agentId);
   if (!definition) return null;
   const instance = await options.agentInstanceService.getAgentMetadata(options.agentId);
+  if (instance?.closed) return null;
   const isMatchingInstance = instance?.agentDefId === options.definitionId;
   const frameworkConfig = isMatchingInstance
     ? instance.agentFrameworkConfig ?? definition.agentFrameworkConfig
@@ -78,14 +88,16 @@ export async function resolveDesktopAgentDefinition(options: {
     ? instance.modelConfig ?? definition.modelConfig
     : definition.modelConfig;
   const effectiveFrameworkConfig = mergeDesktopAgentToolsIntoFrameworkConfig(frameworkConfig, definition.agentTools);
+  if (frameworkConfig?.prompts === undefined && definition.systemPrompt.trim()) {
+    effectiveFrameworkConfig.prompts = [{ id: 'system', role: 'system', text: definition.systemPrompt }];
+  }
   if (options.messageFormat) {
-    const existing = effectiveFrameworkConfig.prompts.length > 0 || !definition.systemPrompt.trim()
-      ? effectiveFrameworkConfig.prompts
-      : [{ id: 'system', role: 'system' as const, text: definition.systemPrompt }];
     effectiveFrameworkConfig.prompts = [
-      ...existing,
+      ...effectiveFrameworkConfig.prompts,
       {
         id: 'tidgi-message-format',
+        caption: 'TidGi message format',
+        source: [],
         role: 'system',
         text: options.messageFormat === 'wikitext'
           ? 'Write chat replies in TiddlyWiki WikiText. Use !! Heading for headings, two single quotes for bold, and |! Heading |! Heading |h for table headers. Write each table row as | cell | cell |.'
@@ -130,20 +142,76 @@ export function createDesktopAgentDefinitionResolver(options: {
     });
 }
 
+/** Keep approval details in the trusted main process, outside synced chat history. */
+class DesktopToolApprovalBroker extends ToolApprovalBroker {
+  private readonly dialogs = new Map<string, AbortController>();
+  private queue = Promise.resolve();
+
+  public constructor() {
+    super({ runtimeId: crypto.randomUUID() });
+    this.onApprovalRequest(request => {
+      const controller = new AbortController();
+      this.dialogs.set(request.approvalId, controller);
+      this.queue = this.queue.then(() => this.confirm(request, controller.signal));
+    });
+  }
+
+  public override requestApproval(request: ToolApprovalRequestInput, options?: RequestToolApprovalOptions) {
+    const pending = super.requestApproval(request, options);
+    const { approvalId } = request;
+    const controller = this.dialogs.get(approvalId);
+    // Cancellation, timeout, IPC resolution and disposal all settle the same promise.
+    return pending.finally(() => {
+      if (controller && this.dialogs.get(approvalId) === controller) this.dialogs.delete(approvalId);
+      controller?.abort();
+    });
+  }
+
+  private async confirm(request: ToolApprovalRequest, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    let decision: ToolApprovalResolution['decision'] = 'deny';
+    try {
+      const { toolName, agentId, conversationId, runId, parameters } = request;
+      const display = (value: unknown) => JSON.stringify(value, null, 2).replace(/[\p{Cf}\p{Zl}\p{Zp}]/gu, character => `\\u{${character.codePointAt(0)?.toString(16)}}`);
+      const result = await dialog.showMessageBox({
+        type: 'question',
+        title: i18n.t('agent:ToolApproval.RequireApproval'),
+        message: `${i18n.t('agent:ToolApproval.Tool')}: ${display(toolName)}`,
+        detail: display({ agentId, conversationId, runId, parameters }),
+        buttons: [i18n.t('agent:ToolApproval.Deny'), i18n.t('agent:ToolApproval.Allow')],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        signal,
+      });
+      if (result.response === 1) decision = 'allow';
+    } catch {
+      if (!signal.aborted) logger.warn('[agent] Tool approval dialog failed; denying request');
+    }
+    if (!signal.aborted) this.resolveApproval({ ...request, decision });
+  }
+}
+
 export class MemeLoopDesktopRuntime {
   private readonly storage: IAgentInstanceService;
   private readonly toolRegistry = new MemeLoopDesktopToolRegistry();
-  private readonly promptPreviewService: DesktopPromptPreviewService;
-  private readonly toolApprovals = new ToolApprovalBroker({ runtimeId: crypto.randomUUID() });
+  private readonly promptPreviewService: ReturnType<typeof createPromptInspectionHost>;
+  private readonly recent = new LatestModelRequests();
+  private readonly accountSubscription?: Subscription;
+  private disposed = false;
+  private readonly toolApprovals = new DesktopToolApprovalBroker();
   private coreRuntimePromise: Promise<MemeLoopRuntime> | undefined;
 
   public constructor(
     private readonly options: {
       agentInstanceService: IAgentInstanceService;
+      accountChanges?: Observable<unknown>;
       agentDefinitionService: IAgentDefinitionService;
       getMessageFormat: () => IPreferences['agentMessageFormat'];
       getWorkflowSettings?: AgentFrameworkContext['getWorkflowSettings'];
       workflowKnowledge?: AgentFrameworkContext['workflowKnowledge'];
+      resolveConversationTools?: AgentFrameworkContext['resolveConversationTools'];
+      resolveWorkflowHookHandlers?: AgentFrameworkContext['resolveWorkflowHookHandlers'];
       externalAPIService: IExternalAPIService;
       deviceNetworkService: IDeviceNetworkService;
       notifyTransientMessage: (message: ChatMessage) => void | Promise<void>;
@@ -154,8 +222,20 @@ export class MemeLoopDesktopRuntime {
     },
   ) {
     this.storage = options.agentInstanceService;
-    this.promptPreviewService = new DesktopPromptPreviewService({
-      createContext: (conversationId, signal) => this.createContext(conversationId, undefined, signal),
+    this.promptPreviewService = createPromptInspectionHost({
+      createId: () => crypto.randomUUID(),
+      prepareExecutionModelRequest: async input => (await this.getCoreRuntime()).preparePromptPreview(input),
+      recent: {
+        get: async conversationId => {
+          const agent = await this.storage.getAgentMetadata(conversationId);
+          if (!agent || agent.id !== conversationId || agent.closed) throw new Error('rpc_permission_denied');
+          return this.recent.get(conversationId);
+        },
+      },
+    });
+    // Authentication also publishes on logout/reset. Never carry a request across accounts.
+    this.accountSubscription = options.accountChanges?.pipe(skip(1)).subscribe(() => {
+      this.clearRequestHistory();
     });
     registerBuiltinPromptPlugins(this.toolRegistry.getPromptPlugins());
   }
@@ -165,11 +245,11 @@ export class MemeLoopDesktopRuntime {
    * Device RPC. Its run records and script checkpoints are host-durable, but
    * the coordinator and active loop generators are not resumable objects.
    */
-  public getCoreRuntime(runStateStore: AgentRunStateStore): Promise<MemeLoopRuntime> {
+  public getCoreRuntime(): Promise<MemeLoopRuntime> {
     if (this.coreRuntimePromise) return this.coreRuntimePromise;
     const pending = (async () => {
       const context = await this.createContext('__memeloop_runtime__');
-      return createMemeLoopRuntime(context, { runStateStore });
+      return createMemeLoopRuntime(context, { runStateStore: new DesktopAgentRunStateStore(this.options.dataSource) });
     })();
     this.coreRuntimePromise = pending;
     void pending.catch(() => {
@@ -193,7 +273,7 @@ export class MemeLoopDesktopRuntime {
   }
 
   public cancelPromptPreview(requestId: string, conversationId?: string): void {
-    this.promptPreviewService.cancel(requestId, conversationId);
+    this.promptPreviewService.cancel({ requestId, conversationId });
   }
 
   public getPromptPreviewSessionConversationId(sessionId: string, expectedRevision: string): string {
@@ -217,13 +297,25 @@ export class MemeLoopDesktopRuntime {
   }
 
   public async dispose(): Promise<void> {
+    this.disposed = true;
+    this.accountSubscription?.unsubscribe();
+    this.clearRequestHistory();
     const runtime = this.coreRuntimePromise ? await this.coreRuntimePromise.catch(() => undefined) : undefined;
     await runtime?.dispose();
     this.coreRuntimePromise = undefined;
-    this.promptPreviewService.dispose();
     this.toolRegistry.dispose();
     this.toolApprovals.dispose();
   }
+
+  public clearRequestHistory(conversationId?: string): void {
+    this.recent.clear(conversationId);
+    this.promptPreviewService.clear(conversationId);
+  }
+
+  private readonly captureRequest: NonNullable<AgentFrameworkContext['onModelRequest']> = event => {
+    if (this.disposed) return;
+    this.recent.capture(event);
+  };
 
   private async createProfileRunner(agentId: string, context: AgentFrameworkContext): Promise<((input: AgentLoopInput) => AgentLoopGenerator) | null> {
     const agent = await this.options.agentInstanceService.getAgentMetadata(agentId);
@@ -275,21 +367,22 @@ export class MemeLoopDesktopRuntime {
     signal?.throwIfAborted();
     const remoteNetworkContext = await createDesktopRemoteAgentNetworkContext(this.options.deviceNetworkService);
     signal?.throwIfAborted();
-    const modelBindings = await this.createModelBindings();
-    signal?.throwIfAborted();
     return {
       storage: this.storage,
       imageTools: createDesktopImageToolHost(this.options),
-      llmProvider: modelBindings.fallbackProvider,
-      resolvePeerModelRoute: selection => resolvePeerModelRoute(this.options.deviceNetworkService, selection),
-      resolveModelBindings: async () => {
+      resolvePeerModelRoute: (selection, conversationId) => resolvePeerModelRoute(this.options.deviceNetworkService, selection, conversationId),
+      resolveModelBindings: async (conversationId, selection) => {
         const { registry: modelProviderRegistry, defaultModelConfig } = await this.createModelBindings();
+        if (conversationId && selection && isWikiModelProviderId(selection.providerId)) {
+          await registerWikiModelProviders(modelProviderRegistry, this.options.externalAPIService, conversationId);
+        }
         return { modelProviderRegistry, defaultModelConfig };
       },
       tools: this.toolRegistry,
+      resolveConversationTools: this.options.resolveConversationTools,
+      resolveWorkflowHookHandlers: this.options.resolveWorkflowHookHandlers,
+      runtimeId: this.toolApprovals.runtimeId,
       toolApprovals: this.toolApprovals,
-      syncAdapters: [],
-      network: this.options.deviceNetworkService,
       ...remoteNetworkContext,
       // A portable orchestration client is fixed to one peer. Until Desktop
       // owns a fleet-aware target selector, direct trusted RPC is the explicit
@@ -302,10 +395,11 @@ export class MemeLoopDesktopRuntime {
       loopScriptPolicy: this.options.loopScriptPolicy,
       getWorkflowSettings: this.options.getWorkflowSettings,
       workflowKnowledge: this.options.workflowKnowledge,
-      resolveSmallModelRoute: () => resolveDesktopSmallModelRoute(this.options.externalAPIService),
+      resolveSmallModelRoute: () => resolveDesktopSmallModelRoute(this.options.externalAPIService, this.options.deviceNetworkService),
       goals: this.options.goals,
       conversationInbox: this.options.conversationInbox,
       runChildAgent: this.createRunChildAgent(agentId),
+      onModelRequest: this.captureRequest,
       onTransientMessage: async (message) => {
         // Streaming partials are deliberately UI-only. The MemeLoop core
         // persists one immutable message with the same ID after completion.
@@ -349,7 +443,6 @@ export class MemeLoopDesktopRuntime {
 
 export interface DesktopModelBindings {
   registry: ProviderRegistry;
-  fallbackProvider: MemeLoopDesktopLLMProvider;
   defaultModelConfig?: AgentModelConfig;
   smallModelConfig?: AgentModelConfig;
 }
@@ -375,10 +468,15 @@ export function createDesktopModelSource(externalAPIService: IExternalAPIService
   };
 }
 
-export async function resolveDesktopSmallModelRoute(externalAPIService: IExternalAPIService) {
+export async function resolveDesktopSmallModelRoute(externalAPIService: IExternalAPIService, network?: IDeviceNetworkService) {
   const { registry, smallModelConfig, defaultModelConfig } = await createDesktopModelBindings(externalAPIService);
   const config = smallModelConfig ?? defaultModelConfig;
   if (!config) throw new Error('workflow_title_model_unconfigured');
+  if (config.ownerPeerId) {
+    if (!network) throw new Error('peer_model_route_unavailable');
+    const remote = await resolvePeerModelRoute(network, config);
+    if (remote) return remote;
+  }
   return resolveAgentModelRoute(registry, config);
 }
 
@@ -392,7 +490,6 @@ export async function createDesktopModelBindings(
     externalAPIService.getAIConfig(),
   ]);
   const registry = new ProviderRegistry();
-  const adapters = new Map<string, MemeLoopDesktopLLMProvider>();
   for (const account of accounts) {
     if (
       account.enabled === false || account.models.length === 0 ||
@@ -413,22 +510,15 @@ export async function createDesktopModelBindings(
         }),
       },
     );
-    adapters.set(account.providerId, adapter);
   }
 
-  const defaultModelConfig: AgentModelConfig | undefined = globalConfig.default &&
-      adapters.has(globalConfig.default.providerId) &&
-      accounts.find(account => account.providerId === globalConfig.default?.providerId)
-        ?.models.some(route => route.modelId === globalConfig.default?.modelId)
+  const defaultModelConfig: AgentModelConfig | undefined = globalConfig.default?.ownerPeerId || (globalConfig.default &&
+      registry.getConfig(globalConfig.default.providerId)
+        ?.models.some(route => route.modelId === globalConfig.default?.modelId))
     ? globalConfig.default
     : undefined;
-  const fallbackProvider = defaultModelConfig ? adapters.get(defaultModelConfig.providerId) : undefined;
   return {
     registry,
-    fallbackProvider: fallbackProvider ?? new MemeLoopDesktopLLMProvider({
-      providerId: 'desktop-unconfigured',
-      externalAPIService,
-    }),
     ...(defaultModelConfig === undefined ? {} : { defaultModelConfig }),
     ...(globalConfig.free && { smallModelConfig: globalConfig.free }),
   };

@@ -2,19 +2,25 @@ import CameraAltIcon from '@mui/icons-material/CameraAlt';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CloudSyncIcon from '@mui/icons-material/CloudSync';
 import DeleteIcon from '@mui/icons-material/Delete';
+import ExpandLess from '@mui/icons-material/ExpandLess';
+import ExpandMore from '@mui/icons-material/ExpandMore';
 import LinkIcon from '@mui/icons-material/Link';
 import QrCode2Icon from '@mui/icons-material/QrCode2';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import SyncIcon from '@mui/icons-material/Sync';
-import { Alert, Box, Button, Checkbox, Chip, Divider, FormControlLabel, IconButton, Switch, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Autocomplete, Box, Button, Checkbox, Chip, Divider, FormControlLabel, IconButton, Switch, TextField, Tooltip, Typography } from '@mui/material';
 import { BrowserQRCodeSvgWriter } from '@zxing/browser';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ListItem, ListItemText } from '@/components/ListItem';
 import { createInitialDeviceCloudConnectionStatus, type Device, type DeviceCloudConnectionStatus, type PairingSession } from '@services/deviceNetwork/interface';
+import type { DeviceSyncReport } from '@services/deviceNetwork/interface';
 import useObservable from 'beautiful-react-hooks/useObservable';
+import { DeviceDetails } from './DeviceDetails';
+import { connectionLabel, deviceGroups } from './deviceGroups';
 import { DevicePairingInviteDialog, DevicePairingScannerDialog } from './DevicePairingDialogs';
+import { DeviceSettingsTransfer } from './DeviceSettingsTransfer';
+import { SshTargetInput } from './SshTargetInput';
 
 function shortPeerId(peerId: string): string {
   if (peerId.length <= 18) return peerId;
@@ -34,11 +40,19 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
   const { t } = useTranslation();
   const [localDevice, setLocalDevice] = useState<Device | undefined>();
   const [devices, setDevices] = useState<Device[]>([]);
+  const [showOffline, setShowOffline] = useState(false);
+  const [selected, setSelected] = useState<Record<string, string>>({});
+  const groups = useMemo(() => deviceGroups(devices), [devices]);
+  const offline = groups.filter(group => group.connections[0].reachability.state === 'offline');
+  const visible = showOffline ? groups : groups.slice(0, groups.length - offline.length);
+  const [reports, setReports] = useState<Record<string, DeviceSyncReport>>({});
+  const [pending, setPending] = useState<import('memeloop').PendingSettings[]>([]);
   const [pairingSessions, setPairingSessions] = useState<PairingSession[]>([]);
   const [shareOnAccept, setShareOnAccept] = useState<Record<string, boolean>>({});
   const [sharingPeers, setSharingPeers] = useState<string[]>([]);
   const [busyAction, setBusyAction] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
+  const [notice, setNotice] = useState<string>();
   const [cloudUrl, setCloudUrl] = useState('');
   const [cloudAccessToken, setCloudAccessToken] = useState('');
   const [cloudStatus, setCloudStatus] = useState<DeviceCloudConnectionStatus>(createInitialDeviceCloudConnectionStatus());
@@ -46,6 +60,8 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
   const [invitePayload, setInvitePayload] = useState<string>();
   const [inviteQrDataUrl, setInviteQrDataUrl] = useState<string>();
   const [scannerDialogOpen, setScannerDialogOpen] = useState(false);
+  const [sshTarget, setSshTarget] = useState('');
+  const [sshCode, setSshCode] = useState('');
   const cloudConfigured = cloudStatus.status !== 'not-configured';
   const cloudError = cloudStatus.lastError === undefined ? undefined : [
     cloudStatus.lastError.code,
@@ -74,6 +90,8 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
   };
 
   useObservable(window.observables.deviceNetwork.devices$, setDevices);
+  useObservable(window.observables.deviceNetwork.syncReports$, setReports);
+  useObservable(window.observables.deviceNetwork.pendingSettings$, setPending);
   useObservable(window.observables.deviceNetwork.pairingSessions$, setPairingSessions);
   useObservable(window.observables.deviceNetwork.cloudStatus$, setCloudStatus);
 
@@ -86,8 +104,12 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
   const runAction = async (actionKey: string, action: () => Promise<void>) => {
     setBusyAction(actionKey);
     setError(undefined);
+    setNotice(undefined);
     try {
       await action();
+      if (actionKey === 'sendSettings') setNotice(t('DeviceNetwork.SettingsSent'));
+      if (actionKey === 'applySettings') setNotice(t('DeviceNetwork.SettingsApplied'));
+      if (actionKey === 'preview') return;
       await refreshSnapshot();
     } catch (actionError) {
       setError(errorMessage(actionError));
@@ -98,14 +120,15 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
 
   return (
     <>
-      <ListItem alignItems='flex-start'>
+      <ListItem alignItems='flex-start' sx={{ flexWrap: 'wrap', gap: 1, overflowWrap: 'anywhere' }}>
         <ListItemText
+          sx={{ flex: '1 1 150px' }}
           primary={t('DeviceNetwork.CloudConnection')}
           secondary={cloudConfigured
             ? t('DeviceNetwork.CloudConfigured', { cloudUrl })
             : t('DeviceNetwork.CloudNotConfigured')}
         />
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 320 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, flex: '2 1 300px', minWidth: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Chip
               size='small'
@@ -170,7 +193,7 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
         </Box>
       </ListItem>
       <Divider />
-      <ListItem>
+      <ListItem sx={{ flexWrap: 'wrap', overflowWrap: 'anywhere' }}>
         <ListItemText
           primary={t('DeviceNetwork.LocalDevice')}
           secondary={localDevice
@@ -178,6 +201,7 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
             : t('Loading')}
         />
         <Box sx={{ display: 'flex', flexDirection: 'row', gap: 1, alignItems: 'center' }}>
+          {localDevice && <DeviceDetails device={localDevice} refresh={refreshSnapshot} />}
           <Tooltip title={t('DeviceNetwork.Refresh')}>
             <IconButton
               size='small'
@@ -234,6 +258,46 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
           </Tooltip>
         </Box>
       </ListItem>
+      <ListItem>
+        <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <SshTargetInput
+              disabled={busyAction === 'ssh'}
+              label={t('DeviceNetwork.SshTarget')}
+              value={sshTarget}
+              onChange={value => {
+                setSshTarget(value);
+                setSshCode('');
+              }}
+            />
+            <Button
+              disabled={busyAction !== undefined || !sshTarget.trim()}
+              loading={busyAction === 'ssh'}
+              onClick={() => {
+                void runAction('ssh', async () => {
+                  setSshCode('');
+                  setSshCode(await window.service.deviceNetwork.pairViaSsh(sshTarget.trim()));
+                });
+              }}
+            >
+              {t('DeviceNetwork.SshPair')}
+            </Button>
+          </Box>
+          <Typography variant='body2' color='text.secondary'>
+            {sshCode ? `${sshTarget} · ${formatConfirmCode(sshCode)}` : t('DeviceNetwork.SshHint')}
+          </Typography>
+        </Box>
+      </ListItem>
+      {notice && (
+        <Alert
+          severity='success'
+          onClose={() => {
+            setNotice(undefined);
+          }}
+        >
+          {notice}
+        </Alert>
+      )}
       {error && (
         <ListItem>
           <Alert severity='warning' sx={{ width: '100%' }}>{error}</Alert>
@@ -305,6 +369,18 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
       <Divider />
       <ListItem>
         <ListItemText primary={t('DeviceNetwork.Devices')} secondary={t('DeviceNetwork.DevicesDescription')} />
+        {offline.length > 0 && (
+          <Button
+            size='small'
+            aria-expanded={showOffline}
+            onClick={() => {
+              setShowOffline(!showOffline);
+            }}
+            endIcon={showOffline ? <ExpandLess /> : <ExpandMore />}
+          >
+            {t('DeviceNetwork.Reachability.offline')} ({offline.length})
+          </Button>
+        )}
       </ListItem>
       {devices.length === 0
         ? (
@@ -312,18 +388,48 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
             <ListItemText secondary={t('DeviceNetwork.NoDevices')} />
           </ListItem>
         )
-        : devices.map(device => {
+        : visible.map(({ id, connections }) => {
+          const device = connections.find(d => d.peerId === selected[id]) ?? connections[0];
+          const report = reports[device.peerId] ?? {};
+          const syncHint = [
+            report.running && t('DeviceNetwork.Syncing'),
+            report.error && t('DeviceNetwork.Failed'),
+            report.automatic === false ? t('DeviceNetwork.Manual') : t('DeviceNetwork.AutoSync'),
+            report.automatic !== false && !report.lastAutomaticAt && t('DeviceNetwork.Pending'),
+            report.lastAutomaticAt && t('DeviceNetwork.LastAuto', { time: new Date(report.lastAutomaticAt).toLocaleString() }),
+            report.attemptedAt && t('DeviceNetwork.LastAttempt', { time: new Date(report.attemptedAt).toLocaleString() }),
+            t('DeviceNetwork.SyncScope'),
+          ].filter(Boolean).join('\n');
           const isPending = pendingPeerIds.has(device.peerId);
           const canPair = device.trustMode === 'local-pairing' && device.trusted !== true && device.reachability.state !== 'offline' && !isPending;
           return (
-            <ListItem key={device.peerId} alignItems='flex-start'>
+            <ListItem key={id} alignItems='flex-start' sx={{ flexWrap: 'wrap', overflowWrap: 'anywhere' }}>
               <ListItemText
-                primary={device.displayName}
+                sx={{ flex: '1 1 220px' }}
+                primary={connections[0].displayName}
                 slotProps={{ secondary: { component: 'div' } }}
                 secondary={
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, mt: 0.5 }}>
+                    {connections.length > 1 && (
+                      <Autocomplete
+                        size='small'
+                        disableClearable
+                        options={connections}
+                        value={device}
+                        getOptionKey={option => option.peerId}
+                        getOptionLabel={option => `${connectionLabel(option)} · ${t(`DeviceNetwork.Reachability.${option.reachability.state}`)}`}
+                        onChange={(_, option) => {
+                          setSelected(current => ({ ...current, [id]: option.peerId }));
+                        }}
+                        renderInput={props => <TextField {...props} label={t('DeviceNetwork.Connections', { total: connections.length })} />}
+                      />
+                    )}
                     <Typography variant='body2' component='span' title={device.peerId}>
-                      {device.introducedBy ? t('DeviceNetwork.IntroducedBy', { device: device.introducedBy.displayName }) : shortPeerId(device.peerId)}
+                      {device.reachability.state === 'offline' && device.lastSeen
+                        ? t('DeviceNetwork.LastSeen', { time: new Date(device.lastSeen).toLocaleString() })
+                        : device.introducedBy
+                        ? t('DeviceNetwork.IntroducedBy', { device: device.introducedBy.displayName })
+                        : shortPeerId(device.peerId)}
                     </Typography>
                     <Box sx={{ display: 'flex', flexDirection: 'row', gap: 0.75, flexWrap: 'wrap' }}>
                       <Chip size='small' label={device.platform} />
@@ -361,20 +467,39 @@ export function DeviceNetworkPanelItem(): React.JSX.Element {
                     {t('DeviceNetwork.Pair')}
                   </Button>
                 )}
+                {device.trusted && <DeviceDetails key={device.peerId} device={device} peers={devices} report={report} refresh={refreshSnapshot} />}
                 {device.trusted === true && (
-                  <Button
-                    size='small'
-                    variant='outlined'
-                    startIcon={<SyncIcon />}
-                    onClick={() => {
-                      void runAction(`sync-${device.peerId}`, async () => {
-                        await window.service.deviceNetwork.syncWithDevice(device.peerId);
-                      });
-                    }}
-                    disabled={busyAction !== undefined}
-                  >
-                    {t('DeviceNetwork.Sync')}
-                  </Button>
+                  <Box sx={{ display: 'inline-flex', alignItems: 'center', '& button': { minWidth: 32 } }}>
+                    <Tooltip describeChild title={<span style={{ whiteSpace: 'pre-line' }}>{syncHint}</span>}>
+                      <span>
+                        <Button
+                          size='small'
+                          color={report.error ? 'error' : 'primary'}
+                          sx={device.trustMode === 'local-pairing' ? { borderTopRightRadius: 0, borderBottomRightRadius: 0 } : undefined}
+                          variant='outlined'
+                          loading={report.running}
+                          onClick={() => {
+                            void runAction(`sync-${device.peerId}`, async () => {
+                              await window.service.deviceNetwork.syncWithDevice(device.peerId);
+                            });
+                          }}
+                          disabled={busyAction !== undefined || report.running}
+                        >
+                          {t('DeviceNetwork.Sync')}
+                        </Button>
+                      </span>
+                    </Tooltip>
+                    {device.trustMode === 'local-pairing' && (
+                      <DeviceSettingsTransfer
+                        peerId={device.peerId}
+                        name={device.displayName}
+                        sharing={sharingPeers.includes(device.peerId)}
+                        pending={pending.find(item => item.peerId === device.peerId)?.offer}
+                        disabled={busyAction !== undefined}
+                        run={runAction}
+                      />
+                    )}
+                  </Box>
                 )}
                 {device.trustMode === 'local-pairing' && device.trusted === true && (
                   <Tooltip title={t('DeviceNetwork.RemoveTrustedDevice')}>

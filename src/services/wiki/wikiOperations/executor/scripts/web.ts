@@ -1,4 +1,5 @@
 import { WikiChannel } from '@/constants/channels';
+import type { BrowserWikiAction } from '@services/agentInstance/wikiExtensions/toolsWorker';
 import { wikiOperationScripts as common } from './common';
 
 async function generateHTML(title: string, tiddlerDiv: HTMLElement): Promise<string> {
@@ -38,6 +39,32 @@ async function generateHTML(title: string, tiddlerDiv: HTMLElement): Promise<str
 
 export const wikiOperationScripts = {
   ...common,
+  // One synchronous turn: reject a stale/unsynced view before either template
+  // runs. Execute the approved snapshot, never a title supplied by an argument.
+  [WikiChannel.executeWikiToolAction]: (payload: BrowserWikiAction, expires: number) =>
+    `(() => {
+    const { fields, sources, variables, action, result, deadline } = JSON.parse(${JSON.stringify(JSON.stringify({ ...payload, deadline: expires }))});
+    if (Date.now() >= deadline || window.meta?.()?.workspace?.id !== variables.workspaceId ||
+        typeof $tw === 'undefined' || !$tw.rootWidget || !$tw.wiki) throw new Error('Wiki action view unavailable');
+    const wiki = $tw.wiki;
+    const changed = () => { throw new Error('Wiki action changed in browser; refresh the view'); };
+    const entries = sources.map(([title, shadow]) => {
+      const entry = wiki.getTiddler(title);
+      if (!entry || entry.isDraft() || (wiki.tiddlerExists(title) ? null : wiki.getShadowSource(title)) !== shadow) changed();
+      return entry;
+    });
+    const declaration = entries[0];
+    if (!declaration.hasTag('$:/tags/AI/Tool')) changed();
+    for (const [key, value] of Object.entries(fields)) {
+      if (declaration.getFieldString(key, '').trim() !== value) changed();
+    }
+    for (const entry of entries.slice(1)) {
+      if (entry.fields.type && entry.fields.type !== 'text/vnd.tiddlywiki') changed();
+    }
+    if (entries[1].fields.text !== action || entries[2]?.fields.text !== result) changed();
+    wiki.invokeActionString(action, null, variables, { parentWidget: $tw.rootWidget });
+    return result === undefined ? null : wiki.renderText('text/plain', 'text/vnd.tiddlywiki', result, { variables });
+  })()`,
   [WikiChannel.syncProgress]: (message: string) => `
     $tw.wiki.addTiddler({ title: '$:/state/notification/${WikiChannel.syncProgress}', text: ${JSON.stringify(message)} });
     return $tw.notifier.display('$:/state/notification/${WikiChannel.syncProgress}');

@@ -10,6 +10,7 @@ import {
   AgentChatShell,
   AgentSessionProvider,
   type ComposerAction,
+  SelectorRings,
   useAgentSession,
   useAgentSessionChatAdapter,
   type WikiAttachmentOption,
@@ -23,8 +24,9 @@ import {
   type WebMemeLoopChatAdapter,
 } from '@memeloop/react-ui/chat';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import LinkOutlinedIcon from '@mui/icons-material/LinkOutlined';
-import { Alert, Autocomplete, Box, Button, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Typography } from '@mui/material';
 import { usePreferenceObservable } from '@services/preferences/hooks';
 import { WindowNames } from '@services/windows/WindowProperties';
 import type { TFunction } from 'i18next';
@@ -35,10 +37,12 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { defaultWorkflowSendMode } from '@services/agentInstance/workflowSettings';
 import { CompactModelSelector } from './components/CompactModelSelector';
+import { ComposerSelector } from './components/ComposerSelector';
 import { ExecutionTargetAutocomplete } from './components/ExecutionTargetAutocomplete';
 import { GenerateConversationTitleButton } from './components/GenerateConversationTitleButton';
 import { useConversationModelParameters } from './components/useConversationModelParameters';
 import { useDesktopWorkflowActions } from './components/useDesktopWorkflowActions';
+import { SuspendedWikiWorkflowNotice, useWorkflowSelector } from './components/useWorkflowSelector';
 import { createSecureBrowserUuid } from './createSecureBrowserUuid';
 import { createDesktopAgentConversationClient } from './DesktopAgentConversationClient';
 import { createDesktopFileAttachmentSource } from './DesktopAgentExecutionCoordinator';
@@ -145,9 +149,12 @@ async function loadWikiAttachmentOptions(signal: AbortSignal): Promise<readonly 
   return options;
 }
 
-/** Host bridge used by the shared ask-question content renderer. */
-export async function resolveDesktopAskQuestion(agentId: string, questionId: string, answer: string): Promise<void> {
-  await window.service.agentInstance.resolveAskQuestion(agentId, questionId, answer);
+/** Accept an answer on the selected executor; model completion is reported by the session. */
+export async function resolveDesktopAskQuestion(send: ReturnType<typeof useExecutionTargets>['sendMessage'], questionId: string, answer: string): Promise<void> {
+  await send(answer, undefined, undefined, {
+    requestId: `ask-question:${questionId}:request`,
+    turnId: `ask-question:${questionId}:turn`,
+  });
 }
 
 type ActiveChatTab = IChatTab & { agentId: string };
@@ -337,7 +344,7 @@ function DesktopAgentChatView({
     },
     deleteTurn: targets.deleteTurn,
     retryTurn: targets.retryTurn,
-    resolveAskQuestion: (questionId, answer) => resolveDesktopAskQuestion(tab.agentId, questionId, answer),
+    resolveAskQuestion: targets.isReady ? (questionId, answer) => resolveDesktopAskQuestion(targets.sendMessage, questionId, answer) : undefined,
   }), [
     baseAdapter,
     clearAttachments,
@@ -400,7 +407,7 @@ function DesktopAgentChatView({
     executionPeerId: peerId,
   });
   const modelParameters = useConversationModelParameters(modelConfig, adapter.isRunning);
-  const workflow = useDesktopWorkflowActions(tab.agentId, activeAgentDefinitionId, resolveErrorPresentation, peerId);
+  const workflow = useDesktopWorkflowActions(tab.agentId, activeAgentDefinitionId, resolveErrorPresentation, peerId, conversationWorkspace.selectedWorkspace);
   const capabilities = workflow.workflow;
   const chatAdapter = useMemo((): WebMemeLoopChatAdapter => ({
     ...adapter,
@@ -428,6 +435,7 @@ function DesktopAgentChatView({
     {
       id: 'prompt-edit-action',
       label: t('Prompt.Edit'),
+      description: t('Prompt.EditDescription'),
       icon: <EditOutlinedIcon fontSize='small' />,
       run: draft => {
         openPrompt(draft, 'edit');
@@ -443,8 +451,50 @@ function DesktopAgentChatView({
       },
     },
   ];
+  const rings = preferences?.agentSelectorStyle === 'rings';
+  const workflowSelector = useWorkflowSelector({
+    tabId: tab.id,
+    conversationId: tab.agentId,
+    definitionId: targets.isReady && !peerId && !conversationWorkspace.loading ? snapshot.agent?.agentDefId : undefined,
+    workspaceId: chatWorkspaceId,
+    workspaceName: conversationWorkspace.selectedWorkspace?.name,
+    disabled: adapter.isRunning,
+  });
+  const selectors = [
+    <CompactModelSelector key='model' configManagement={modelConfig} shortcuts={preferences?.sharedModelShortcuts} disabled={adapter.isRunning} />,
+    ...(rings ? modelParameters.selectors : []),
+    ...(workflowSelector ? [workflowSelector] : []),
+    <ComposerSelector<string>
+      key='workspace'
+      icon={<FolderOpenOutlinedIcon />}
+      label={t('Chat.Workspace.Label')}
+      emptyLabel={t('Chat.Workspace.None')}
+      testId='conversation-workspace-select'
+      options={Array.from(workspaceNames.keys())}
+      value={conversationWorkspace.selectedWorkspace?.id ?? null}
+      getOptionLabel={id => workspaceNames.get(id) ?? ''}
+      getOptionKey={id => id}
+      disabled={conversationWorkspace.loading || adapter.isRunning}
+      onChoose={workspaceId => {
+        void conversationWorkspace.select(workspaceId).catch((error: unknown) => {
+          void window.service.native.log('error', 'Failed to select conversation workspace', { error });
+        });
+      }}
+      slotProps={{ popper: { sx: { minWidth: 160, maxWidth: 'calc(100vw - 32px)' } } }}
+    />,
+    <ExecutionTargetAutocomplete
+      key='target'
+      targets={targets.executionTargets}
+      active={targets.activeExecutionTarget}
+      disabled={!targets.isReady || adapter.isRunning}
+      onChange={targets.setExecutionTarget}
+    />,
+  ];
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      {modelConfig.error?.operation === 'update' && !modelParameters.dialog && (
+        <Alert severity='error' onClose={modelConfig.clearError}>{t('Preference.FailedToUpdateAIConfig')}</Alert>
+      )}
       {initialFailed && tab.initialMessage && (
         <Alert severity='error' data-testid='pending-branch-error'>
           <Typography>{t('Chat.Editing.PendingFailed')}</Typography>
@@ -470,6 +520,13 @@ function DesktopAgentChatView({
           )}
         </Alert>
       )}
+      {peerId && (
+        <SuspendedWikiWorkflowNotice
+          key={`${tab.agentId}:${activeAgentDefinitionId}:${chatWorkspaceId ?? ''}`}
+          conversationId={tab.agentId}
+          definitionId={activeAgentDefinitionId}
+        />
+      )}
       <AgentChatShell
         adapter={chatAdapter}
         messageLinks={messageLinks}
@@ -489,40 +546,17 @@ function DesktopAgentChatView({
           },
         }}
         toolbar={{
-          secondary: (
-            <>
-              <CompactModelSelector configManagement={modelConfig} disabled={adapter.isRunning} />
-              <Autocomplete
-                size='small'
-                autoHighlight
-                options={Array.from(workspaceNames.keys())}
-                value={conversationWorkspace.selectedWorkspace?.id ?? null}
-                getOptionLabel={id => workspaceNames.get(id) ?? ''}
-                getOptionKey={id => id}
-                noOptionsText={t('Agent.Attachment.NoOptions')}
-                openText={t('translation:Open')}
-                closeText={t('ContextMenu.Close')}
-                disabled={conversationWorkspace.loading || adapter.isRunning}
-                data-testid='conversation-workspace-select'
-                sx={{ width: 160 }}
-                onChange={(_event, workspaceId) => {
-                  void conversationWorkspace.select(workspaceId).catch((error: unknown) => {
-                    void window.service.native.log('error', 'Failed to select conversation workspace', { error });
-                  });
-                }}
-                renderInput={props => <TextField {...props} label={t('Chat.Workspace.Label')} />}
-              />
-              <ExecutionTargetAutocomplete
-                targets={targets.executionTargets}
-                active={targets.activeExecutionTarget}
-                disabled={!targets.isReady || adapter.isRunning}
-                onChange={targets.setExecutionTarget}
-              />
-            </>
-          ),
+          primary: rings
+            ? (
+              <SelectorRings disabled={adapter.isRunning} labels={{ selectorRings: t('Preference.SelectorRings'), close: t('ContextMenu.Close') }}>
+                {selectors}
+              </SelectorRings>
+            )
+            : undefined,
+          secondary: rings ? undefined : selectors,
           loading: adapter.isLoading,
           status: snapshot.agent?.status.progress
-            ? <Typography variant='caption' noWrap>{snapshot.agent.status.progress}</Typography>
+            ? <Typography variant='caption' noWrap sx={rings ? { maxWidth: '20cqi' } : undefined}>{snapshot.agent.status.progress}</Typography>
             : undefined,
         }}
         attachmentSelector={{

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ListItem, ListItemText } from '@/components/ListItem';
 import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
-import { agentMessageFormatItem } from '@services/preferences/definitions/aiAgent';
+import { agentMessageFormatItem, agentSelectorStyleItem } from '@services/preferences/definitions/aiAgent';
 import type { ICustomSectionProps } from '@services/preferences/definitions/types';
 import { usePreferenceObservable } from '@services/preferences/hooks';
 import { Paper, SectionTitle } from '../PreferenceComponents';
@@ -57,6 +57,7 @@ export function AIAgent(props: ICustomSectionProps): React.JSX.Element {
       <Paper elevation={0}>
         <List dense disablePadding>
           {preference && <EnumItem item={agentMessageFormatItem} preference={preference} onNeedsRestart={props.onNeedsRestart} />}
+          {preference && <EnumItem item={agentSelectorStyleItem} preference={preference} onNeedsRestart={props.onNeedsRestart} />}
           <AgentWorkflowPreferences />
           <ListItem>
             <ListItemText

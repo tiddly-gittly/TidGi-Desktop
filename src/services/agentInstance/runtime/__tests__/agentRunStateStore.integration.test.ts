@@ -4,6 +4,7 @@ import 'reflect-metadata';
 import {
   type AgentFrameworkContext,
   type AgentLoopInput,
+  type AgentRunRecord,
   assertAtomicAgentRetryStoreConformance,
   type AtomicAgentRetryInput,
   type ChatMessage,
@@ -35,7 +36,7 @@ import {
 } from '@/services/database/schema/conversationEvent';
 import { appendLocalConversationEvent } from '../../conversationEventStore';
 import { AgentInstanceService } from '../../index';
-import type { IAgentInstanceService } from '../../interface';
+import { AgentInstanceServiceIPCDescriptor, type IAgentInstanceService } from '../../interface';
 import { DesktopAgentRunStateStore } from '../agentRunStateStore';
 
 type RuntimeInstanceServiceOverrides = Pick<IAgentInstanceService, 'appendLocalConversationEvent' | 'getAgentConversationMeta' | 'getMessageById'>;
@@ -69,7 +70,7 @@ const ATOMIC_RETRY_ENTITIES = [
 
 function createRuntimeContext(
   runAgentToolLoop: NonNullable<AgentFrameworkContext['runAgentToolLoop']>,
-): AgentFrameworkContext {
+): AgentFrameworkContext & { storage: IAgentInstanceService } {
   let sequence = 0;
   const messages = new Map<string, ChatMessage>();
   const storage = createInstanceService({
@@ -137,6 +138,58 @@ describe('DesktopAgentRunStateStore', () => {
     vi.restoreAllMocks();
   });
 
+  it('reattaches to only the current local run after restart and stops one handle at a time', async () => {
+    const conversationId = 'chat';
+    const seed = (id: string, state: MemeLoopRunState, overrides: Partial<AgentRunRecord> = {}) =>
+      store.createOrGet({
+        conversationId,
+        definitionId: 'definition-1',
+        requestPeerId: 'peer-desktop',
+        runId: id,
+        turnId: `turn:${id}`,
+        requestId: `request:${id}`,
+        payloadDigest: 'a'.repeat(64),
+        acceptedAt: 10,
+        updatedAt: 10,
+        state,
+        ...overrides,
+      });
+    await seed('a', 'running', { requestPeerId: 'remote' });
+    await seed('b', 'running', { definitionId: 'previous' });
+    await seed('c', 'running', { conversationId: 'other' });
+    await seed('queue', 'queued', { acceptedAt: 1 });
+    await seed('accepted', 'accepted');
+    await seed('running', 'running');
+    const context = createRuntimeContext(async function*() {});
+    const runtime = createMemeLoopRuntime(context, { runStateStore: new DesktopAgentRunStateStore(dataSource) });
+    const service = context.storage;
+    Object.assign(service, { dataSource, getDurableAgentRuntime: async () => runtime });
+    try {
+      const ipc = AgentInstanceServiceIPCDescriptor.properties;
+      expect(ipc.getActiveAgentRun).toBe(ipc.getAgentRunStatus);
+      const meta = await service.getAgentConversationMeta('peer-desktop', conversationId);
+      if (!meta) throw new Error('Missing test conversation');
+      vi.mocked(service.getAgentConversationMeta).mockResolvedValueOnce({ ...meta, executionPeerId: 'remote' });
+      await expect(service.getActiveAgentRun(conversationId)).resolves.toBeUndefined();
+      vi.mocked(service.getAgentConversationMeta).mockResolvedValueOnce({ ...meta, lifecycle: { state: 'trash', at: 11 } });
+      await expect(service.getActiveAgentRun(conversationId)).resolves.toBeUndefined();
+      for (const id of ['running', 'accepted', 'queue']) {
+        await expect(service.getActiveAgentRun(conversationId)).resolves.toStrictEqual({
+          conversationId,
+          runId: id,
+          turnId: `turn:${id}`,
+          requestId: `request:${id}`,
+          state: 'accepted',
+        });
+        await expect(service.cancelAgentRun(id)).resolves.toBe(true);
+      }
+      await expect(service.getActiveAgentRun(conversationId)).resolves.toBeUndefined();
+      expect((await store.get('a'))?.state).toBe('running');
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it('keeps the private outbox across store recreation and clears it on withdrawal', async () => {
     const identity = {
       runId: 'waiting-run',
@@ -181,6 +234,36 @@ describe('DesktopAgentRunStateStore', () => {
     expect(executed).toHaveBeenCalledWith('hello');
     expect((await new DesktopAgentRunStateStore(dataSource).get(handle.runId))?.state).toBe('completed');
     await runtime.dispose();
+  });
+
+  it('executes a Wiki branch once across simultaneous admissions and replay after reopening the runtime', async () => {
+    const executed = vi.fn();
+    const context = createRuntimeContext(async function*(input: AgentLoopInput) {
+      executed(input.persistedUserMessage?.metadata?.memeloopBranch);
+      yield { type: 'thinking', data: 'done' };
+    });
+    const branch = { rootConversationId: 'source', rootMessageId: 'original', variantConversationId: 'child', variantMessageId: 'replacement' };
+    const request = {
+      conversationId: 'child',
+      definitionId: 'definition-1',
+      requestPeerId: 'wiki-origin',
+      requestId: 'fork-request',
+      turnId: 'replacement',
+      message: 'edited',
+      userMessage: { content: 'edited', parts: [{ type: 'text' as const, text: 'edited' }], metadata: { memeloopBranch: branch } },
+    };
+    const runtime = createMemeLoopRuntime(context, { runStateStore: store });
+    const [first, second] = await Promise.all([runtime.sendMessage(request), runtime.sendMessage(structuredClone(request))]);
+    expect(second.runId).toBe(first.runId);
+    await waitForState(runtime, first.runId, 'completed');
+    await runtime.dispose();
+    const reopened = createMemeLoopRuntime(context, { runStateStore: new DesktopAgentRunStateStore(dataSource) });
+    try {
+      expect((await reopened.sendMessage(structuredClone(request))).runId).toBe(first.runId);
+      expect(executed).toHaveBeenCalledExactlyOnceWith(branch);
+    } finally {
+      await reopened.dispose();
+    }
   });
 
   it('persists cancellation and never allows a late generator completion to overwrite it', async () => {

@@ -15,6 +15,7 @@ interface IRowProps<TEntry extends IVirtualizedSettingsEntry> {
 }
 
 interface IVirtualizedSettingsListProps<TEntry extends IVirtualizedSettingsEntry> {
+  viewportStyle?: React.CSSProperties;
   defaultRowHeight?: number;
   entries: TEntry[];
   navigationRequest?: ISectionNavigationRequest;
@@ -72,6 +73,7 @@ export function VirtualizedSettingsList<TEntry extends IVirtualizedSettingsEntry
   onNavigationComplete,
   defaultRowHeight = 240,
   virtualize = true,
+  viewportStyle,
 }: IVirtualizedSettingsListProps<TEntry>): React.JSX.Element {
   const [list, setList] = useListCallbackRef();
   const entryOrderKey = useMemo(() => entries.map(({ id }) => id).join('\u0000'), [entries]);
@@ -144,7 +146,7 @@ export function VirtualizedSettingsList<TEntry extends IVirtualizedSettingsEntry
 
   if (!canVirtualize) {
     return (
-      <FallbackViewport data-settings-scroll-viewport='true'>
+      <FallbackViewport style={viewportStyle} data-settings-scroll-viewport='true'>
         <div ref={fallbackContainer}>
           {entries.map((entry) => (
             <div key={entry.id} data-settings-entry-id={entry.id}>
@@ -157,7 +159,7 @@ export function VirtualizedSettingsList<TEntry extends IVirtualizedSettingsEntry
   }
 
   return (
-    <Viewport>
+    <Viewport style={viewportStyle}>
       <List
         data-settings-scroll-viewport='true'
         defaultHeight={800}

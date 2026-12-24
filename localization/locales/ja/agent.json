@@ -1,5 +1,11 @@
 {
   "ConversationHistory": {
+    "Trash": "ゴミ箱",
+    "MoveToTrash": "ゴミ箱に移動",
+    "Restore": "復元",
+    "Purge": "完全に削除",
+    "ConfirmPurge": "同期中のすべての端末からこの会話を完全に削除しますか？",
+    "TrashTool": "ゴミ箱の会話を一覧表示、閲覧、復元、完全に削除します。明示的な依頼がある場合のみ purge を使用します。",
     "Title": "すべての会話",
     "Retry": "会話を読み込めませんでした。再試行",
     "Empty": "会話はまだありません",
@@ -111,7 +117,8 @@
     },
     "Workspace": {
       "Label": "ワークスペース",
-      "Active": "アクティブなワークスペース"
+      "Active": "アクティブなワークスペース",
+      "None": "ワークスペースなし"
     },
     "Rendering": {
       "Source": "ソース",
@@ -149,7 +156,7 @@
       "KeepRunning": "実行を続ける",
       "StopAndRestart": "停止して再開",
       "RunOnThisDesktop": "このデスクトップで実行",
-      "RunOnThisDesktopWithPeerId": "このデスクトップで実行（{{peerId}}）",
+      "OtherDevice": "別の端末",
       "ThisDevice": "このデバイス"
     },
     "ConfigError": {
@@ -240,6 +247,10 @@
       "Actions": "{{name}} のアバター操作",
       "Upload": "アバターをアップロード",
       "Generate": "アバターを生成…",
+      "CopyName": "名前をコピー",
+      "CopyConversationLink": "現在の会話のリンクをコピー",
+      "CopyMessageLink": "このメッセージのリンクをコピー",
+      "CopyMessage": "このメッセージをコピー",
       "GeneratePrompt": "generateImage を使って会話「{{name}}」の特徴的なアバターを作成し、updateAvatar を使って生成した画像をこの会話のアバターに設定してください。"
     }
   },
@@ -432,6 +443,17 @@
     "NewTab": "新しいタブ"
   },
   "Workflow": {
+    "LocalOnly": "この端末のみ",
+    "RemoteSuspended": "この端末の Wiki ワークフローは一時停止中です。リモート端末は独自のワークフローを使用します。この端末に戻すとローカル版を再確認します。",
+    "Label": "ワークフロー",
+    "Help": "メッセージの処理、ツールの使用、コンテキストの整理方法を決めます。",
+    "Unavailable": "Wiki のワークフローが変更されたか利用できません。新しいバージョンを確認するか、元のワークフローに戻してください。",
+    "SwitchFailed": "ワークフローを切り替えられません。ワークスペースを確認して再試行してください。",
+    "TrustWarning": "この Wiki ワークフローを信頼しますか？デスクトップアプリの権限で JavaScript が実行され、ファイルやネットワークにアクセスできます。申告した権限に制限されません。信頼できるコードのみ承認してください。",
+    "TrustVersion": "このバージョンを信頼",
+    "CodeVersion": "バージョン",
+    "DeclaredPermissions": "申告された権限",
+    "OutOfScope": "このワークスペースでは使用できません。既定のワークフローを選択してください。",
     "Title": "ワークフロー",
     "Description": "ワークフローごとに既定の送信方法と会話の圧縮方法を設定します。",
     "Default": "既定のエージェントワークフロー",
@@ -461,6 +483,10 @@
     "ModelAdvanced": "API とモデルの詳細設定",
     "AgentMessageFormat": "会話の表示形式",
     "AgentMessageFormatDescription": "メッセージの表示と、アシスタントの返信に使う形式を選びます。",
+    "AgentSelectorStyle": "モデル選択のスタイル",
+    "AgentSelectorStyleDescription": "ホイール形式ではモデル、ワークスペース、実行デバイスを1つにまとめます。開いてスクロール、ドラッグ、クリックで選択したり、文字を入力して検索したりできます。",
+    "SelectorDropdowns": "従来のドロップダウン",
+    "SelectorRings": "ホイール形式",
     "FormatWikiText": "WikiText",
     "FormatMarkdown": "Markdown",
     "AIAgent": "エージェント",
@@ -641,6 +667,16 @@
   "Prompt": {
     "PreviousPage": "前のページ",
     "NextPage": "次のページ",
+    "BuiltinSource": {
+      "MessageFormat": "応答形式",
+      "Goal": "現在の目標",
+      "ProjectMemory": "プロジェクトの記憶",
+      "AskQuestion": "ユーザーに質問",
+      "SpawnAgent": "サブエージェントを起動",
+      "WebFetch": "ウェブページの内容を取得",
+      "GetErrors": "Wiki のエラーを表示",
+      "McpTools": "MCP ツール"
+    },
     "AuditSource": {
       "CompactionSummary": "圧縮サマリー",
       "ConversationMessage": "会話メッセージ",
@@ -656,6 +692,7 @@
     "ContextSegments": "有効なコンテキストセグメント",
     "ContextStats": "有効なコンテキスト統計",
     "Edit": "プロンプト編集",
+    "EditDescription": "リクエストの内容を確認し、アシスタントやプロンプトを変更します。",
     "EditorModeTabs": "プロンプト編集モードのタブ",
     "Enabled": "有効化",
     "EnterFullScreen": "全画面表示に入る",
@@ -666,7 +703,15 @@
     "LastUpdated": "前回の更新時間",
     "Loading": "プレビューを読み込み中...",
     "MessageCount": "コンテキストメッセージ",
-    "ModelRequest": "実際のモデルリクエスト",
+    "ModelRequest": "モデルリクエスト",
+    "RequestSource": "リクエストの種類",
+    "NextRequest": "次のリクエスト",
+    "NextRequestDescription": "現在の会話履歴を使ったプレビューです。送信時にコンテキストが圧縮されると、実際のリクエストはプレビューと異なる場合があります。",
+    "LastRequest": "前回のリクエスト",
+    "LastRequestDescription": "この会話で実行デバイスからモデルに最後に送信したリクエストです。読み取り専用で、現在の下書きや設定の影響は受けません。",
+    "LastRequestUnavailable": "実行デバイスにこの会話の前回のリクエストは残っていません。最近送信したリクエストだけが一時的に保存されます。",
+    "LastRequestFailed": "前回のリクエストを読み込めませんでした。実行デバイスへの接続とアクセス権限を確認してから、もう一度お試しください。",
+    "RequestMessageCount": "リクエスト内のメッセージ数",
     "NoMessages": "まだプレビューできるメッセージはありません",
     "Progress": {
       "Complete": "完了",
@@ -856,8 +901,10 @@
       "IdTitle": "サーバーID",
       "TimeoutMessage": "タイムアウトメッセージ",
       "TimeoutMessageTitle": "タイムアウトメッセージ",
-      "TimeoutSecond": "タイムアウト時間（秒）",
-      "TimeoutSecondTitle": "タイムアウト時間",
+      "TimeoutSecond": "接続とツール検出の既定値はそれぞれ 30 秒です。明示的に設定した値はツール呼び出しにも適用されますが、組み込みホストの既定値の 30 秒は除きます。",
+      "TimeoutSecondTitle": "MCP タイムアウト（秒）",
+      "ToolTimeoutSecond": "接続やツール検出には影響せず、ツール呼び出しごとの制限時間だけを上書きします。既定では呼び出しの合計時間に制限はありません。",
+      "ToolTimeoutSecondTitle": "ツール呼び出しのタイムアウト（秒）",
       "Title": "モデルコンテキストプロトコルパラメータ"
     },
     "ModelParameters": {
@@ -922,38 +969,6 @@
       "Id": "応答設定の一意の識別子。参照用に便利です。",
       "IdTitle": "ID",
       "Title": "応答"
-    },
-    "TiddlyWikiPlugin": {
-      "ActionsTag": {
-        "Description": "Action Tiddlerにタグ付けするラベル、AIはこのラベルを通じて実行可能なアクションを見つけることができます",
-        "Title": "Actions タグ"
-      },
-      "DataSourceTag": {
-        "Description": "データソースエントリにタグを付け、AIはこのタグを通じてデータの取得とフィルタリング方法を理解できます",
-        "Title": "DataSource タグ"
-      },
-      "DescribeTag": {
-        "Description": "短い説明をマークするタグで、これらの説明は自動的にプロンプトに読み込まれ、AIが利用可能な機能を理解するのに役立ちます。",
-        "Title": "Describe タグ"
-      },
-      "Description": "特定のプラグインのデータソースとアクションの説明をロードします。システムは自動的にDescribeタグのエントリを背景情報としてロードします。",
-      "EnableCache": {
-        "Description": "キャッシュを有効にして、プロンプト生成時に毎回Wikiを再クエリするのを防ぎます。キャッシュを無効にすると、説明内容がクリアされ再読み込みされます。",
-        "Title": "キャッシュを有効にする"
-      },
-      "Title": "TiddlyWiki プラグイン",
-      "Tool": {
-        "Parameters": {
-          "pluginTitle": {
-            "Description": "詳細をロードするためのプラグインのタイトル。システムはこのタイトルを含むDataSourceとActionsのエントリを検索します。",
-            "Title": "プラグインタイトル"
-          }
-        }
-      },
-      "WorkspaceNameOrID": {
-        "Description": "プラグイン情報を読み込むワークスペース名またはID（デフォルトは 'wiki'）",
-        "Title": "ワークスペース名またはID"
-      }
     },
     "Tool": {
       "Caption": "短い説明（UI表示用）",
@@ -1087,6 +1102,26 @@
       "WikiEmbed": "ウィキ"
     }
   },
+  "Wizard": {
+    "WikiProvider": {
+      "Title": "Wiki のモデル利用許可",
+      "Warning": "この Wiki にローカルアカウントの利用を許可しますか？このプロバイダーを選択してこの端末から会話を開始すると、ペアリング済みの実行端末が、この端末に下記の接続先へのメッセージ送信を依頼できます。料金が発生する場合があります。API キーは実行端末には渡されません。",
+      "Workspace": "ワークスペース",
+      "Provider": "プロバイダー",
+      "Plugin": "プラグイン",
+      "Endpoint": "接続先",
+      "Models": "モデル",
+      "Current": "現在のアカウント",
+      "NoMatch": "一致するアカウントがありません。AI 設定で上記と同じベース URL の OpenAI 互換アカウントを有効にし、API キーを保存してください。",
+      "Authorize": "利用を許可",
+      "Revoke": "許可を取り消す",
+      "Next": "他のアカウント"
+    }
+  },
+  "WikiTool": {
+    "Confirm": "TidGi を終了するまで、この会話で「{{workspace}}」の「{{tool}}」の実行を許可しますか？",
+    "Requester": "要求元のデバイス"
+  },
   "ToolApproval": {
     "Add": "追加",
     "AddRule": "ルールを追加",
@@ -1133,12 +1168,6 @@
       "Optional": "オプション",
       "Parameters": "パラメータ",
       "Required": "必須"
-    },
-    "TiddlyWikiPlugin": {
-      "Error": {
-        "PluginTitleRequired": "プラグインのタイトルは空にできません",
-        "WorkspaceNotFound": "ワークスペース名またはID「{{workspaceNameOrID}}」は存在しません"
-      }
     },
     "WikiOperation": {
       "Error": {

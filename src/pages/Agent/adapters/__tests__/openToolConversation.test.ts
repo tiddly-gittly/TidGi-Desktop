@@ -27,16 +27,18 @@ describe('Desktop tool conversation navigation', () => {
   });
 
   it('resolves an anchor to its durable turn and retries a changed revision', async () => {
-    services.agentInstance = { getAgentMessage: vi.fn().mockResolvedValue({ conversationId: 'child', messageId: 'answer', turnId: 'turn' }) };
+    const getAgentMessageIdentity = vi.fn().mockResolvedValue({ messageId: 'answer', turnId: 'turn' });
+    services.agentInstance = { getAgentMessageIdentity };
     const seekToMessage = vi.fn().mockResolvedValueOnce({ reset: true, revision: 'revision-2' }).mockResolvedValueOnce({ reset: false });
     const signal = new AbortController().signal;
     await seekDesktopToolConversation({ seekToMessage }, { conversationId: 'child', messageId: 'answer', requestId: 'request' }, 'revision-1', signal);
+    expect(getAgentMessageIdentity).toHaveBeenCalledExactlyOnceWith('child', 'answer');
     expect(seekToMessage).toHaveBeenNthCalledWith(1, 'answer', 'turn', undefined, { expectedRevision: 'revision-1', signal });
     expect(seekToMessage).toHaveBeenNthCalledWith(2, 'answer', 'turn', undefined, { expectedRevision: 'revision-2', signal });
   });
 
   it('rejects an anchor belonging to another conversation', async () => {
-    services.agentInstance = { getAgentMessage: vi.fn().mockResolvedValue({ conversationId: 'other', messageId: 'answer' }) };
+    services.agentInstance = { getAgentMessageIdentity: vi.fn().mockResolvedValue(null) };
     const seekToMessage = vi.fn();
     await expect(seekDesktopToolConversation({ seekToMessage }, { conversationId: 'child', messageId: 'answer', requestId: 'request' }, 'revision-1', new AbortController().signal))
       .rejects.toThrow('agent_conversation_message_not_found');

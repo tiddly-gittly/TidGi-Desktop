@@ -58,8 +58,9 @@ export function KeyValueTabs({ ariaLabel, onSelectedKeyChange, selectedKey: cont
         sx={{
           borderRight: 1,
           borderColor: 'divider',
-          minWidth: 140,
-          '& .MuiTab-root': { alignItems: 'flex-start', textAlign: 'left', paddingLeft: 2 },
+          flex: '0 0 min(140px, 36%)',
+          minWidth: 0,
+          '& .MuiTab-root': { alignItems: 'flex-start', textAlign: 'left', paddingLeft: 2, minWidth: 0, overflowWrap: 'anywhere' },
         }}
       >
         {tabs.map(tab => {
@@ -85,7 +86,7 @@ export function KeyValueTabs({ ariaLabel, onSelectedKeyChange, selectedKey: cont
             hidden={selectedKey !== tab.key}
             id={`key-value-tabpanel-${domKey}`}
             aria-labelledby={`key-value-tab-${domKey}`}
-            style={{ width: '100%', padding: '16px' }}
+            style={{ flex: 1, minWidth: 0, padding: '16px', overflowWrap: 'anywhere' }}
           >
             {selectedKey === tab.key && <Box>{tab.panel}</Box>}
           </div>

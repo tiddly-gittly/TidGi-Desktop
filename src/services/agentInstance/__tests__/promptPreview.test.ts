@@ -4,24 +4,29 @@ import {
   type AgentFrameworkContext,
   canonicalJsonBytes,
   type ChatMessage,
+  createPromptInspectionHost,
   decodePromptPreviewAuditRequest,
+  LatestModelRequests,
   MAX_PROMPT_PREVIEW_AUDIT_PAGE_BYTES,
   MAX_PROMPT_PREVIEW_AUDIT_PAGE_ENTRIES,
+  type MemeLoopRuntime,
   type PortableLlmRequest,
   type ResolvedAgentModelRoute,
 } from 'memeloop';
 import { prepareLoadedAgentExecutionModelRequest } from 'memeloop';
 import { describe, expect, it, vi } from 'vitest';
 
-import { DesktopPromptPreviewService } from '../promptPreview';
+const options = () => ({ createId: () => crypto.randomUUID(), recent: new LatestModelRequests() });
 
-describe('DesktopPromptPreviewService', () => {
+describe('Desktop prompt inspection', () => {
   it('retains the exact Core execution request in main and reconstructs it losslessly from bounded chunks', async () => {
     const context = contextFixture();
     const loaded = executionFixture();
-    const prepareExecutionModelRequest = vi.fn((receivedContext, options) => prepareLoadedAgentExecutionModelRequest(receivedContext, loaded, options));
-    const service = new DesktopPromptPreviewService({
-      createContext: vi.fn(async () => context),
+    const prepareExecutionModelRequest = vi.fn<MemeLoopRuntime['preparePromptPreview']>(options =>
+      prepareLoadedAgentExecutionModelRequest(context, loaded, { ...options, stream: true })
+    );
+    const service = createPromptInspectionHost({
+      ...options(),
       prepareExecutionModelRequest,
     });
 
@@ -62,10 +67,8 @@ describe('DesktopPromptPreviewService', () => {
       apiMode: 'responses',
     });
     expect(prepareExecutionModelRequest).toHaveBeenCalledWith(
-      context,
       expect.objectContaining({
         conversationId: 'conversation-long',
-        stream: true,
         inputText: 'continue exactly',
         signal: expect.any(AbortSignal),
       }),
@@ -80,9 +83,9 @@ describe('DesktopPromptPreviewService', () => {
       summary('compaction-two', 2, 'durable summary two'),
       ...Array.from({ length: 100 }, (_, index) => message(99_901 + index, index % 2 === 0 ? 'user' : 'assistant')),
     ];
-    const service = new DesktopPromptPreviewService({
-      createContext: vi.fn(async () => context),
-      prepareExecutionModelRequest: (receivedContext, options) => prepareLoadedAgentExecutionModelRequest(receivedContext, loaded, options),
+    const service = createPromptInspectionHost({
+      ...options(),
+      prepareExecutionModelRequest: options => prepareLoadedAgentExecutionModelRequest(context, loaded, { ...options, stream: true }),
     });
     const uiResidentWindow = Array.from({ length: 50 }, (_, index) => message(90_000 + index, 'user'));
     expect(uiResidentWindow).toHaveLength(50);
@@ -91,7 +94,7 @@ describe('DesktopPromptPreviewService', () => {
       requestId: 'request-scale-1',
       conversationId: 'conversation-long',
     });
-    expect(execution.contextStats).toEqual({ messageCount: 102, compactionSummaryCount: 2 });
+    expect(execution.contextStats).toEqual({ messageCount: execution.initialPage.totalEntries, compactionSummaryCount: 2 });
     expect(execution.initialPage.items.length).toBeLessThanOrEqual(MAX_PROMPT_PREVIEW_AUDIT_PAGE_ENTRIES);
     expect(canonicalJsonBytes(execution.initialPage).byteLength).toBeLessThanOrEqual(MAX_PROMPT_PREVIEW_AUDIT_PAGE_BYTES);
     expect(execution.initialPage.items.filter(item => item.source === 'context-compaction-summary')).toHaveLength(2);
@@ -130,7 +133,7 @@ describe('DesktopPromptPreviewService', () => {
   it('aborts preparation and releases retained sessions idempotently', async () => {
     const context = contextFixture();
     let firstSignal: AbortSignal | undefined;
-    const prepareExecutionModelRequest = vi.fn(async (_context, options) => {
+    const prepareExecutionModelRequest = vi.fn<MemeLoopRuntime['preparePromptPreview']>(async options => {
       firstSignal = options.signal;
       await new Promise<void>((_resolve, reject) => {
         options.signal.addEventListener('abort', () => {
@@ -144,10 +147,10 @@ describe('DesktopPromptPreviewService', () => {
           reject(error);
         }, { once: true });
       });
-      return prepareLoadedAgentExecutionModelRequest(context, executionFixture(), options);
+      return prepareLoadedAgentExecutionModelRequest(context, executionFixture(), { ...options, stream: true });
     });
-    const service = new DesktopPromptPreviewService({
-      createContext: vi.fn(async () => context),
+    const service = createPromptInspectionHost({
+      ...options(),
       prepareExecutionModelRequest,
     });
     const pending = service.prepare({ requestId: 'request-cancel-1', conversationId: 'conversation-long' });
@@ -155,14 +158,14 @@ describe('DesktopPromptPreviewService', () => {
       expect(firstSignal).toBeDefined();
     });
 
-    service.cancel('request-cancel-1');
+    service.cancel({ requestId: 'request-cancel-1' });
 
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(firstSignal?.aborted).toBe(true);
 
-    const preparedService = new DesktopPromptPreviewService({
-      createContext: vi.fn(async () => context),
-      prepareExecutionModelRequest: (receivedContext, options) => prepareLoadedAgentExecutionModelRequest(receivedContext, executionFixture(), options),
+    const preparedService = createPromptInspectionHost({
+      ...options(),
+      prepareExecutionModelRequest: options => prepareLoadedAgentExecutionModelRequest(context, executionFixture(), { ...options, stream: true }),
     });
     const execution = await preparedService.prepare({ requestId: 'request-release-1', conversationId: 'conversation-long' });
     preparedService.release({ sessionId: execution.sessionId, expectedRevision: execution.revision });

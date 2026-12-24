@@ -22,6 +22,12 @@ export function normalizePairingInvitePayload(payload: string): string {
   return normalized;
 }
 
+export function pairingCommand(payload: string): string {
+  const bytes = new TextEncoder().encode(payload);
+  const encoded = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return `memeloop device pair ${encoded}`;
+}
+
 export function DevicePairingInviteDialog(props: {
   open: boolean;
   payload?: string;
@@ -53,6 +59,15 @@ export function DevicePairingInviteDialog(props: {
         />
       </DialogContent>
       <DialogActions>
+        <Button
+          startIcon={<ContentCopyIcon />}
+          disabled={!props.payload}
+          onClick={() => {
+            if (props.payload) void navigator.clipboard.writeText(pairingCommand(props.payload));
+          }}
+        >
+          {t('DeviceNetwork.CopyPairCommand')}
+        </Button>
         <Button
           startIcon={<ContentCopyIcon />}
           disabled={!props.payload}

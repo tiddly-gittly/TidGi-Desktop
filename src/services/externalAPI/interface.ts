@@ -123,9 +123,19 @@ export interface AIImageGenerationResponse {
   errorDetail?: AIErrorDetail;
 }
 
-/**
- * External API service to manage AI providers and communication
- */
+/** Public Wiki routes only. The credential binding and endpoint stay on the owner. */
+export interface WikiModelProvider {
+  providerId: string;
+  workspaceId: string;
+  plugin: string;
+  name: string;
+  models: ProviderAccountConfig['models'];
+  authorized: boolean;
+}
+
+export type WikiModelProviderBindingResult = 'authorized' | 'revoked' | 'cancelled' | 'unavailable';
+
+/** External API service to manage AI providers and communication. */
 export interface IExternalAPIService {
   /**
    * Initialize the external API service
@@ -209,6 +219,15 @@ export interface IExternalAPIService {
    */
   getProviderAccounts(): Promise<ProviderAccountConfig[]>;
 
+  /** Uses the conversation's persisted workspace, never a renderer-supplied workspace. */
+  listWikiModelProviders(conversationId: string): Promise<WikiModelProvider[]>;
+
+  /** Ask the local owner to select or revoke a matching account in a native dialog. */
+  requestWikiModelProviderBinding(conversationId: string, providerId: string): Promise<WikiModelProviderBindingResult>;
+
+  /** Trusted main process only. Bind an existing local account, or pass null to revoke. */
+  setWikiModelProviderBinding(conversationId: string, providerId: string, localProviderId: string | null): Promise<void>;
+
   /**
    * Decrypt one provider credential for the explicit settings editor.
    * Provider observables remain redacted so credentials are not broadcast to
@@ -243,7 +262,7 @@ export interface IExternalAPIService {
    */
   generatePortableLlm(
     request: PortableLlmRequest,
-    options?: { agentInstanceId?: string; awaitLogs?: boolean; omitLogs?: boolean; requestTimeoutMs?: number },
+    options?: { agentInstanceId?: string; awaitLogs?: boolean; omitLogs?: boolean; requestTimeoutMs?: number; wikiExecutorPeerId?: string },
   ): AsyncIterable<PortableLlmStreamPart>;
 
   /**
@@ -299,6 +318,8 @@ export const ExternalAPIServiceIPCDescriptor = {
     generateImage: ProxyPropertyType.Function,
     cancelAIRequest: ProxyPropertyType.Function,
     getProviderAccounts: ProxyPropertyType.Function,
+    listWikiModelProviders: ProxyPropertyType.Function,
+    requestWikiModelProviderBinding: ProxyPropertyType.Function,
     getProviderApiKey: ProxyPropertyType.Function,
     setProviderApiKey: ProxyPropertyType.Function,
     getProviderCatalog: ProxyPropertyType.Function,

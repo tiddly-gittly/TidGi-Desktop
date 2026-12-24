@@ -32,7 +32,7 @@ export function getVariablesFromScript(scriptContent: string): string[] {
   }
 }
 
-export const VARIABLES_MAP_LOG_PREFIX = 'zx-plugin-variables-map';
+export const ZX_VARIABLES_MESSAGE = 'tidgi:zx:variables';
 /**
  * This gets a string that can be eval in the zx code context, and it will serialize all variables in that context, and deserialize them in this worker_thread or next context.
  */
@@ -63,25 +63,15 @@ export function getSerializeAllVariablesInContextSnippet(content: string): strin
   return variablesToStringScript;
 }
 /**
- * Used in context that can't return value, like in the zx script.
+ * fork() supplies a separate IPC channel; stdout belongs to the script.
  */
-export function addVariableIOToContentLogVersion(content: string, variables: IVariableContext | undefined): string {
+export function addVariableIOToContentIPCVersion(content: string, variables: IVariableContext | undefined): string {
   const setVariablesScript = variables === undefined ? '' : getDeserializeAllVariablesInContextSnippet(variables);
   const variablesToStringScript = getSerializeAllVariablesInContextSnippet(content);
   return `${setVariablesScript}
 ${content}
 ${variablesToStringScript}
-console.log('${VARIABLES_MAP_LOG_PREFIX}', JSON.stringify(variableMap));`;
-}
-export function extractVariablesFromExecutionLog(logString: string): IVariableContext {
-  // extract variables from `console.log('${VARIABLES_MAP_LOG_PREFIX}', variableMap);`;
-  const JSONString = logString.replace(VARIABLES_MAP_LOG_PREFIX, '').trimStart();
-  try {
-    // we only parse the outer keys, the values will still be string, if original value is an object.
-    return JSON.parse(JSONString) as IVariableContext;
-  } catch {
-    return {};
-  }
+globalThis.process.send({ type: '${ZX_VARIABLES_MESSAGE}', variables: variableMap });`;
 }
 
 /**

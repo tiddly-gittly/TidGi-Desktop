@@ -26,9 +26,9 @@ import {
   type ScheduledTaskPageSource,
   type ScheduledTaskState,
 } from 'memeloop';
-import { type AgentDeviceRpcSend, createAgentDeviceRpcClient, createScheduledTaskClientFromRpc } from 'memeloop/device-network';
+import { createAgentDeviceRpcClient, createScheduledTaskClientFromRpc } from 'memeloop/device-network';
 
-import { createSecureBrowserUuid } from './createSecureBrowserUuid';
+import { sendDesktopDeviceRpc } from './sendDesktopDeviceRpc';
 
 type SourcePath = 'local' | 'live' | 'offline';
 
@@ -78,10 +78,9 @@ export const createDesktopScheduledTaskClient = (): ScheduledTaskClient => {
     const key = `${identity.peerId}\0${targetNodeId}`;
     const cached = remoteClients.get(key);
     if (cached) return cached;
-    const sendRpc: AgentDeviceRpcSend = (peerId, method, parameters, options) => sendRemoteRpc(peerId, method, parameters, options?.signal);
     const rpc = createAgentDeviceRpcClient({
       peerId: targetNodeId,
-      sendRpc,
+      sendRpc: sendDesktopDeviceRpc,
     });
     const client = createScheduledTaskClientFromRpc({
       rpc: rpc.scheduledTasks,
@@ -351,28 +350,6 @@ async function readSourcePage(input: {
     };
   }
   throw new Error('scheduled_task_invalid_source_path');
-}
-
-async function sendRemoteRpc<T>(
-  peerId: string,
-  method: string,
-  parameters: unknown,
-  signal?: AbortSignal,
-): Promise<T> {
-  signal?.throwIfAborted();
-  const operationId = createSecureBrowserUuid();
-  const abort = () => {
-    void window.service.deviceNetwork.abortOperation(operationId);
-  };
-  signal?.addEventListener('abort', abort, { once: true });
-  try {
-    const value = await window.service.deviceNetwork.sendRpc<T>(peerId, method, parameters, { operationId });
-    signal?.throwIfAborted();
-    return value;
-  } finally {
-    signal?.removeEventListener('abort', abort);
-    await window.service.deviceNetwork.finishOperation(operationId).catch(() => undefined);
-  }
 }
 
 function buildTargets(

@@ -41,6 +41,8 @@ import {
 import { ExternalAPILogEntity } from './schema/externalAPILog';
 import { WikiTiddler } from './schema/wiki';
 import { WikiEmbeddingEntity, WikiEmbeddingStatusEntity } from './schema/wikiEmbedding';
+import { WikiToolReceiptEntity } from './schema/wikiToolReceipt';
+import { WikiWorkflowBindingEntity } from './schema/wikiWorkflowBinding';
 import { SettingsWriteQueue, writeSettingsFile } from './settingsFileIO';
 
 // Schema config interface
@@ -130,6 +132,8 @@ export class DatabaseService implements IDatabaseService {
         ConversationEditDraftEntity,
         ConversationForkEntity,
         ConversationWorkspaceChoiceEntity,
+        WikiToolReceiptEntity,
+        WikiWorkflowBindingEntity,
         AgentRunStateEntity,
         AgentRunExecutionLeaseEntity,
         ConversationMessageDetailEntity,

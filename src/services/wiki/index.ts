@@ -57,6 +57,20 @@ import type { ISendWikiOperationsToBrowser } from './wikiOperations/sender/sendW
 
 type WikiOperationFunction = (...arguments_: never[]) => unknown;
 
+// The renderer supplies route names at runtime. Never expose the entire worker proxy.
+const rendererRoutes = {
+  getSaveStatus: true,
+  deleteTiddler: true,
+  getFavicon: true,
+  getIndex: true,
+  getStatus: true,
+  getTiddler: true,
+  getTiddlerHtml: true,
+  getTiddlersJSON: true,
+  putTiddler: true,
+  getFile: true,
+} satisfies Record<IpcServerRouteNames, true>;
+
 /**
  * Invoke a dynamically selected wiki operation without weakening the
  * operation map's argument and return types. The generic helper keeps the
@@ -716,6 +730,7 @@ export class Wiki implements IWikiService {
   }
 
   public async callWikiIpcServerRoute<NAME extends IpcServerRouteNames>(workspaceID: string, route: NAME, ...arguments_: Parameters<IpcServerRouteMethods[NAME]>) {
+    if (typeof route !== 'string' || !Object.hasOwn(rendererRoutes, route)) throw new TypeError('Unknown Wiki IPC route');
     // don't log full `arguments_` here, it might contains huge text
     logger.debug(`callWikiIpcServerRoute get ${route}`, { workspaceID });
     const worker = await this.getWorkerEnsure(workspaceID);
@@ -1346,13 +1361,18 @@ export class Wiki implements IWikiService {
     workspaceID: string,
     arguments_: Parameters<ISendWikiOperationsToBrowser[OP]>,
   ): Promise<Awaited<ReturnType<ISendWikiOperationsToBrowser[OP]>>> {
-    // Folder wikis need their backend ready; HTML wikis run only in the renderer.
+    const toolAction = operationType === WikiChannel.executeWikiToolAction;
+    const owner = toolAction ? this.getWorker(workspaceID) : undefined;
     const workspace = await container.get<IWorkspaceService>(serviceIdentifier.Workspace).get(workspaceID);
-    if (workspace === undefined || !isHtmlWikiWorkspace(workspace)) {
-      await this.getWorkerEnsure(workspaceID);
+    if (toolAction) {
+      // Never queue an approved action for a replacement worker or a future view.
+      if (!workspace || !isWikiWorkspace(workspace) || workspace.readOnlyMode || workspace.isSubWiki || workspace.hibernated) throw new Error('rpc_permission_denied');
+      if (!owner || owner !== this.getWorker(workspaceID)) throw new Error('rpc_resource_not_found');
+    } else {
+      // Folder wikis need their backend ready; HTML wikis run only in the renderer.
+      if (workspace === undefined || !isHtmlWikiWorkspace(workspace)) await this.getWorkerEnsure(workspaceID);
+      await container.get<IViewService>(serviceIdentifier.View).getLoadedViewEnsure(workspaceID, WindowNames.main);
     }
-    const viewService = container.get<IViewService>(serviceIdentifier.View);
-    await viewService.getLoadedViewEnsure(workspaceID, WindowNames.main);
     const sendWikiOperationsToBrowser = getSendWikiOperationsToBrowser(workspaceID);
     if (typeof sendWikiOperationsToBrowser[operationType] !== 'function') {
       throw new TypeError(`${operationType} gets no useful handler`);

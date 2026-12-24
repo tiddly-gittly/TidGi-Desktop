@@ -132,6 +132,8 @@ describe('useExecutionTargets', () => {
     await waitFor(() => {
       expect(result.current.activeExecutionTarget).toEqual({ kind: 'remote', peerId: 'offline-desktop' });
     });
+    expect(result.current.executionTargets[1]).toMatchObject({ disabled: true, value: result.current.activeExecutionTarget });
+    expect(result.current.executionTargets[1]?.label).not.toContain('offline-desktop');
     expect(persistPeer).not.toHaveBeenCalled();
     await act(async () => result.current.setExecutionTarget({ kind: 'local' }));
     expect(persistPeer).toHaveBeenCalledWith('agent-1', 'peer-local');

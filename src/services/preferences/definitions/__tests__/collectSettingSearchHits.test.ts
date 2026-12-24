@@ -7,6 +7,12 @@ import { allSections } from '../registry';
 const identityT = (key: string) => key;
 
 describe('collectSettingSearchHits scope isolation', () => {
+  it('routes pairing searches to devices while keeping proxy settings under network', () => {
+    const sectionsFor = (query: string) => collectSettingSearchHits(allSections, query, { t: identityT }).map(hit => hit.section.id);
+    expect(sectionsFor('DeviceNetwork')).toEqual(['devices']);
+    expect(sectionsFor('ProxyServers')).toEqual(['network']);
+  });
+
   it('finds workspace HTTP API in workspace sections only', () => {
     const workspaceHits = collectSettingSearchHits(allWorkspaceSections, 'http', { t: identityT });
     const preferenceHits = collectSettingSearchHits(allSections, 'http', { t: identityT });

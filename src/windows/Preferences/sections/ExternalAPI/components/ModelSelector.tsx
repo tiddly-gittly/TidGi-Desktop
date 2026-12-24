@@ -3,6 +3,7 @@ import type { AgentModelConfig, ModelCatalogModel, ProviderAccountConfig, Provid
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { supportsAssignment } from '@services/externalAPI/modelAssignments';
 import { hasUsableProviderCredentialReference } from '@services/externalAPI/providerCredentials';
 import { TextField } from '../../../PreferenceComponents';
 import { ModelFeatureChip } from './ModelFeatureChip';
@@ -68,15 +69,12 @@ export function ModelSelector({ testId, selectedModel, modelOptions, onChange, o
 
 function catalogFeatureLabels(model: ModelCatalogModel): string[] {
   const labels: string[] = [];
-  const inputs = new Set(model.modalities?.input ?? []);
-  const outputs = new Set(model.modalities?.output ?? []);
-  if (inputs.has('text') && outputs.has('text')) labels.push('language');
+  if (supportsAssignment(model, 'default', model.id)) labels.push('language');
   if (model.reasoning) labels.push('reasoning');
   if (model.toolCall) labels.push('toolCalling');
-  if (inputs.has('image')) labels.push('vision');
-  if (outputs.has('image')) labels.push('imageGeneration');
-  if (outputs.has('audio')) labels.push('speech');
-  if (inputs.has('audio') && outputs.has('text')) labels.push('transcriptions');
-  if (/embed/i.test(model.id) || /embed/i.test(model.name)) labels.push('embedding');
+  if (model.modalities?.input?.includes('image')) labels.push('vision');
+  for (const key of ['imageGeneration', 'speech', 'transcriptions', 'embedding'] as const) {
+    if (supportsAssignment(model, key, model.id)) labels.push(key);
+  }
   return labels;
 }

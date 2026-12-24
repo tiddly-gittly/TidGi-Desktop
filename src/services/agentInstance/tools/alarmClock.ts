@@ -8,7 +8,8 @@ import { i18n } from '@services/libs/i18n';
 import { t } from '@services/libs/i18n/placeholder';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
-import { addTask, getActiveTasksForAgent, removeTask, updateTask } from './scheduledTaskManager';
+import { createNativeModelToolDefinitions } from './nativeModelTools';
+import { addTask, getActiveTasksForAgent, removeTaskScoped, updateTaskScoped } from './scheduledTaskManager';
 
 export const AlarmClockParameterSchema = z.object({
   toolListPosition: z.object({
@@ -96,19 +97,22 @@ const UpdateScheduleToolSchema = z.object({
 
 // ─── Tool definition ──────────────────────────────────────────────────────────
 
+const scheduleTools = {
+  'schedule-task': ScheduleTaskToolSchema,
+  'list-schedules': ListSchedulesToolSchema,
+  'remove-schedule': RemoveScheduleToolSchema,
+  'update-schedule': UpdateScheduleToolSchema,
+};
+
 export const alarmClockDefinition = defineDesktopTool({
   toolId: 'alarmClock',
   displayName: t('EditAgent.ScheduledWakeup'),
   description: t('EditAgent.ScheduledWakeupDescription'),
   configSchema: AlarmClockParameterSchema,
-  llmToolSchemas: {
-    'schedule-task': ScheduleTaskToolSchema,
-    'list-schedules': ListSchedulesToolSchema,
-    'remove-schedule': RemoveScheduleToolSchema,
-    'update-schedule': UpdateScheduleToolSchema,
-  },
+  llmToolSchemas: scheduleTools,
 
-  onProcessPrompts({ config, injectToolList }) {
+  onProcessPrompts({ config, injectToolList, registerModelTool }) {
+    for (const tool of createNativeModelToolDefinitions(scheduleTools)) registerModelTool(tool);
     const pos = config.toolListPosition;
     if (!pos?.targetId) return;
     injectToolList({ targetId: pos.targetId, position: pos.position || 'after' });
@@ -121,6 +125,7 @@ export const alarmClockDefinition = defineDesktopTool({
     const agentDefinitionId = agentFrameworkContext.agent.agentDefId;
     const localNodeId = agentFrameworkContext.localNodeId;
     if (!localNodeId) throw new Error('local device identity is unavailable');
+    const scope = (taskId: string) => ({ taskId, agentInstanceId: agentId, agentDefinitionId, executionNodeId: localNodeId });
 
     // ── schedule-task ─────────────────────────────────────────────────────
     if (toolCall.toolId === 'schedule-task') {
@@ -178,7 +183,7 @@ export const alarmClockDefinition = defineDesktopTool({
     // ── remove-schedule ───────────────────────────────────────────────────
     if (toolCall.toolId === 'remove-schedule') {
       await executeToolCall('remove-schedule', async (parameters) => {
-        await removeTask(parameters.taskId);
+        await removeTaskScoped(scope(parameters.taskId));
         return { success: true, data: i18n.t('Tool.AlarmClock.TaskRemoved', { taskId: parameters.taskId }) };
       });
       return;
@@ -187,11 +192,11 @@ export const alarmClockDefinition = defineDesktopTool({
     // ── update-schedule ───────────────────────────────────────────────────
     if (toolCall.toolId === 'update-schedule') {
       await executeToolCall('update-schedule', async (parameters) => {
-        await updateTask(parameters.taskId, {
-          enabled: parameters.enabled,
-          payload: parameters.message ? { message: parameters.message } : undefined,
-          activeHoursStart: parameters.activeHoursStart,
-          activeHoursEnd: parameters.activeHoursEnd,
+        await updateTaskScoped(scope(parameters.taskId), {
+          ...(parameters.enabled !== undefined && { enabled: parameters.enabled }),
+          ...(parameters.message !== undefined && { payload: { message: parameters.message } }),
+          ...(parameters.activeHoursStart !== undefined && { activeHoursStart: parameters.activeHoursStart }),
+          ...(parameters.activeHoursEnd !== undefined && { activeHoursEnd: parameters.activeHoursEnd }),
         });
         return { success: true, data: i18n.t('Tool.AlarmClock.TaskUpdated', { taskId: parameters.taskId }) };
       });

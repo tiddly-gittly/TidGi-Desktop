@@ -1,4 +1,5 @@
 import { Autocomplete, Box, TextField, Typography } from '@mui/material';
+import { isScopedWorkflow } from '@services/agentDefinition/workflowScope';
 import type { AgentDefinition } from 'memeloop';
 import { getBuiltinLoopProfiles } from 'memeloop/loop-api';
 import React, { useEffect, useState } from 'react';
@@ -24,14 +25,14 @@ export const AgentSwitcher: React.FC<AgentSwitcherProps> = ({ currentAgentDefId,
   useEffect(() => {
     let active = true;
     void window.service.agentDefinition.getAgentDefs().then(definitions => {
-      if (active) setAgentDefs(definitions);
+      if (active) setAgentDefs(definitions.filter(definition => !isScopedWorkflow(definition) || definition.id === currentAgentDefId));
     }).catch((error: unknown) => {
       void window.service.native.log('warn', 'AgentSwitcher: failed to load persisted agent definitions', { error });
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [currentAgentDefId]);
   const currentDefinition = agentDefs.find(definition => definition.id === currentAgentDefId);
   // Keep the actual binding visible even when a remote/custom definition is unavailable locally.
   const value = currentDefinition ?? (currentAgentDefId ? { id: currentAgentDefId, name: currentAgentDefId, description: '' } : null);

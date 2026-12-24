@@ -3,13 +3,17 @@ import {
   CLOUD_DEVICE_FRESHNESS_MS,
   CLOUD_HEARTBEAT_INTERVAL_MS,
   DEVICE_IDENTITY_SECRET_REF,
+  DEVICE_SYNC_INTERVAL_MS,
   RELAY_RENEWAL_WINDOW_MS,
 } from '@/constants/deviceNetwork';
 import { app } from 'electron';
 import { inject, injectable } from 'inversify';
+import { type PendingSettings, SettingsInbox, type SettingsOffer, settingsOfferMethod } from 'memeloop';
 import { randomUUID } from 'node:crypto';
 import { BehaviorSubject } from 'rxjs';
 import { publishLanDevice } from './lanDiscovery';
+import { listSshTargets, pairViaSsh, wakeViaSsh } from './sshPairing';
+import { SshWake } from './sshWake';
 
 import {
   CloudDeviceAuthorizer,
@@ -30,6 +34,7 @@ import {
   CloudDeviceFetchClient,
   type CloudDeviceRecord,
   cloudRecordToDevice,
+  CONVERSATION_TOOLS_RPC_REGISTRATIONS,
   createDeviceModelStreamHandler,
   type Device,
   DEVICE_MODEL_PROTOCOL,
@@ -65,6 +70,8 @@ import { getLocalAuthStore } from '@services/libs/authFileStore';
 import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
 
+import { DeviceDirectory, deviceNamesMethod, profileMethod } from './deviceDirectory';
+import { DeviceSync } from './deviceSync';
 import type {
   DesktopDeviceConnectionOptions,
   DesktopDeviceSyncOptions,
@@ -75,8 +82,12 @@ import type {
   IDeviceNetworkService,
 } from './interface';
 import { createInitialDeviceCloudConnectionStatus } from './interface';
+import type { DeviceName, MobileProfile } from './interface';
 import { boundListenPorts, listenAddresses, readListenPorts } from './listenPorts';
 import { TrustedPeerRequests } from './trustedPeerRequests';
+import { DesktopWikiGitHost, wikiGitWorkspaceId } from './wikiGit';
+
+const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, ...CONVERSATION_TOOLS_RPC_REGISTRATIONS, deviceNamesMethod, profileMethod, settingsOfferMethod];
 
 interface DesktopCloudConfiguration {
   cloudUrl: string;
@@ -166,12 +177,21 @@ function clonePersistedSettings(settings: DeviceNetworkPersistedSettings | undef
     // through a later unrelated settings write.
     cloudConfigurationV1: typeof cloudUrl === 'string' ? { cloudUrl } : undefined,
     listenPortsV1: settings?.listenPortsV1 && { ...settings.listenPortsV1 },
+    deviceNames: settings?.deviceNames && { ...settings.deviceNames },
+    mobileProfiles: settings?.mobileProfiles && { ...settings.mobileProfiles },
+    syncReports: settings?.syncReports && { ...settings.syncReports },
+    sshTargets: settings?.sshTargets && { ...settings.sshTargets },
     cloudTrustSnapshotV1: settings?.cloudTrustSnapshotV1 && { ...settings.cloudTrustSnapshotV1 },
     trustedDevicesV1: settings?.trustedDevicesV1?.map(record => ({ ...record })),
     ...(sharing && Array.isArray(sharing.peers) && {
       modelSharingV1: { ownerPeerId: sharing.ownerPeerId, peers: sharing.peers.filter(peer => typeof peer === 'string') },
     }),
   };
+}
+
+function clearLocalPairingSettings(settings: DeviceNetworkPersistedSettings, peerId: string): void {
+  if (settings.sshTargets) delete settings.sshTargets[peerId];
+  clearModelGrant(settings, peerId);
 }
 
 function clearModelGrant(settings: DeviceNetworkPersistedSettings, peerId: string): void {
@@ -234,7 +254,7 @@ class DatabaseSettingsDeviceTrustStore implements DeviceTrustStore {
       if (
         record.trustMode !== 'local-pairing' || record.revokedAt !== undefined || record.locallyUnpaired ||
         previous?.trustMode !== 'local-pairing' || previous.revokedAt !== undefined || previous.createdAt !== record.createdAt
-      ) clearModelGrant(settings, record.peerId);
+      ) clearLocalPairingSettings(settings, record.peerId);
       const next = records.filter((current) => current.peerId !== record.peerId);
       next.push(record);
       settings.trustedDevicesV1 = next;
@@ -243,7 +263,7 @@ class DatabaseSettingsDeviceTrustStore implements DeviceTrustStore {
 
   public async removeTrustedDevice(peerId: string): Promise<void> {
     await this.settingsStore.update(settings => {
-      clearModelGrant(settings, peerId);
+      clearLocalPairingSettings(settings, peerId);
       settings.trustedDevicesV1 = (settings.trustedDevicesV1 ?? [])
         .filter(isTrustedDeviceRecord)
         .filter(record => record.peerId !== peerId);
@@ -326,6 +346,7 @@ function stringScope(value: unknown): DeviceConnectionGrantStringScope {
 export class DeviceNetworkService implements IDeviceNetworkService {
   private core?: Libp2pDeviceNetworkService;
   private identity?: RawSeedDeviceIdentity;
+  private loadingIdentity?: Promise<void>;
   private started = false;
   private readonly settingsStore: DeviceNetworkSettingsStore;
   private readonly trustStore: DatabaseSettingsDeviceTrustStore;
@@ -343,10 +364,33 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   public cloudStatus$ = new BehaviorSubject<DeviceCloudConnectionStatus>(this.cloudStatus);
   private runtimeOptions: HostDeviceNetworkRuntimeOptions = {};
   private modelHandler?: DeviceModelStreamHandler;
+  private wikiGit?: DesktopWikiGitHost;
   public devices$ = new BehaviorSubject<Device[]>([]);
+  private readonly settingsInbox = new SettingsInbox();
+  public pendingSettings$ = new BehaviorSubject<PendingSettings[]>([]);
+
+  public async dismissSettings(peerId: string, kind?: SettingsOffer['kind']): Promise<void> {
+    this.settingsInbox.replace(peerId, kind);
+    this.pendingSettings$.next(this.settingsInbox.snapshot());
+  }
   public pairingSessions$ = new BehaviorSubject<PairingSession[]>([]);
   private deviceNetworkUnsubscribers: Array<() => void> = [];
   private readonly trustedPeerRequests = new TrustedPeerRequests();
+  private readonly directory: DeviceDirectory;
+  private readonly sync: DeviceSync;
+  private readonly pendingSshTargets = new Map<string, string>();
+  private readonly sshWake = new SshWake(
+    peerId => this.rawDevices.some(device => device.peerId === peerId && device.reachability.state === 'online'),
+    async (peerId, multiaddrs, signal) => {
+      await this.core!.connectLocalPairedDevice(peerId, { multiaddrs, retainedMultiaddrs: multiaddrs, signal });
+    },
+  );
+  private maintenance?: ReturnType<typeof setInterval>;
+  private rawDevices: Device[] = [];
+
+  public get syncReports$() {
+    return this.sync.reports;
+  }
 
   constructor(
     @inject(serviceIdentifier.Authentication) private readonly authService: IAuthenticationService,
@@ -354,6 +398,10 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   ) {
     this.settingsStore = new DeviceNetworkSettingsStore(databaseService);
     this.trustStore = new DatabaseSettingsDeviceTrustStore(this.settingsStore);
+    this.directory = new DeviceDirectory(this.settingsStore, () => {
+      this.publishDevices();
+    });
+    this.sync = new DeviceSync(this.settingsStore);
   }
 
   public configureRuntime(options: HostDeviceNetworkRuntimeOptions): void {
@@ -385,23 +433,42 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
     const capabilities = await this.buildCapabilities();
     const settings = await this.settingsStore.read();
+    this.directory.load(settings.deviceNames, settings.mobileProfiles);
+    this.syncReports$.next(settings.syncReports ?? {});
     const listenPorts = readListenPorts(settings.listenPortsV1);
     const source = this.runtimeOptions.modelSource;
     this.modelHandler = source && createDeviceModelStreamHandler({
       ...source,
       isSharedWith: async peerId => (await this.listModelSharingPeers()).includes(peerId),
     });
+    const getWorkspace = this.runtimeOptions.getWikiGitWorkspace;
+    this.wikiGit = getWorkspace && new DesktopWikiGitHost(getWorkspace, peerId => peerId === this.identity?.peerId ? undefined : this.getTrustedDevice(peerId));
     this.core = new Libp2pDeviceNetworkService({
+      ...(this.wikiGit && { wikiGit: this.wikiGit }),
       identity: this.identity!,
       capabilities,
       trustStore: this.trustStore,
       bootstrapMultiaddrs: pairedBootstrapAddresses((settings.trustedDevicesV1 ?? []).filter(isTrustedDeviceRecord)),
-      rpcMethods: WORKSPACE_IMPORT_RPC_REGISTRATIONS,
+      rpcMethods: desktopMethods,
       authorizer: this.mutableAuthorizer,
       enableMdns: true,
       listen: { addresses: listenAddresses(listenPorts) },
       syncStorage: this.runtimeOptions.syncStorage,
-      rpcHandler: this.runtimeOptions.rpcHandler,
+      rpcHandler: async request => {
+        if (request.method === settingsOfferMethod.method) {
+          if (request.presentedGrant || !this.canShareModels(request.remotePeerId) || !await this.authorizeAgentRpc(request)) throw new Error('device_not_trusted');
+          const result = this.settingsInbox.receive(request.remotePeerId, request.parameters);
+          this.pendingSettings$.next(this.settingsInbox.snapshot());
+          return result;
+        }
+        if (request.method !== deviceNamesMethod.method) {
+          if (!this.runtimeOptions.rpcHandler) throw new Error('rpc_method_not_found');
+          return this.runtimeOptions.rpcHandler(request);
+        }
+        if (request.presentedGrant || !await this.authorizeAgentRpc(request)) throw new Error('device_not_trusted');
+        const ids = new Set(request.parameters as string[]);
+        return this.directory.select(this.localPeers().filter(id => ids.has(id)));
+      },
       modelHandler: this.modelHandler,
     });
     try {
@@ -437,19 +504,34 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     this.started = true;
     const initialDevices = await this.core.listDevices();
     this.trustedPeerRequests.updateDevices(initialDevices);
-    this.devices$.next(initialDevices);
+    this.rawDevices = initialDevices;
+    this.publishDevices();
     // Wire core observables to IPC-serializable BehaviorSubjects.
     // The core's observe methods return unsubscribe functions that cannot cross IPC,
     // so we mirror their values into Value$ observables exposed to the renderer.
     this.deviceNetworkUnsubscribers.push(
       this.core.observeDevices((devices) => {
         this.trustedPeerRequests.updateDevices(devices);
-        this.devices$.next(devices);
+        const previous = this.rawDevices;
+        this.rawDevices = devices;
+        this.publishDevices();
+        for (const device of devices) {
+          if (!previous.some(d => d.peerId === device.peerId && d.trusted && d.reachability.state === 'online')) this.maintain(device, true);
+        }
       }),
       this.core.observePairingSessions((sessions) => {
         this.pairingSessions$.next(sessions);
       }),
     );
+    const tick = () => {
+      this.rawDevices.forEach(device => {
+        this.maintain(device);
+      });
+    };
+    this.maintenance = setInterval(tick, DEVICE_SYNC_INTERVAL_MS);
+    initialDevices.forEach(device => {
+      this.maintain(device, device.reachability.state === 'online');
+    });
     this.ensureCloudCoordinator();
     await this.cloudCoordinator!.setConfiguration(this.cloudClient).catch((error: unknown) => {
       logger.warn('DeviceNetworkService initial Cloud connection failed; recovery remains scheduled', { error });
@@ -462,6 +544,12 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
   public async stop(): Promise<void> {
     if (!this.started) return;
+    this.wikiGit?.revoke();
+    this.wikiGit = undefined;
+    clearInterval(this.maintenance);
+    this.sshWake.stop();
+    this.pendingSshTargets.clear();
+    this.rawDevices = [];
     this.stopLanDiscovery?.();
     this.stopLanDiscovery = undefined;
     await this.cloudCoordinator?.stop();
@@ -625,25 +713,114 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   }
 
   public async getLocalDevice(): Promise<Device> {
-    return this.core!.getLocalDevice();
+    return this.directory.display(await this.core!.getLocalDevice());
   }
 
   public async listDevices(): Promise<Device[]> {
-    return this.core!.listDevices();
+    return (await this.core!.listDevices()).map(device => this.directory.display(device));
+  }
+
+  private publishDevices() {
+    this.devices$.next(this.rawDevices.map(device => this.directory.display(device)));
+  }
+
+  private localPeers() {
+    return [this.identity!.peerId, ...this.rawDevices.filter(d => d.trusted && d.trustMode === 'local-pairing').map(d => d.peerId)];
+  }
+
+  private maintain(device: Device, connected = false) {
+    if (!device.trusted || device.trustMode !== 'local-pairing') return;
+    const { peerId } = device;
+    if (device.reachability.state !== 'online') {
+      if (!connected && this.syncReports$.value[peerId]?.automatic !== false) {
+        void this.maintainRemote(peerId).catch((error: unknown) => logger.debug('SSH wake', { error }));
+      }
+      return;
+    }
+    if (device.platform === 'mobile' && (connected || !this.directory.hasProfile(peerId))) {
+      void this.sendRpc<MobileProfile>(peerId, profileMethod.method, null)
+        .then(profile => this.directory.remember(device, profile))
+        .catch((error: unknown) => logger.debug('Mobile device profile', { error }));
+    }
+    if (device.platform === 'desktop') {
+      const ids = this.localPeers();
+      void this.sendRpc<Record<string, DeviceName>>(peerId, deviceNamesMethod.method, ids)
+        .then(names => this.directory.merge(names, this.localPeers()))
+        .catch((error: unknown) => logger.debug('Device name exchange', { error }));
+    }
+    if (this.runtimeOptions.syncStorage && this.syncReports$.value[peerId]?.automatic !== false) {
+      void this.sync.run(peerId, true, () => this.exchange(peerId, {})).catch((error: unknown) => logger.debug('Conversation sync', { error }));
+    }
+  }
+
+  private async maintainRemote(peerId: string) {
+    if (!await this.getSshTarget(peerId) || !this.started || !this.getTrustedDevice(peerId)) return;
+    if (this.runtimeOptions.syncStorage) {
+      await this.sync.run(peerId, true, () => this.exchange(peerId, {}));
+    } else {
+      await this.ensureSshConnection(peerId);
+    }
+  }
+
+  public async setAutomaticSync(peerId: string, automatic: boolean) {
+    const device = this.rawDevices.find(d => d.peerId === peerId && d.trusted && d.trustMode === 'local-pairing');
+    if (!device) throw new Error('device_not_trusted');
+    await this.sync.update(peerId, { automatic });
+    if (automatic) this.maintain(device);
+  }
+
+  public async renameDevice(peerId: string, name: string) {
+    if (peerId !== this.identity?.peerId && !this.rawDevices.some(d => d.peerId === peerId && d.trusted)) throw new Error('device_not_trusted');
+    await this.directory.rename(peerId, name);
+  }
+
+  public async groupDevice(peerId: string, targetPeerId: string | null) {
+    const peers = this.rawDevices.filter(d => d.trusted && d.trustMode === 'local-pairing');
+    const device = peers.find(d => d.peerId === peerId);
+    const target = peers.find(d => d.peerId === targetPeerId);
+    if (!device || (targetPeerId !== null && !target)) throw new Error('device_not_trusted');
+    await this.directory.group(device, target, peers);
   }
 
   public async listSharedModelAccounts(): Promise<SharedModelAccount[]> {
     return this.started ? await listSharedModelAccounts(this) : [];
   }
 
+  public getTrustedDevice(peerId: string): TrustedDeviceRecord | undefined {
+    return locallyPairedRecord(this.core?.getTrustedDevice(peerId));
+  }
+
   private canShareModels(peerId: string): boolean {
-    const record = locallyPairedRecord(this.core?.getTrustedDevice(peerId));
+    const record = this.getTrustedDevice(peerId);
     return !!record && !record.locallyUnpaired && record.revokedAt === undefined && peerId !== this.identity?.peerId;
   }
 
   public async listModelSharingPeers(): Promise<string[]> {
     const sharing = (await this.settingsStore.read()).modelSharingV1;
     return sharing && sharing.ownerPeerId === this.identity?.peerId ? sharing.peers.filter(peer => this.canShareModels(peer)) : [];
+  }
+
+  public async listWikiGitSharing(peerId: string): Promise<string[]> {
+    return this.wikiGit?.list(peerId) ?? [];
+  }
+
+  public async listWikiGitCandidates() {
+    if (!this.started || !this.wikiGit || !this.runtimeOptions.listWikiGitCandidates) throw new Error('wiki_git_transport_unavailable');
+    return this.runtimeOptions.listWikiGitCandidates();
+  }
+
+  public async setWikiGitSharing(peerId: string, workspaceId: string, enabled: boolean): Promise<void> {
+    if (typeof peerId !== 'string' || !peerId || typeof workspaceId !== 'string' || !wikiGitWorkspaceId.test(workspaceId) || typeof enabled !== 'boolean') {
+      throw new TypeError('invalid_wiki_git_grant');
+    }
+    const core = this.core;
+    // Older libp2p builds silently ignore unknown constructor options.
+    if (!this.started || !this.wikiGit || !core || !('revokeWikiGit' in core) || typeof core.revokeWikiGit !== 'function') {
+      throw new Error('wiki_git_transport_unavailable');
+    }
+    if (enabled) return this.wikiGit.share(peerId, workspaceId);
+    this.wikiGit.revoke(peerId, workspaceId);
+    core.revokeWikiGit(peerId, workspaceId);
   }
 
   public async setModelSharing(peerId: string, enabled: boolean): Promise<void> {
@@ -671,7 +848,10 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   }
 
   public observeDevices(listener: (devices: Device[]) => void): () => void {
-    return this.core!.observeDevices(listener);
+    const subscription = this.devices$.subscribe(listener);
+    return () => {
+      subscription.unsubscribe();
+    };
   }
 
   public async listPairingSessions(): Promise<PairingSession[]> {
@@ -684,6 +864,44 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
   public async requestLocalPairing(peerId: string, options?: LocalPairingRequestOptions): Promise<PairingSession> {
     return this.core!.requestLocalPairing(peerId, options);
+  }
+
+  public async listSshTargets(): Promise<string[]> {
+    return listSshTargets();
+  }
+
+  public async pairViaSsh(target: string): Promise<string> {
+    const { code, peerId } = await pairViaSsh(target, await this.createPairingInvite());
+    const session = (await this.listPairingSessions()).find(s => s.status === 'pending' && s.remotePeerId === peerId && s.confirmCode === code);
+    if (!session) throw new Error('ssh_pairing_session_missing');
+    this.pendingSshTargets.set(session.sessionId, target);
+    return code;
+  }
+
+  public async getSshTarget(peerId: string): Promise<string | undefined> {
+    return (await this.settingsStore.read()).sshTargets?.[peerId];
+  }
+
+  private async saveSshTarget(peerId: string, target: string | undefined) {
+    await this.settingsStore.update(settings => {
+      if (!this.getTrustedDevice(peerId)) throw new Error('device_not_trusted');
+      this.sshWake.cancel(peerId);
+      if (target) settings.sshTargets = { ...settings.sshTargets, [peerId]: target };
+      else if (settings.sshTargets) delete settings.sshTargets[peerId];
+    }, true);
+  }
+
+  public async setSshTarget(peerId: string, target: string | undefined): Promise<void> {
+    if (!this.getTrustedDevice(peerId)) throw new Error('device_not_trusted');
+    if (target) await wakeViaSsh(target, peerId, AbortSignal.timeout(120_000));
+    await this.saveSshTarget(peerId, target);
+  }
+
+  private async ensureSshConnection(peerId: string, signal?: AbortSignal) {
+    if (this.rawDevices.some(device => device.peerId === peerId && device.reachability.state === 'online')) return;
+    const target = await this.getSshTarget(peerId);
+    const record = target && this.started && this.getTrustedDevice(peerId);
+    if (record) await this.sshWake.ensure(peerId, target, pairedBootstrapAddresses([record]), signal);
   }
 
   public async createPairingInvite(): Promise<string> {
@@ -699,15 +917,29 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   }
 
   public async acceptPairing(sessionId: string): Promise<void> {
-    return this.core!.acceptPairing(sessionId);
+    const target = this.pendingSshTargets.get(sessionId);
+    const session = target && (await this.listPairingSessions()).find(s => s.sessionId === sessionId);
+    await this.core!.acceptPairing(sessionId);
+    this.pendingSshTargets.delete(sessionId);
+    if (session && target) {
+      await this.saveSshTarget(session.remotePeerId, target);
+      if (!this.directory.select([session.remotePeerId])[session.remotePeerId]) await this.directory.rename(session.remotePeerId, target.split('@').pop()!);
+    }
   }
 
   public async rejectPairing(sessionId: string): Promise<void> {
+    this.pendingSshTargets.delete(sessionId);
     return this.core!.rejectPairing(sessionId);
   }
 
   public async removeTrustedDevice(peerId: string): Promise<void> {
+    this.sshWake.cancel(peerId);
+    this.wikiGit?.revoke(peerId);
+    const core = this.core;
+    if (core && 'revokeWikiGit' in core && typeof core.revokeWikiGit === 'function') core.revokeWikiGit(peerId);
+    await this.sync.update(peerId, { automatic: false });
     await this.setModelSharing(peerId, false);
+    await this.dismissSettings(peerId);
     return this.core!.removeTrustedDevice(peerId);
   }
 
@@ -725,6 +957,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
       protocols: [protocol],
       rpcMethodScope: { mode: 'none' },
     });
+    await this.ensureSshConnection(peerId, options.signal);
     return this.core!.openStream(peerId, protocol, { presentedGrant: grant, signal: options.signal });
   }
 
@@ -736,7 +969,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   ): Promise<T> {
     const core = this.core;
     if (!core || !this.started) throw new Error('device_network_not_started');
-    assertDeviceRpcRequest(method, parameters, WORKSPACE_IMPORT_RPC_REGISTRATIONS);
+    assertDeviceRpcRequest(method, parameters, desktopMethods);
     const operationController = options.operationId ? this.getOperationController(options.operationId) : undefined;
     const signal = options.signal && operationController
       ? AbortSignal.any([options.signal, operationController.signal])
@@ -760,12 +993,18 @@ export class DeviceNetworkService implements IDeviceNetworkService {
         rpcMethodScope: { mode: 'ids', ids: [method] },
       });
       signal?.throwIfAborted();
+      await this.ensureSshConnection(peerId, signal);
       if (!isTrusted()) throw new Error(`device_rpc_trust_changed:${peerId}`);
       return core.sendRpc<T>(peerId, method, parameters, { presentedGrant: grant, signal });
     });
   }
 
   public async syncWithDevice(peerId: string, options: DesktopDeviceSyncOptions = {}): Promise<SyncResult> {
+    if (options.conversationIds || options.operationId || options.presentedGrant || options.signal) return this.exchange(peerId, options);
+    return this.sync.run(peerId, false, () => this.exchange(peerId, options));
+  }
+
+  private async exchange(peerId: string, options: DesktopDeviceSyncOptions): Promise<SyncResult> {
     const operationController = options.operationId ? this.getOperationController(options.operationId) : undefined;
     const signal = options.signal && operationController
       ? AbortSignal.any([options.signal, operationController.signal])
@@ -781,6 +1020,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     });
     signal?.throwIfAborted();
     const { operationId: _operationId, ...syncOptions } = options;
+    await this.ensureSshConnection(peerId, signal);
     return this.core!.syncWithDevice(peerId, { ...syncOptions, presentedGrant: grant, signal });
   }
 
@@ -882,7 +1122,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
         signal.throwIfAborted();
         return { nonce, signature };
       },
-      syncDevice: async (_client, peerId, signal) => this.syncWithDevice(peerId, { signal }),
+      syncDevice: async (_client, peerId, signal) => this.sync.run(peerId, true, () => this.exchange(peerId, { signal })),
       trustStore: this.trustStore,
     });
   }
@@ -927,8 +1167,16 @@ export class DeviceNetworkService implements IDeviceNetworkService {
 
   private async ensureIdentity(): Promise<void> {
     if (this.identity) return;
+    this.loadingIdentity ??= this.loadIdentity().finally(() => {
+      this.loadingIdentity = undefined;
+    });
+    await this.loadingIdentity;
+  }
+
+  private async loadIdentity(): Promise<void> {
     const identity = this.tryLoadStoredIdentity();
     if (identity) {
+      await signDeviceIdentityPayload({ identity, payload: new Uint8Array(0) });
       this.identity = identity;
       return;
     }
@@ -1008,22 +1256,17 @@ export class DeviceNetworkService implements IDeviceNetworkService {
   private tryLoadStoredIdentity(): RawSeedDeviceIdentity | undefined {
     const serialized = getLocalAuthStore().get(DEVICE_IDENTITY_SECRET_REF);
     if (serialized === undefined) return undefined;
-    try {
-      const stored: unknown = JSON.parse(serialized);
-      if (!isStoredDesktopDeviceIdentity(stored)) throw new TypeError('invalid_device_identity');
-      return {
-        peerId: stored.peerId,
-        publicKeyMultibase: stored.publicKeyMultibase,
-        privateKeyRef: 'libp2p-raw-seed',
-        privateKeyRawSeedBase64Url: stored.privateKeyRawSeedBase64Url,
-        createdAt: stored.createdAt,
-        deviceName: this.desktopName(stored.deviceName),
-        platform: 'desktop',
-      };
-    } catch (error) {
-      logger.warn('DeviceNetworkService ignored invalid local device identity', { error });
-      return undefined;
-    }
+    const stored: unknown = JSON.parse(serialized);
+    if (!isStoredDesktopDeviceIdentity(stored)) throw new TypeError('invalid_device_identity');
+    return {
+      peerId: stored.peerId,
+      publicKeyMultibase: stored.publicKeyMultibase,
+      privateKeyRef: 'libp2p-raw-seed',
+      privateKeyRawSeedBase64Url: stored.privateKeyRawSeedBase64Url,
+      createdAt: stored.createdAt,
+      deviceName: this.desktopName(stored.deviceName),
+      platform: 'desktop',
+    };
   }
 
   private desktopName(storedName?: string): string {

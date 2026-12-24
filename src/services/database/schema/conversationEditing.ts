@@ -1,5 +1,5 @@
-import type { ChatMessage } from 'memeloop';
-import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
+import type { AgentDeviceRpcRunTurnRequest, ChatMessage } from 'memeloop';
+import { Column, Entity, Index, PrimaryColumn, VersionColumn } from 'typeorm';
 
 @Entity('conversation_edit_drafts')
 export class ConversationEditDraftEntity {
@@ -43,6 +43,18 @@ export class ConversationForkEntity {
   /** Full source user message retains authorized attachments for the new run. */
   @Column({ type: 'simple-json' })
   source!: ChatMessage;
+  /** Only Wiki submissions use this outbox. Tab and RPC forks stay null. */
+  @Column({ type: 'varchar', nullable: true, unique: true })
+  wikiPendingSource!: string | null;
+  @Column({ type: 'simple-json', nullable: true })
+  wikiSubmission!: {
+    origin: string;
+    executionPeerId: string;
+    draftRevision: number;
+    request?: AgentDeviceRpcRunTurnRequest;
+    runId?: string;
+    finished?: boolean;
+  } | null;
 }
 
 @Entity('conversation_workspace_choices')
@@ -51,4 +63,10 @@ export class ConversationWorkspaceChoiceEntity {
   conversationId!: string;
   @Column({ type: 'varchar', nullable: true })
   workspaceId!: string | null;
+  /** A manual choice (including "no workspace") stays pinned even on an unused landing tab. */
+  @Column({ default: false })
+  pinned: boolean = false;
+  /** Returning to the same Wiki after a workspace switch is a new selection. */
+  @VersionColumn({ default: 1 })
+  revision!: number;
 }
