@@ -246,6 +246,11 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I click on a "complete model request" element with selector "[data-testid='prompt-preview-model-request-detail']"
     Then the paginated JSON in "[data-testid='prompt-preview-audit-detail'] pre" with next button "[data-testid='prompt-preview-audit-detail-next']" should contain these texts and exclude "Schema.WikiSearch.":
       | UNSENT_PREVIEW_INPUT |
+      | runToolScript |
+      | tools.list() |
+      | tools.search(query) |
+      | tools.describe(name) |
+      | tools.call(name, args) |
     And I capture the current window as "prompt-request.png"
     When I click on a "return from request detail" element with selector "[data-testid='prompt-preview-detail-back']"
     And I click on a "prompt tree tab" element with selector "[data-testid='prompt-execution-inspector'] [role='tab'] >> nth=0"

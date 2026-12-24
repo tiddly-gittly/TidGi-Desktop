@@ -17,6 +17,9 @@ import Tooltip from '@mui/material/Tooltip';
 import type { PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { disabledPromptTools, withToolSelection } from '../../../promptEditorConfig';
+import { createEditableAgentFrameworkConfig } from '../../../TabContent/TabTypes/agentDefinitionFrameworkConfig';
+import { useConversationToolGroups } from '../../hooks/useConversationToolGroups';
 import { EditView } from './EditView';
 import { PreviewProgressBar } from './PreviewProgressBar';
 import { PreviewTabsView } from './PreviewTabsView';
@@ -75,37 +78,48 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
   const historical = source === 'last-request';
   const showPreview = historical || visiblePanes.preview;
   const showEdit = !historical && visiblePanes.edit;
+  const runtimeToolIds = useConversationToolGroups(open && showEdit ? agentId : undefined, agentDefinitionId);
   const [savedSnackbarOpen, setSavedSnackbarOpen] = useState(false);
+  const [editor, setEditor] = useState({ dirty: false, busy: false });
+  const [definitionError, setDefinitionError] = useState(false);
   const initialGenerationKey = useRef<string | undefined>(undefined);
   const wasOpen = useRef(open);
 
   const {
     loading: agentFrameworkConfigLoading,
     config: agentFrameworkConfig,
+    definition,
     setConfig: setAgentFrameworkConfig,
     schema: handlerSchema,
     persistConfig: persistAgentFrameworkConfig,
+    compactAndPersistConfig,
   } = useAgentFrameworkConfigManagement({
     agentDefId: agentDefinitionId,
     agentId,
   });
 
-  /** Copy current instance prompt config to the agent definition */
+  // Copy only the applied prompts and tool choices, never conversation workflow inputs or approvals.
   const handleSaveToDefinition = useCallback(async () => {
-    if (historical || !agentFrameworkConfig) return;
+    if (historical || editor.dirty || editor.busy || !agentFrameworkConfig) return;
     try {
       const agentDefinition = await window.service.agentDefinition.getAgentDef(agentDefinitionId);
-      if (agentDefinition) {
-        await window.service.agentDefinition.updateAgentDef({
-          ...agentDefinition,
-          agentFrameworkConfig,
-        });
-        setSavedSnackbarOpen(true);
-      }
+      if (!agentDefinition) throw new Error('Persona not found');
+      const config = withToolSelection(
+        {
+          ...createEditableAgentFrameworkConfig(agentDefinition),
+          prompts: agentFrameworkConfig.prompts,
+        },
+        disabledPromptTools(agentFrameworkConfig),
+        agentDefinition,
+      );
+      await window.service.agentDefinition.updateAgentDef({ id: agentDefinitionId, agentFrameworkConfig: config });
+      setDefinitionError(false);
     } catch (error) {
+      setDefinitionError(true);
       void window.service.native.log('error', 'Failed to save config to definition', { error });
     }
-  }, [agentDefinitionId, agentFrameworkConfig, historical]);
+    setSavedSnackbarOpen(true);
+  }, [agentDefinitionId, agentFrameworkConfig, historical, editor]);
 
   useEffect(() => {
     if (!open) {
@@ -155,11 +169,14 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
   }, [initialBaseMode, open]);
 
   const contentFullScreen = isFullScreen || windowed;
+  const close = () => {
+    if (!editor.busy && (!editor.dirty || window.confirm(t('Prompt.DiscardConfirm')))) onClose();
+  };
 
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={close}
       maxWidth={contentFullScreen ? false : 'md'}
       fullWidth
       fullScreen={contentFullScreen}
@@ -185,6 +202,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
             size='small'
             color='primary'
             value={source}
+            disabled={editor.busy}
             aria-label={t('Prompt.RequestSource')}
             onChange={(_, next: typeof source | null) => {
               if (!next) return;
@@ -233,6 +251,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
               <Tooltip title={t('Preference.SaveToDefinition')}>
                 <IconButton
                   aria-label={t('Preference.SaveToDefinition')}
+                  disabled={editor.busy || editor.dirty || !agentFrameworkConfig}
                   onClick={() => {
                     void handleSaveToDefinition();
                   }}
@@ -255,7 +274,8 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
             )}
             <IconButton
               aria-label={t('Prompt.Close')}
-              onClick={onClose}
+              disabled={editor.busy}
+              onClick={close}
             >
               <CloseIcon />
             </IconButton>
@@ -267,20 +287,20 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
           ...(contentFullScreen && {
             padding: 0,
             overflow: 'hidden',
-            height: 'calc(100vh - 64px)',
+            minHeight: 0,
           }),
         }}
       >
-        {showPreview && showEdit && (
-          <Box
-            sx={{
-              display: 'flex',
-              flexDirection: { xs: 'column', md: 'row' },
-              gap: 2,
-              height: contentFullScreen ? '100%' : '70vh',
-              overflow: 'auto',
-            }}
-          >
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: { xs: 'column', md: 'row' },
+            gap: 2,
+            height: contentFullScreen ? '100%' : '70vh',
+            overflow: 'auto',
+          }}
+        >
+          {showPreview && (
             <Box
               sx={{
                 flex: '1',
@@ -291,24 +311,33 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
                 minHeight: 240,
               }}
             >
-              <PreviewProgressBar show={state.loading} state={state} />
+              <PreviewProgressBar show={state.loading && !historical} state={state} />
               <PreviewTabsView
                 isFullScreen={contentFullScreen}
                 state={state}
                 controller={controller}
+                historical={historical}
+                comparisonContext={{ conversationId: agentId, config: agentFrameworkConfig, inputText }}
               />
             </Box>
+          )}
+          {/* Keep the draft and partial JSON intact across preview, split and history layouts. */}
+          {(showEdit || editor.dirty || editor.busy) && (
             <Box
               sx={{
-                flex: { xs: '1 0 320px', md: '0 0 50%' },
+                flex: showPreview ? { xs: '1 0 320px', md: '0 0 50%' } : 1,
                 overflow: 'hidden',
-                display: 'flex',
+                display: showEdit ? 'flex' : 'none',
                 flexDirection: 'column',
                 minWidth: 0,
                 minHeight: 320,
               }}
             >
               <EditView
+                runtimeToolIds={runtimeToolIds}
+                definition={definition}
+                compactAndPersistConfig={compactAndPersistConfig}
+                onEditorStateChange={setEditor}
                 isFullScreen={contentFullScreen}
                 inputText={inputText}
                 agentId={agentId}
@@ -324,40 +353,8 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
                 assistantSwitchDisabled={assistantSwitchDisabled}
               />
             </Box>
-          </Box>
-        )}
-
-        {showPreview && !showEdit && (
-          <Box sx={{ display: 'flex', flexDirection: 'column', height: contentFullScreen ? '100%' : '70vh' }}>
-            <PreviewProgressBar show={state.loading && !historical} state={state} />
-            <PreviewTabsView
-              isFullScreen={contentFullScreen}
-              state={state}
-              controller={controller}
-              historical={historical}
-            />
-          </Box>
-        )}
-
-        {showEdit && !showPreview && (
-          <Box sx={{ display: 'flex', flexDirection: 'column', height: contentFullScreen ? '100%' : '70vh' }}>
-            <EditView
-              isFullScreen={contentFullScreen}
-              inputText={inputText}
-              agentId={agentId}
-              state={state}
-              controller={controller}
-              agentFrameworkConfigLoading={agentFrameworkConfigLoading}
-              agentFrameworkConfig={agentFrameworkConfig}
-              setAgentFrameworkConfig={setAgentFrameworkConfig}
-              handlerSchema={handlerSchema}
-              persistAgentFrameworkConfig={persistAgentFrameworkConfig}
-              agentDefinitionId={agentDefinitionId}
-              onSwitchAssistant={onSwitchAssistant}
-              assistantSwitchDisabled={assistantSwitchDisabled}
-            />
-          </Box>
-        )}
+          )}
+        </Box>
       </MuiDialogContent>
       <Snackbar
         open={savedSnackbarOpen}
@@ -365,7 +362,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
         onClose={() => {
           setSavedSnackbarOpen(false);
         }}
-        message={t('Preference.SaveToDefinitionDescription')}
+        message={definitionError ? t('Preference.FailedToUpdateFrameworkConfig') : t('Preference.SaveToDefinitionDescription')}
       />
     </Dialog>
   );

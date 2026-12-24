@@ -42,12 +42,14 @@ export function mergeDesktopAgentToolsIntoFrameworkConfig(
     configuredByToolId.set(plugin.toolId, plugin);
   }
 
+  const disabled = new Set(frameworkConfig?.disabledTools);
   return {
     ...merged,
     plugins: merged.plugins.map(plugin => {
       if (!isToolPlugin(plugin)) return plugin;
       const configured = configuredByToolId.get(plugin.toolId);
       const effective = configured === undefined ? plugin : { ...plugin, ...configured };
+      if (disabled.has(effective.toolId)) return { ...effective, enabled: false };
       if (effective.toolId === 'zxScript') {
         // Core auto-approves missing policies, auto mode and matching allow
         // patterns. A saved editor override must never bypass script review.
@@ -61,11 +63,12 @@ export function mergeDesktopAgentToolsIntoFrameworkConfig(
 
 /** Tool declarations must use the same enablement decision as prompt plugins. */
 export function disabledDesktopAgentToolIds(frameworkConfig: AgentFrameworkConfig): ReadonlySet<string> {
-  return new Set(
-    frameworkConfig.plugins
+  return new Set([
+    ...frameworkConfig.disabledTools ?? [],
+    ...frameworkConfig.plugins
       .filter(plugin => isToolPlugin(plugin) && plugin.enabled === false)
       .map(plugin => plugin.toolId),
-  );
+  ]);
 }
 
 function isToolPlugin(value: unknown): value is Record<string, unknown> & { toolId: string } {

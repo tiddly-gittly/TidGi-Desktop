@@ -295,7 +295,7 @@ export const mcpDefinition = defineDesktopTool({
   configSchema: ModelContextProtocolParameterSchema,
   // No static llmToolSchemas — MCP tools are dynamic
 
-  async onProcessPrompts({ config, agentFrameworkContext, injectContent, registerModelTool }) {
+  async onProcessPrompts({ config, agentFrameworkContext, registerModelTool }) {
     const agentId = agentFrameworkContext?.agent?.id;
     const signal = agentFrameworkContext?.operationSignal;
     if (!agentId || signal?.aborted) return;
@@ -327,17 +327,7 @@ export const mcpDefinition = defineDesktopTool({
 
     if (!state?.tools.length || signal?.aborted) return;
 
-    for (const tool of createMCPModelToolDefinitions(state.tools)) registerModelTool(tool);
-
-    const pos = config.toolListPosition;
-    if (pos?.targetId) {
-      injectContent({
-        targetId: pos.targetId,
-        position: pos.position || 'after',
-        content: `MCP native tools available: ${state.tools.map(tool => `mcp-${tool.name}`).join(', ')}`,
-        caption: 'MCP Tools',
-      });
-    }
+    for (const tool of createMCPModelToolDefinitions(state.tools)) registerModelTool(tool, { scriptCallable: true });
   },
 
   async onResponseComplete({ config, toolCall, addToolResult, agentFrameworkContext, hooks, requestId, yieldToSelf }) {

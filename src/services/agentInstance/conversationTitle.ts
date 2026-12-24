@@ -1,18 +1,14 @@
 import { CONVERSATION_TITLE_INPUT_LENGTH } from '@/constants/agentStorage';
 import { withAgentTransaction } from '@services/database/agentTransaction';
 import { AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
-import { ConversationMetadataFieldEntity, ConversationTurnTombstoneEntity } from '@services/database/schema/conversationEvent';
+import { ConversationTurnTombstoneEntity } from '@services/database/schema/conversationEvent';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { waitForAIStreamResult } from '@services/externalAPI/waitForAIStreamResult';
 import { conversationIdentityPrompt, initialConversationTitle, parseConversationIdentity } from 'memeloop';
 import type { DataSource, EntityManager } from 'typeorm';
-import { appendLocalConversationEventsInTransaction } from './conversationEventStore';
+import { readConversationNames, writeConversationIdentity } from './conversationIdentity';
 
 export { initialConversationTitle } from 'memeloop';
-
-function readTitle(manager: EntityManager, conversationId: string) {
-  return manager.findOneBy(ConversationMetadataFieldEntity, { conversationId, field: 'title' });
-}
 
 function titleInput(message: Pick<AgentInstanceMessageEntity, 'content' | 'metadata'>): string {
   // Wiki attachments can be prepended to the persisted message.
@@ -35,29 +31,19 @@ export async function writeConversationTitle(
   title: string,
   shortName?: string,
 ): Promise<void> {
-  await appendLocalConversationEventsInTransaction(manager, [{
-    kind: 'metadataPatch',
-    eventId: `metadata:title:${crypto.randomUUID()}`,
-    conversationId,
-    originNodeId,
-    timestamp: Date.now(),
-    patch: { title, ...(shortName ? { shortName } : {}) },
-  }]);
+  await writeConversationIdentity(manager, conversationId, originNodeId, { title, ...(shortName && { shortName }) }, 'user');
 }
 
+/** Explicit user action only. Appending a message never requests a naming model. */
 export async function generateConversationTitle(
   dataSource: DataSource,
   externalAPIService: IExternalAPIService,
   conversationId: string,
   originNodeId: string,
-  mode: 'initial' | 'regenerate',
 ): Promise<boolean> {
   const instance = await dataSource.manager.findOneBy(AgentInstanceEntity, { id: conversationId });
   if (!instance || instance.volatile || instance.closed) return false;
-  const previous = await readTitle(dataSource.manager, conversationId);
-  if (mode === 'initial' && (previous?.eventId !== `metadata:create:${conversationId}` || previous.valueJson !== JSON.stringify(instance.name))) {
-    return false;
-  }
+  const previous = await readConversationNames(dataSource.manager, conversationId);
   const messages = dataSource.getRepository(AgentInstanceMessageEntity).createQueryBuilder('message')
     .leftJoin(ConversationTurnTombstoneEntity, 'deleted', 'deleted.conversationId = message.conversationId AND deleted.turnId = message.turnId')
     .where('message.conversationId = :conversationId AND message.role = :role AND message.hidden = 0', { conversationId, role: 'user' })
@@ -69,7 +55,7 @@ export async function generateConversationTitle(
     return message ? titleInput(message) : '';
   };
   const opening = await readMessage('ASC');
-  const latest = mode === 'regenerate' ? await readMessage('DESC') : '';
+  const latest = await readMessage('DESC');
   const input = latest || opening;
   if (!input) return false;
 
@@ -84,8 +70,9 @@ export async function generateConversationTitle(
   const title = identity.title || initialConversationTitle(input);
 
   return withAgentTransaction(dataSource, async manager => {
-    const current = await readTitle(manager, conversationId);
-    if (current?.eventId !== previous?.eventId || (current?.valueJson === JSON.stringify(title) && !identity.shortName)) return false;
+    const current = await readConversationNames(manager, conversationId);
+    if (current.title?.eventId !== previous.title?.eventId || current.shortName?.eventId !== previous.shortName?.eventId) return false;
+    if (current.title?.valueJson === JSON.stringify(title) && !identity.shortName) return false;
     await writeConversationTitle(manager, conversationId, originNodeId, title, identity.shortName);
     return true;
   });

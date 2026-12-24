@@ -168,14 +168,15 @@ describe('zx-script native tool', () => {
     expect(cancelZxScript).toHaveBeenCalledWith(executeZxScript.mock.calls[0][2]);
   });
 
-  it('offers the bundled assistant a native tool and a matching prompt only for a running Wiki', async () => {
+  it('offers a script-callable schema without duplicating the prompt only for a running Wiki', async () => {
     const enabled = await run({ builtin: true, absent: true });
     expect(enabled.registerModelTool).toHaveBeenCalledOnce();
     const prompt = enabled.prompts.find(item => item.text?.includes('## zx-script'));
-    expect(prompt?.text).toContain('node:fs/promises');
-    expect(prompt?.text).toContain('/** tw */');
+    expect(prompt).toBeUndefined();
+    expect(enabled.registerModelTool.mock.calls[0][1]).toEqual({ scriptCallable: true });
     const description = enabled.registerModelTool.mock.calls[0][0].inputSchema.description as string;
-    expect(prompt?.text).toContain(description);
+    expect(description).toContain('node:fs/promises');
+    expect(JSON.stringify(enabled.registerModelTool.mock.calls[0][0].inputSchema)).toContain('/** tw */');
     expect(description).toContain('local ssh client');
     expect(description).toContain('configured host alias explicitly specified and authorized by the user');
     expect(description).toContain('one non-interactive SSH command per call for separate approval');

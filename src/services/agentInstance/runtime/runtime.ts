@@ -31,7 +31,6 @@ import {
   LatestModelRequests,
   materializeAgentInstanceModel,
   ProviderRegistry,
-  registerBuiltinPromptPlugins,
   resolveAgentLoopCapabilities,
   resolveAgentModelRoute,
   ToolApprovalBroker,
@@ -237,7 +236,6 @@ export class MemeLoopDesktopRuntime {
     this.accountSubscription = options.accountChanges?.pipe(skip(1)).subscribe(() => {
       this.clearRequestHistory();
     });
-    registerBuiltinPromptPlugins(this.toolRegistry.getPromptPlugins());
   }
 
   /**

@@ -59,6 +59,7 @@ Object.defineProperty(window, 'service', {
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => {
+      if (key === 'Prompt.ToolNames') return { updateConversationIdentity: '设置会话标题和简称' };
       const translations: Record<string, string> = {
         'CreateAgent.Title': '创建新智能体',
         'CreateAgent.SetupAgent': '设置智能体',
@@ -277,7 +278,7 @@ describe('CreateNewAgentContent', () => {
     const mockAgentDefinition = {
       id: 'temp-123',
       name: 'Test Agent',
-      agentFrameworkID: 'test-handler',
+      loopId: 'test-handler',
       agentFrameworkConfig: { prompts: [{ text: 'Original prompt', role: 'system' }] },
     };
 
@@ -304,12 +305,11 @@ describe('CreateNewAgentContent', () => {
     expect(mockUpdateAgentDef).not.toHaveBeenCalled();
   });
 
-  it('should trigger schema loading when temporaryAgentDefinition has agentFrameworkID', async () => {
-    // Mock agent definition with agentFrameworkID that will be restored
+  it('loads the prompt schema using the restored definition’s loopId', async () => {
     const mockAgentDefinition = {
       id: 'temp-123',
       name: 'Test Agent',
-      agentFrameworkID: 'test-handler',
+      loopId: 'test-handler',
       agentFrameworkConfig: { prompts: [{ text: 'Test prompt', role: 'system' }] },
     };
 
@@ -332,7 +332,6 @@ describe('CreateNewAgentContent', () => {
       expect(mockGetAgentDef).toHaveBeenCalledWith('temp-123');
     }, { timeout: 1000 });
 
-    // After restoration, the component should have the agentFrameworkID and trigger schema loading
     await waitFor(() => {
       expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('test-handler');
     }, { timeout: 2000 });
@@ -342,7 +341,7 @@ describe('CreateNewAgentContent', () => {
     mockGetAgentDef.mockResolvedValue({
       id: 'temp-123',
       name: 'Preview Agent',
-      agentFrameworkID: 'test-handler',
+      loopId: 'test-handler',
       agentFrameworkConfig: { prompts: [{ text: 'Preview prompt' }] },
     });
     const { unmount } = render(
@@ -368,7 +367,7 @@ describe('CreateNewAgentContent', () => {
     mockGetAgentDef.mockResolvedValue({
       id: 'temp-123',
       name: 'Late Preview Agent',
-      agentFrameworkID: 'test-handler',
+      loopId: 'test-handler',
       agentFrameworkConfig: { prompts: [{ text: 'Preview prompt' }] },
     });
     let resolveCreate: ((value: { id: string }) => void) | undefined;
@@ -416,7 +415,7 @@ describe('CreateNewAgentContent', () => {
     mockGetAgentDef.mockResolvedValue({
       id: 'temp-123',
       name: 'Test Agent',
-      agentFrameworkID: 'test-handler',
+      loopId: 'test-handler',
       agentFrameworkConfig: { prompts: [{ text: 'Original prompt' }], plugins: [] },
     });
 
@@ -442,12 +441,65 @@ describe('CreateNewAgentContent', () => {
     });
   });
 
+  it('renders prompt content and tool checkboxes without legacy plugins or insertion controls', async () => {
+    mockGetFrameworkConfigSchema.mockResolvedValue({
+      type: 'object',
+      properties: {
+        prompts: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: true,
+            properties: {
+              text: { type: 'string', title: 'Content' },
+              dynamicPosition: { type: 'string', title: 'Dynamic Position' },
+            },
+          },
+        },
+        plugins: { type: 'array', title: 'Legacy plugins', items: { type: 'object' } },
+      },
+      uiSchema: { 'ui:order': ['prompts', 'plugins'] },
+    });
+    const definition = {
+      id: 'temp-123',
+      name: 'Persona',
+      loopId: 'agent-tool-loop',
+      tools: ['conversation_readMessages'],
+      agentTools: [{ toolId: 'updateConversationIdentity' }, { toolId: 'wikiSearch', enabled: false }],
+      agentFrameworkConfig: {
+        prompts: [{ text: 'Original', dynamicPosition: 'deferToEnd' }],
+        plugins: [{ id: 'old', toolId: 'fullReplacement' }],
+        disabledTools: ['updateConversationIdentity'],
+      },
+    };
+    mockGetAgentDef.mockResolvedValue(definition);
+    render(<TestComponent tab={{ ...mockTab, currentStep: 1, agentDefId: definition.id }} />);
+    const identity = await screen.findByRole('checkbox', { name: '设置会话标题和简称' });
+    expect(identity).toHaveAttribute('value', 'updateConversationIdentity');
+    expect(identity).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'wikiSearch' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'conversation_readMessages' })).toBeChecked();
+    fireEvent.click(identity);
+    expect(identity).toBeChecked();
+    fireEvent.click(screen.getByTestId('prompt-array-item-toggle-0'));
+    expect(await screen.findByDisplayValue('Original')).toBeVisible();
+    expect(screen.queryByText(/fullReplacement|Dynamic Position|Legacy plugins/)).toBeNull();
+    expect(screen.queryByDisplayValue('deferToEnd')).toBeNull();
+    fireEvent.click(screen.getByTestId('next-button'));
+    await waitFor(() => {
+      expect(mockUpdateAgentDef).toHaveBeenCalledWith(expect.objectContaining({
+        agentTools: definition.agentTools,
+        agentFrameworkConfig: expect.objectContaining({ disabledTools: ['wikiSearch'] }),
+      }));
+    });
+  });
+
   it('should call createAgentDef when template is selected', async () => {
     // Simple test to verify backend call happens
     const mockTemplate = {
       id: 'template-1',
       name: 'Test Template',
-      agentFrameworkID: 'test-handler',
+      loopId: 'test-handler',
       agentFrameworkConfig: { prompts: [{ text: 'Test prompt', role: 'system' }] },
     };
 
@@ -488,7 +540,7 @@ describe('CreateNewAgentContent', () => {
       systemPrompt: '',
       tools: [] as string[],
       version: '1',
-      agentFrameworkID: 'test-handler',
+      loopId: 'test-handler',
       agentFrameworkConfig: { prompts: [{ text: 'Original prompt' }], plugins: [] },
     };
 
@@ -553,7 +605,7 @@ describe('CreateNewAgentContent', () => {
       expect(mockCreateAgentDef).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'My Agent',
-          agentFrameworkID: 'test-handler',
+          loopId: 'test-handler',
         }),
       );
     });
@@ -569,7 +621,7 @@ describe('CreateNewAgentContent', () => {
       expect(mockUpdateAgentDef).toHaveBeenCalledWith(
         expect.objectContaining({
           id: expect.stringContaining('temp-'),
-          agentFrameworkID: 'test-handler',
+          loopId: 'test-handler',
         }),
       );
     }, { timeout: 500 });
@@ -584,7 +636,7 @@ describe('CreateNewAgentContent', () => {
       systemPrompt: '',
       tools: [] as string[],
       version: '1',
-      agentFrameworkID: 'memeloopTaskAgent',
+      loopId: 'memeloopTaskAgent',
       agentFrameworkConfig: {
         prompts: [
           {
@@ -601,7 +653,6 @@ describe('CreateNewAgentContent', () => {
             ],
           },
         ],
-        response: [],
         plugins: [],
       },
     };

@@ -15,7 +15,7 @@ describe('useAgentFrameworkConfigManagement', () => {
     vi.clearAllMocks();
     getAgentDef = vi.fn().mockResolvedValue({
       id: 'definition-1',
-      agentFrameworkID: 'agent-tool-loop',
+      loopId: 'agent-tool-loop',
       agentFrameworkConfig: initialConfig,
     });
     updateAgentDef = vi.fn().mockResolvedValue(undefined);
@@ -62,5 +62,59 @@ describe('useAgentFrameworkConfigManagement', () => {
       await expect(result.current.persistConfig(initialConfig)).rejects.toThrow('agent ID or definition ID');
     });
     expect(result.current.error).toMatchObject({ operation: 'update', error: expect.any(Error) });
+  });
+
+  it('loads conversation overrides and their complete persona catalog, including disabled and declaration-only tools', async () => {
+    getAgentDef.mockResolvedValue({
+      id: 'definition-1',
+      tools: ['conversation_send'],
+      agentTools: [{ toolId: 'updateConversationIdentity' }, { toolId: 'wikiSearch', enabled: true }],
+      agentFrameworkConfig: initialConfig,
+    });
+    Object.assign(window.service.agentInstance, {
+      getAgentMetadata: vi.fn(async () => ({
+        agentDefId: 'definition-1',
+        agentFrameworkConfig: {
+          prompts: [{ id: 'system', text: 'Local' }],
+          plugins: [{ id: 'custom-id', toolId: 'wikiSearch', enabled: false }],
+          disabledTools: ['updateConversationIdentity', 'custom-tool'],
+        },
+      })),
+    });
+    const { result } = renderHook(() => useAgentFrameworkConfigManagement({ agentId: 'chat', agentDefId: 'definition-1' }));
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+    expect(getAgentDef).toHaveBeenCalledWith('definition-1', 'chat');
+    expect(result.current.definition?.tools).toEqual(['conversation_send']);
+    expect(result.current.config).toMatchObject({
+      prompts: [{ id: 'system', text: 'Local' }],
+      disabledTools: ['updateConversationIdentity', 'custom-tool'],
+      plugins: expect.arrayContaining([
+        expect.objectContaining({ toolId: 'wikiSearch', enabled: false }),
+        expect.objectContaining({ toolId: 'updateConversationIdentity', enabled: false }),
+      ]),
+    });
+    expect(result.current.compactAndPersistConfig).toBeUndefined();
+  });
+
+  it('only invokes the guarded handoff IPC for compact-and-apply, and leaves prior state intact on failure', async () => {
+    const updateAgent = vi.fn();
+    const compactAndUpdateAgentConfig = vi.fn().mockRejectedValue(new Error('context still pending'));
+    Object.assign(window.service.agentInstance, {
+      getAgentMetadata: async () => ({ agentDefId: 'definition-1' }),
+      updateAgent,
+      compactAndUpdateAgentConfig,
+    });
+    const { result } = renderHook(() => useAgentFrameworkConfigManagement({ agentId: 'chat', agentDefId: 'definition-1' }));
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+    const draft = { prompts: [{ id: 'new' }], plugins: [] };
+    await expect(result.current.compactAndPersistConfig!(draft)).rejects.toThrow('context still pending');
+    expect(compactAndUpdateAgentConfig).toHaveBeenCalledWith('chat', 'definition-1', draft);
+    expect(updateAgent).not.toHaveBeenCalled();
+    expect(updateAgentDef).not.toHaveBeenCalled();
+    expect(result.current.config).toEqual(initialConfig);
   });
 });

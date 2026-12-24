@@ -13,6 +13,7 @@ import type {
   AgentDeviceRpcRetryTurnRequest,
   AgentDeviceRpcRetryTurnResponse,
   AgentDeviceRpcRunTurnRequest,
+  AgentFrameworkConfig,
   AgentHeartbeatConfig,
   AgentInstanceLatestStatus,
   AgentInstanceMetadata,
@@ -77,6 +78,7 @@ import type {
   ReadDesktopAgentAttachmentChunkInput,
   WriteDesktopAttachmentChunkInput,
 } from './attachmentUploadProtocol';
+import type { ConversationIdentityPatch, ConversationIdentityResult } from './conversationIdentity';
 import type { DesktopConversationWorkflow, DesktopWorkflow } from './workflowSettings';
 
 /** Clone-safe renderer IPC outcome for a typed agent submission failure. */
@@ -135,6 +137,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   getGoal: GoalClient['get'];
   supportsConversationGoal(conversationId: string): Promise<boolean>;
   getConversationWorkflowCapabilities(conversationId: string): Promise<DesktopConversationWorkflow>;
+  getConversationToolGroups(conversationId: string): Promise<string[]>;
   listAgentWorkflows(): Promise<DesktopWorkflow[]>;
   /** Local-user inbox access; recipient identity is never resolved from a title. */
   searchMentionableConversations(query: string, limit?: number): Promise<Array<{ conversationId: string; title: string }>>;
@@ -295,6 +298,9 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
    * @param data Updated data
    */
   updateAgent(agentId: string, data: AgentInstanceMetadataUpdate): Promise<AgentRuntimeView>;
+  compactAndUpdateAgentConfig(id: string, expectedDefinitionId: string, config: AgentFrameworkConfig): Promise<void>;
+  /** Main-process tool only; the current conversation comes from the running agent. */
+  updateConversationIdentity(conversationId: string, input: ConversationIdentityPatch, signal: AbortSignal): Promise<ConversationIdentityResult>;
   regenerateConversationTitle(conversationId: string): Promise<void>;
 
   /**
@@ -340,10 +346,10 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   /**
    * Get JSON Schema for handler configuration
    * This allows frontend to generate a form based on the schema for a specific handler
-   * @param agentFrameworkID Handler ID to get schema for
+   * @param loopId Loop ID to get schema for
    * @returns JSON Schema for handler configuration
    */
-  getFrameworkConfigSchema(frameworkId: string): Record<string, unknown>;
+  getFrameworkConfigSchema(loopId: string): Record<string, unknown>;
 
   /**
    * Resolve a pending tool approval request from the UI
@@ -437,6 +443,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     getGoal: ProxyPropertyType.Function,
     supportsConversationGoal: ProxyPropertyType.Function,
     getConversationWorkflowCapabilities: ProxyPropertyType.Function,
+    getConversationToolGroups: ProxyPropertyType.Function,
     listAgentWorkflows: ProxyPropertyType.Function,
     searchMentionableConversations: ProxyPropertyType.Function,
     deliverConversationMention: ProxyPropertyType.Function,
@@ -506,6 +513,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     preparePromptPreviewExecutionModelRequest: ProxyPropertyType.Function,
     getCronPreviewDates: ProxyPropertyType.Function,
     updateAgent: ProxyPropertyType.Function,
+    compactAndUpdateAgentConfig: ProxyPropertyType.Function,
     loadConversationEditSource: ProxyPropertyType.Function,
     saveConversationEditDraft: ProxyPropertyType.Function,
     forkConversation: ProxyPropertyType.Function,

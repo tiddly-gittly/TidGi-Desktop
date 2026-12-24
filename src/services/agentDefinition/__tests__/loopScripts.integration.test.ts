@@ -76,7 +76,7 @@ describe('Desktop loop definition persistence and execution', () => {
     expect(returning.map(item => item.definitionId)).toEqual([getDefaultAgentDefinitionId(), 'c']);
   });
 
-  it('lists one shared builtin, isolates legacy profiles and picks up saved workflow replacements', async () => {
+  it('groups the implicit default with the same explicit builtin and detects script changes', async () => {
     const scriptReference = { kind: 'builtin' as const, id: defaultWorkflowId };
     await definitions.createAgentDef(definition('legacy'));
     await definitions.createAgentDef(definition('one', { name: 'First assistant', scriptReference }));
@@ -86,7 +86,7 @@ describe('Desktop loop definition persistence and execution', () => {
     const workflows = await service.listAgentWorkflows();
     expect(workflows).toHaveLength(1);
     expect(workflows.find(item => item.workflowId === defaultWorkflowId)).toMatchObject({
-      agents: expect.arrayContaining(['First assistant', 'two']),
+      agents: expect.arrayContaining(['First assistant', 'two', 'legacy']),
       knowledgeAvailable: true,
       settings: { threshold: { default: 0.85 } },
     });
@@ -96,7 +96,7 @@ describe('Desktop loop definition persistence and execution', () => {
       source: "export const capabilities = {sendModes:[{id:'mine',label:'My own mode'},{id:'next',label:'Next'}]}; export default function run(ctx) { ctx.finish('ready'); }",
     });
     const changed = await service.listAgentWorkflows();
-    expect(changed.find(item => item.workflowId === defaultWorkflowId)?.agents).toEqual(['two']);
+    expect(changed.find(item => item.workflowId === defaultWorkflowId)?.agents.sort()).toEqual(['legacy', 'two']);
     expect(changed.find(item => item.workflowId === 'profile:one')).toMatchObject({
       name: 'First assistant',
       sendModes: [{ id: 'mine', label: 'My own mode' }, { id: 'next', label: 'Next' }],
@@ -107,7 +107,7 @@ describe('Desktop loop definition persistence and execution', () => {
   it('projects the loop choice from an existing customized Desktop definition', async () => {
     await database.getRepository(AgentDefinitionEntity).save({
       ...definition('previous-customized'),
-      agentFrameworkID: 'agent-agent-loop',
+      loopId: 'agent-agent-loop',
       isCustomized: true,
     });
     expect(await definitions.getAgentDef('previous-customized')).toMatchObject({ loopId: 'agent-agent-loop' });
@@ -121,7 +121,7 @@ describe('Desktop loop definition persistence and execution', () => {
         name: 'My default assistant',
         systemPrompt: 'Use my instructions',
         modelConfig: { providerId: 'provider', modelId: 'model' },
-        agentFrameworkID: 'agent-tool-loop',
+        loopId: 'agent-tool-loop',
       }),
       isCustomized: true,
     });

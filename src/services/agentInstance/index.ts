@@ -2,7 +2,7 @@ import { inject, injectable } from 'inversify';
 import type { MessageDetailPageRequest, MessageDetailTextPage } from 'memeloop/conversation';
 import path from 'node:path';
 import { BehaviorSubject, from, Observable, Subject, switchMap } from 'rxjs';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, type EntityManager, In, Repository } from 'typeorm';
 import { createDesktopConversationInbox, searchMentionableConversations } from './conversationInboxHost';
 import { readMessageDetailPage } from './messageDetailQueries';
 import type { DesktopConversationInbox } from './runtime/conversationInbox';
@@ -10,6 +10,7 @@ import type { DesktopConversationInbox } from './runtime/conversationInbox';
 import { USER_DATA_FOLDER } from '@/constants/appPaths';
 import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
 import type { IAgentBrowserService } from '@services/agentBrowser/interface';
+import { requireIdleChat } from '@services/agentBrowser/switchChatAssistant';
 import { getDefaultAgentDefinitionId } from '@services/agentDefinition/defaults';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import { isScopedWorkflow } from '@services/agentDefinition/workflowScope';
@@ -50,6 +51,7 @@ import {
   type AgentDeviceRpcRetryTurnRequest,
   type AgentDeviceRpcRetryTurnResponse,
   type AgentDeviceRpcRunTurnRequest,
+  type AgentFrameworkConfig,
   type AgentHeartbeatConfig,
   type AgentInstanceLatestStatus,
   type AgentInstanceMeta,
@@ -137,7 +139,7 @@ import {
 } from './attachmentUploadStore';
 import { hydrateConversationAvatar, setConversationAvatar } from './conversationAvatar';
 import * as editingStore from './conversationEditingStore';
-import { changedConversationIdentities, hydrateConversationIdentity } from './conversationIdentity';
+import { changedConversationIdentities, type ConversationIdentityPatch, hydrateConversationIdentity, updateConversationIdentityFromTool } from './conversationIdentity';
 import { localLifecycle } from './conversationLifecycle';
 import { DesktopAgentRunStateStore } from './runtime/agentRunStateStore';
 import { DesktopGoalStore } from './runtime/goalStore';
@@ -256,7 +258,6 @@ export class AgentInstanceService implements IAgentInstanceService {
   private goalCoordinator: GoalCoordinator | undefined;
   private activeDurableRunIds = new Map<string, Set<string>>();
   private durableErrorPersistence = new Map<string, Promise<void>>();
-  private conversationsBeingNamed = new Set<string>();
 
   public async initialize(): Promise<void> {
     try {
@@ -332,7 +333,6 @@ export class AgentInstanceService implements IAgentInstanceService {
         caption: { type: 'string', title: 'Caption' },
         role: { type: 'string', title: 'Role', enum: ['system', 'user', 'assistant', 'tool'] },
         enabled: { type: 'boolean', title: 'Enabled', default: true },
-        dynamicPosition: { type: 'string', title: 'Dynamic Position', enum: ['deferToEnd'] },
         tags: { type: 'array', title: 'Tags', items: { type: 'string' } },
         text: { type: 'string', title: 'Text' },
       },
@@ -347,7 +347,6 @@ export class AgentInstanceService implements IAgentInstanceService {
         caption: { type: 'string', title: 'Caption' },
         role: { type: 'string', title: 'Role', enum: ['system', 'user', 'assistant', 'tool'] },
         enabled: { type: 'boolean', title: 'Enabled', default: true },
-        dynamicPosition: { type: 'string', title: 'Dynamic Position', enum: ['deferToEnd'] },
         tags: { type: 'array', title: 'Tags', items: { type: 'string' } },
         text: { type: 'string', title: 'Text' },
         children: {
@@ -362,7 +361,6 @@ export class AgentInstanceService implements IAgentInstanceService {
       type: 'object',
       properties: {
         prompts: { type: 'array', title: 'Prompts', items: promptNodeSchema },
-        response: { type: 'array', title: 'Response', items: { type: 'object', additionalProperties: true } },
         plugins: {
           type: 'array',
           title: 'Plugins',
@@ -379,7 +377,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         },
       },
       uiSchema: {
-        'ui:order': ['prompts', 'plugins', 'response'],
+        'ui:order': ['prompts', 'plugins'],
         prompts: {
           items: {
             text: { 'ui:widget': 'textarea' },
@@ -907,6 +905,14 @@ export class AgentInstanceService implements IAgentInstanceService {
     return { ...capabilities, workflowId, ...(defaultSendMode && { defaultSendMode }) };
   }
 
+  public async getConversationToolGroups(conversationId: string): Promise<string[]> {
+    const conversation = await this.getAgentMetadata(conversationId);
+    if (!conversation || conversation.closed) return [];
+    if (conversation.executionPeerId && conversation.executionPeerId !== await this.getLocalNodeId()) return [];
+    const runtime = await this.getMemeLoopRuntime().getCoreRuntime();
+    return runtime.getConversationToolGroups(conversationId);
+  }
+
   public async listAgentWorkflows(): Promise<DesktopWorkflow[]> {
     const workflows = new Map<string, DesktopWorkflow>();
     for (const { definition, wikiName } of await this.agentDefinitionService.getWorkflowPreferenceProfiles()) {
@@ -1330,27 +1336,23 @@ export class AgentInstanceService implements IAgentInstanceService {
         await this.publishConversationInvalidation(event.conversationId, previousState, 'tombstone');
       }
     }
-    if (event.kind === 'message' && event.message.role === 'user' && !event.message.hidden) {
-      this.scheduleConversationTitle(event.conversationId, event.originNodeId);
-    } else if (event.kind === 'metadataPatch' && event.eventId !== `metadata:create:${event.conversationId}`) {
+    if (event.kind === 'metadataPatch' && event.eventId !== `metadata:create:${event.conversationId}`) {
       await this.refreshConversationMetadata(changedConversationIdentities([event]));
     }
     return event;
   }
 
-  private scheduleConversationTitle(conversationId: string, originNodeId: string): void {
-    if (this.conversationsBeingNamed.has(conversationId)) return;
-    this.conversationsBeingNamed.add(conversationId);
-    void generateConversationTitle(this.dataSource!, this.externalAPIService, conversationId, originNodeId, 'initial')
-      .then(changed => changed ? this.refreshConversationMetadata([conversationId]) : undefined)
-      .catch((error: unknown) => logger.warn('Failed to name conversation', { conversationId, error }))
-      .finally(() => this.conversationsBeingNamed.delete(conversationId));
+  public async updateConversationIdentity(conversationId: string, input: ConversationIdentityPatch, signal: AbortSignal) {
+    this.ensureRepositories();
+    const result = await updateConversationIdentityFromTool(this.dataSource!, conversationId, await this.getLocalNodeId(), input, signal);
+    if (Object.keys(result.updated).length) await this.refreshConversationMetadata([conversationId]);
+    return result;
   }
 
   public async regenerateConversationTitle(conversationId: string): Promise<void> {
     this.ensureRepositories();
     const originNodeId = await this.getLocalNodeId();
-    if (await generateConversationTitle(this.dataSource!, this.externalAPIService, conversationId, originNodeId, 'regenerate')) {
+    if (await generateConversationTitle(this.dataSource!, this.externalAPIService, conversationId, originNodeId)) {
       await this.refreshConversationMetadata([conversationId]);
     }
   }
@@ -1478,6 +1480,41 @@ export class AgentInstanceService implements IAgentInstanceService {
     const fields = await this.dataSource.getRepository(ConversationMetadataFieldEntity).find({ where: { field: 'avatar' } });
     const ids = fields.filter(field => (JSON.parse(field.valueJson) as AttachmentReference | null)?.contentHash === contentHash).map(field => field.conversationId);
     await this.refreshConversationMetadata(ids);
+  }
+
+  public async compactAndUpdateAgentConfig(id: string, expectedDefinitionId: string, config: AgentFrameworkConfig): Promise<void> {
+    this.ensureRepositories();
+    if (!Array.isArray(config?.prompts) || !Array.isArray(config?.plugins)) throw new Error('Invalid agent framework configuration');
+    const database = this.dataSource!;
+    const localPeerId = await this.getLocalNodeId();
+    const requireEditable = async (manager: EntityManager) => {
+      const agent = await requireIdleChat(manager, null, id, expectedDefinitionId);
+      if (this.activeDurableRunIds.has(id) || !['idle', 'completed', 'canceled', 'failed'].includes(agent.status.state)) {
+        throw new Error('Wait for the current response to finish before editing prompts');
+      }
+      const host = await manager.findOneBy(ConversationMetadataFieldEntity, { conversationId: id, field: 'executionPeerId' });
+      if (!localPeerId || (host && JSON.parse(host.valueJson) !== localPeerId)) throw new Error('Prompt compaction requires local execution');
+    };
+    await withAgentTransaction(database, requireEditable);
+    const runtime = await this.getMemeLoopRuntime().getCoreRuntime();
+    if (typeof runtime.compactBeforeEdit !== 'function') throw new Error('Prompt compaction is unavailable');
+
+    // Core must compact the old context first. Never hold the SQLite transaction during model work.
+    let applied = false;
+    await runtime.compactBeforeEdit({
+      conversationId: id,
+      definitionId: expectedDefinitionId,
+      apply: async () => {
+        if (await this.getLocalNodeId() !== localPeerId) throw new Error('The local execution identity has changed');
+        await withAgentTransaction(database, async manager => {
+          await requireEditable(manager);
+          await repo.updateAgent(manager.getRepository(AgentInstanceEntity), manager.getRepository(AgentInstanceMessageEntity), id, { agentFrameworkConfig: config });
+        });
+        applied = true;
+      },
+    });
+    if (!applied) throw new Error('Prompt compaction did not apply the configuration');
+    await this.refreshConversationMetadata([id]);
   }
 
   public async updateAgent(agentId: string, data: AgentInstanceMetadataUpdate): Promise<AgentRuntimeView> {

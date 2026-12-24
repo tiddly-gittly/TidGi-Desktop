@@ -1,9 +1,10 @@
-import { PromptExecutionInspector } from '@memeloop/react-ui/agent/prompts';
+import { PromptExecutionInspector, type PromptExecutionInspectorProps } from '@memeloop/react-ui/agent/prompts';
 import { Alert, Box, LinearProgress, Typography } from '@mui/material';
 import type { TFunction } from 'i18next';
-import type { PromptPreviewAuditPage, PromptPreviewController, PromptPreviewDialogState, PromptPreviewPromptPathNode } from 'memeloop';
+import type { AgentFrameworkConfig, PromptPreviewAuditPage, PromptPreviewController, PromptPreviewDialogState, PromptPreviewPromptPathNode } from 'memeloop';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { createDesktopPromptPreviewController } from '../../DesktopPromptPreviewController';
 
 const AUDIT_SOURCE_KEYS = {
   'context-compaction-summary': 'Prompt.AuditSource.CompactionSummary',
@@ -46,23 +47,76 @@ function localizePage(page: PromptPreviewAuditPage, t: TFunction<'agent'>): Prom
   };
 }
 
+function localizedReader(controller: PromptPreviewController, t: TFunction<'agent'>): PromptExecutionInspectorProps['controller'] {
+  return {
+    async getAuditPage(request, options) {
+      return localizePage(await controller.getAuditPage(request, options), t);
+    },
+    getAuditDetail: (request, options) => controller.getAuditDetail(request, options),
+  };
+}
+
+interface ComparisonContext {
+  conversationId: string;
+  config?: AgentFrameworkConfig;
+  inputText?: string;
+}
+
+function requestComparison({ conversationId, config, inputText }: ComparisonContext, historical: boolean, t: TFunction<'agent'>) {
+  return {
+    current: historical ? 'last-request' : 'next',
+    async loadOther(signal: AbortSignal) {
+      signal.throwIfAborted();
+      // generate() replaces its controller's active audit. Keep the visible
+      // controller alive and resolve the same conversation's executor afresh.
+      const other = createDesktopPromptPreviewController();
+      const release = () => {
+        other.close();
+      };
+      signal.addEventListener('abort', release, { once: true });
+      try {
+        const result = await other.generate(
+          config ?? { prompts: [], plugins: [] },
+          conversationId,
+          historical && inputText?.trim() ? inputText : undefined,
+          historical ? undefined : 'last-request',
+        );
+        if (signal.aborted) return null;
+        if (!result) {
+          if (!historical && other.getState().lastRequestUnavailable) {
+            release();
+            return null;
+          }
+          throw new Error('prompt_comparison_failed');
+        }
+        return {
+          audit: { ...result.audit, initialPage: localizePage(result.audit.initialPage, t) },
+          controller: localizedReader(other, t),
+          release,
+        };
+      } catch (error) {
+        if (!signal.aborted) release();
+        throw error;
+      } finally {
+        signal.removeEventListener('abort', release);
+      }
+    },
+  } as const;
+}
+
 interface PreviewTabsViewProps {
   isFullScreen: boolean;
   state: PromptPreviewDialogState;
   controller: PromptPreviewController;
   historical?: boolean;
+  comparisonContext?: ComparisonContext;
 }
 
-export function PreviewTabsView({ isFullScreen, state, controller, historical = false }: PreviewTabsViewProps) {
+export function PreviewTabsView({ isFullScreen, state, controller, historical = false, comparisonContext }: PreviewTabsViewProps) {
   const { t, i18n } = useTranslation('agent');
   const audit = state.result?.audit;
   const displayAudit = useMemo(() => audit && { ...audit, initialPage: localizePage(audit.initialPage, t) }, [audit, t]);
-  const displayController = useMemo<Pick<PromptPreviewController, 'getAuditPage' | 'getAuditDetail'>>(() => ({
-    async getAuditPage(request, options) {
-      return localizePage(await controller.getAuditPage(request, options), t);
-    },
-    getAuditDetail: (request, options) => controller.getAuditDetail(request, options),
-  }), [controller, t]);
+  const displayController = useMemo(() => localizedReader(controller, t), [controller, t]);
   if (historical && state.loading) return <LinearProgress aria-label={t('Prompt.Loading')} />;
   const errorMessage = historical ? t('Prompt.LastRequestFailed') : t('Prompt.Progress.Error');
   if (state.currentStep === 'error') {
@@ -85,6 +139,8 @@ export function PreviewTabsView({ isFullScreen, state, controller, historical = 
       <PromptExecutionInspector
         audit={displayAudit}
         controller={displayController}
+        locale={i18n.resolvedLanguage ?? i18n.language}
+        comparison={comparisonContext && requestComparison(comparisonContext, historical, t)}
         view={state.activeTab}
         onViewChange={view => {
           controller.setActiveTab(view);

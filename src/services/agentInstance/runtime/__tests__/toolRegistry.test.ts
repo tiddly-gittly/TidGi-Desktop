@@ -19,6 +19,8 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
         'edit-tiddler',
         'wiki-update-embeddings',
         'spawn-agent',
+        'updateConversationIdentity',
+        'workspacesList',
       ]
     ) {
       expect(actualSchemas.has(id)).toBe(true);
@@ -33,6 +35,20 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     expect(registry.canCallFromScript('wiki-search')).toBe(false);
     dispose();
     expect(registry.canCallFromScript('wiki-search')).toBe(true);
+    registry.dispose();
+  });
+
+  it('publishes a current-conversation-only identity patch with at least one nonempty field', () => {
+    const registry = new MemeLoopDesktopToolRegistry();
+    const name = 'updateConversationIdentity';
+    expect(registry.getToolCallNames(name)).toEqual([name]);
+    const schema = registry.getToolDefinitionRegistry().getToolDefinition(name)!.llmToolSchemas![name];
+    for (const input of [{}, { title: '  ' }, { shortName: '""' }, { shortName: 1 }, { title: 'Task', conversationId: 'other' }, { title: 'Task', avatar: null }]) {
+      expect(() => schema.parse(input)).toThrow();
+    }
+    expect(schema.parse({ title: '  Title  ' })).toEqual({ title: 'Title' });
+    expect(schema.parse({ shortName: '小栈' })).toEqual({ shortName: '小栈' });
+    expect(schema.parse({ title: 'a'.repeat(49), shortName: 'b'.repeat(13) })).toEqual({ title: 'a'.repeat(47) + '…', shortName: 'b'.repeat(11) + '…' });
     registry.dispose();
   });
 

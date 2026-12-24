@@ -10,7 +10,7 @@ const definition = (): AgentDefinition => ({
   version: '1',
   systemPrompt: '',
   tools: [],
-  agentFrameworkID: 'agent-tool-loop',
+  loopId: 'agent-tool-loop',
   agentFrameworkConfig: {
     prompts: [{ id: 'system', enabled: true, text: 'Custom prompt' }],
     plugins: [{ id: 'wiki-search-agent-tool', toolId: 'wikiSearch', enabled: false }],

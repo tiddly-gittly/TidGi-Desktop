@@ -1,4 +1,3 @@
-import { PromptConfigForm } from '@memeloop/react-ui/agent/prompts';
 import { Box, Button, CircularProgress, Container, Divider, TextField, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import type { RJSFSchema } from '@rjsf/utils';
@@ -6,7 +5,7 @@ import { type AgentDefinition, type AgentFrameworkConfig } from 'memeloop';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DesktopAgentChatTab } from '../../adapters';
-import { getPromptEditorLabels } from '../../promptEditorLabels';
+import { PromptEditor } from '../../components/PromptEditor';
 import type { IEditAgentDefinitionTab } from '../../types/tab';
 import { TabState, TabType } from '../../types/tab';
 import { createEditableAgentFrameworkConfig } from './agentDefinitionFrameworkConfig';
@@ -122,11 +121,8 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
   // Load framework config schema
   useEffect(() => {
     const loadSchema = async () => {
-      const loopId = agentDefinition?.loopId ?? agentDefinition?.agentFrameworkID;
-      if (!loopId) {
-        // No agentFrameworkID found
-        return;
-      }
+      const loopId = agentDefinition?.loopId;
+      if (!loopId) return;
 
       try {
         // Loading framework config schema
@@ -143,7 +139,7 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
     };
 
     void loadSchema();
-  }, [agentDefinition?.loopId, agentDefinition?.agentFrameworkID]);
+  }, [agentDefinition?.loopId]);
 
   // Auto-save after edits settle. Cleanup is essential: a stale save must not
   // overwrite a newer prompt configuration after the preview has been created.
@@ -247,14 +243,14 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
     setAgentDefinition(previous => previous ? { ...previous, description } : null);
   }, []);
 
-  const handlePromptConfigChange = useCallback((formData: unknown) => {
+  const handlePromptConfigChange = useCallback((formData: AgentFrameworkConfig) => {
     setAgentDefinition(
       previous => {
         if (!previous) return null;
 
         return {
           ...previous,
-          agentFrameworkConfig: formData as AgentFrameworkConfig,
+          agentFrameworkConfig: formData,
         };
       },
     );
@@ -396,17 +392,14 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
             {t('EditAgent.EditPromptDescription')}
           </Typography>
 
-          {promptSchema
+          {promptSchema && editableAgentFrameworkConfig
             ? (
               <Box sx={{ mt: 2 }} data-testid='edit-agent-prompt-form'>
-                <PromptConfigForm
+                <PromptEditor
                   schema={promptSchema}
-                  formData={editableAgentFrameworkConfig}
+                  config={editableAgentFrameworkConfig}
+                  definition={agentDefinition}
                   onChange={handlePromptConfigChange}
-                  noSchemaMessage={t('Prompt.SchemaNotProvided')}
-                  noSchemaDescription={t('Prompt.SchemaNotProvidedDescription')}
-                  validationErrorMessage={t('Prompt.ValidationErrors')}
-                  promptEditorLabels={getPromptEditorLabels(t)}
                 />
               </Box>
             )
@@ -435,7 +428,6 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
                 ...agentDefinition,
                 loopId,
                 metadata,
-                agentFrameworkID: loopId,
                 scriptReference: { kind: 'source', source, name: `${agentDefinition.id}.mjs` },
               };
               setAgentDefinition(updated);

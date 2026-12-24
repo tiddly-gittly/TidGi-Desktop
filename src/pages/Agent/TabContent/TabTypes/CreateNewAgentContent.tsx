@@ -1,4 +1,3 @@
-import { PromptConfigForm } from '@memeloop/react-ui/agent/prompts';
 import { Box, Button, Container, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import type { RJSFSchema } from '@rjsf/utils';
@@ -7,10 +6,11 @@ import { nanoid } from 'nanoid';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DesktopAgentChatTab } from '../../adapters';
+import { PromptEditor } from '../../components/PromptEditor';
 import { TemplateSearch } from '../../components/Search/TemplateSearch';
-import { getPromptEditorLabels } from '../../promptEditorLabels';
 import { useTabStore } from '../../store/tabStore';
 import { ICreateNewAgentTab, TabState, TabType } from '../../types/tab';
+import { createEditableAgentFrameworkConfig } from './agentDefinitionFrameworkConfig';
 import { createAgentDefinitionSaveQueue } from './agentDefinitionSaveQueue';
 
 interface CreateNewAgentContentProps {
@@ -112,7 +112,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   // Load schema when temporaryAgentDefinition is available
   useEffect(() => {
     const loadSchema = async () => {
-      const loopId = temporaryAgentDefinition?.loopId ?? temporaryAgentDefinition?.agentFrameworkID;
+      const loopId = temporaryAgentDefinition?.loopId;
       if (loopId) {
         try {
           const schema = await window.service.agentInstance.getFrameworkConfigSchema(loopId);
@@ -125,7 +125,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
     };
 
     void loadSchema();
-  }, [temporaryAgentDefinition?.loopId, temporaryAgentDefinition?.agentFrameworkID]);
+  }, [temporaryAgentDefinition?.loopId]);
 
   // Create preview agent when entering step 3
   useEffect(() => {
@@ -428,9 +428,10 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
             {temporaryAgentDefinition && promptSchema
               ? (
                 <Box sx={{ mt: 2, height: 400, overflow: 'auto' }} data-testid='prompt-config-form'>
-                  <PromptConfigForm
+                  <PromptEditor
                     schema={promptSchema}
-                    formData={temporaryAgentDefinition.agentFrameworkConfig ?? { prompts: [], plugins: [] }}
+                    config={createEditableAgentFrameworkConfig(temporaryAgentDefinition)}
+                    definition={temporaryAgentDefinition}
                     onChange={(updatedConfig: AgentFrameworkConfig) => {
                       const latestDefinition = latestTemporaryAgentDefinitionReference.current ?? temporaryAgentDefinition;
                       handleAgentDefinitionChange({
@@ -438,11 +439,6 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
                         agentFrameworkConfig: updatedConfig,
                       });
                     }}
-                    loading={false}
-                    noSchemaMessage={t('Prompt.SchemaNotProvided')}
-                    noSchemaDescription={t('Prompt.SchemaNotProvidedDescription')}
-                    validationErrorMessage={t('Prompt.ValidationErrors')}
-                    promptEditorLabels={getPromptEditorLabels(t)}
                   />
                 </Box>
               )

@@ -22,7 +22,7 @@ export async function workflowChoice(profile: AgentDefinitionEntity, scope: Work
   const { id, scriptReference: reference } = profile;
   if (!reference || reference.kind === 'specifier' || id.startsWith('temp-') || !profile.name) return;
   if (!matchesWorkflowScope(profile, scope)) return;
-  const loop = profile.loopId ?? profile.agentFrameworkID ?? 'agent-tool-loop';
+  const loop = profile.loopId ?? 'agent-tool-loop';
   if (loop !== 'agent-tool-loop' && loop !== 'agent-agent-loop') return;
   const source = reference.kind === 'source'
     ? reference.source

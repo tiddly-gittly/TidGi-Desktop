@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
-import { getBuiltinLoopProfiles } from 'memeloop';
+import { desktopToolDefaults } from '@services/agentDefinition/desktopToolDefaults';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupMCPClient, mcpDefinition, ModelContextProtocolParameterSchema } from '../modelContextProtocol';
 
@@ -90,12 +90,12 @@ describe('MCP request lifetime', () => {
   });
 
   it.each(['external', 'builtin'])('allows %s calls to finish past the desktop and SDK defaults', async kind => {
-    const builtin = getBuiltinLoopProfiles().find(profile => profile.id === agent.agentDefId)?.agentTools?.find(tool => tool.toolId === 'mcpClient');
+    const builtin = desktopToolDefaults().find(tool => tool.toolId === 'mcpClient');
     const input = kind === 'builtin' ? builtin?.parameters?.mcpClientParam : external;
     expect(input).toBeDefined();
     const test = setup(input);
     await test.discover();
-    expect(test.registerModelTool).toHaveBeenCalledWith(expect.objectContaining({ name: 'mcp-slow' }));
+    expect(test.registerModelTool).toHaveBeenCalledWith(expect.objectContaining({ name: 'mcp-slow' }), { scriptCallable: true });
     const pending = test.invoke();
     await vi.advanceTimersByTimeAsync(90_000);
     expect(test.addToolResult).not.toHaveBeenCalled();

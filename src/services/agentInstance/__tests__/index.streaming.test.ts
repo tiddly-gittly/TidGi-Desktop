@@ -8,7 +8,6 @@
 import { TabState, TabType } from '@/pages/Agent/types/tab';
 import type { IAgentBrowserService } from '@services/agentBrowser/interface';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
-import type { AgentInstanceService } from '@services/agentInstance';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
 import { container } from '@services/container';
 import type { IDatabaseService } from '@services/database/interface';
@@ -50,11 +49,11 @@ describe('AgentInstanceService Streaming Behavior', () => {
     if (!profile) throw new Error('Missing built-in general assistant profile');
     const definition = {
       ...toAgentDefinition(profile),
-      agentFrameworkID: 'agent-tool-loop',
+      loopId: 'agent-tool-loop',
       tools: [],
       plugins: [],
       agentTools: [],
-      agentFrameworkConfig: { prompts: [], plugins: [], response: [] },
+      agentFrameworkConfig: { prompts: [], plugins: [] },
       modelConfig: {
         providerId: 'mock',
         modelId: 'mock-model',
@@ -101,7 +100,7 @@ describe('AgentInstanceService Streaming Behavior', () => {
     }, { signal });
   }
 
-  it('names the open chat with the free model and keeps a manual rename during generation', async () => {
+  it('only requests a title on demand and keeps a manual rename during generation', async () => {
     const browser = container.get<IAgentBrowserService>(serviceIdentifier.AgentBrowser);
     await browser.initialize();
     const addChatTab = () =>
@@ -139,6 +138,9 @@ describe('AgentInstanceService Streaming Behavior', () => {
 
     try {
       await executeMessage(opening);
+      expect(nameRequestCount).toBe(0);
+      expect((await agentInstanceService.getConversationMeta(testAgentInstance.id))?.title).toBe(testAgentInstance.name);
+      await agentInstanceService.regenerateConversationTitle(testAgentInstance.id);
       await vi.waitFor(() => {
         expect(browser.tabs$.value.find(candidate => candidate.id === tab.id)?.title).toBe(title);
       });
@@ -152,14 +154,14 @@ describe('AgentInstanceService Streaming Behavior', () => {
       testAgentInstance = await agentInstanceService.createAgent(testAgentInstance.agentDefId);
       const secondTab = await addChatTab();
       await executeMessage('新的聊天');
+      expect(nameRequestCount).toBe(1);
+      const naming = agentInstanceService.regenerateConversationTitle(testAgentInstance.id);
       await vi.waitFor(() => {
         expect(nameRequestCount).toBe(2);
       });
       await agentInstanceService.updateAgent(testAgentInstance.id, { name: '我的标题' });
       heldTitle.resolve(undefined);
-      await vi.waitFor(() => {
-        expect((agentInstanceService as AgentInstanceService)['conversationsBeingNamed'].has(testAgentInstance.id)).toBe(false);
-      });
+      await naming;
       expect(browser.tabs$.value.find(candidate => candidate.id === secondTab.id)?.title).toBe('我的标题');
       expect((await agentInstanceService.getConversationMeta(testAgentInstance.id))?.title).toBe('我的标题');
 
@@ -171,6 +173,7 @@ describe('AgentInstanceService Streaming Behavior', () => {
         yield { type: 'finish' as const, finishReason: 'stop' };
       });
       await executeMessage('为本周排个计划');
+      await agentInstanceService.regenerateConversationTitle(testAgentInstance.id);
       await vi.waitFor(() => {
         expect(browser.tabs$.value.find(candidate => candidate.id === fallbackTab.id)?.title).toBe('为本周排个计划');
       });

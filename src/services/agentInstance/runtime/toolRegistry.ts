@@ -1,19 +1,32 @@
 import { WikiChannel } from '@/constants/channels';
 import { ToolDefinitionRegistry, ToolSchemaRegistry } from 'memeloop';
 import type { IToolRegistry, PromptConcatTool, ToolExecutionResult, ToolOperationEffect } from 'memeloop';
+import { alarmClockDefinition } from '../tools/alarmClock';
+import { askQuestionDefinition } from '../tools/askQuestion';
 import { backlinksDefinition } from '../tools/backlinks';
 import { desktopBuiltinToolDefinitions } from '../tools/builtinToolDefinitions';
+import { conversationTrashDefinition } from '../tools/conversationTrash';
 import { editTiddlerDefinition } from '../tools/editTiddler';
 import { getErrorsDefinition } from '../tools/getErrors';
+import { gitToolDefinition } from '../tools/git';
 import { listTiddlersDefinition } from '../tools/listTiddlers';
 import { recentDefinition } from '../tools/recent';
 import { spawnAgentDefinition } from '../tools/spawnAgent';
 import { tocDefinition } from '../tools/toc';
+import { updateConversationIdentityDefinition } from '../tools/updateConversationIdentity';
+import { webFetchDefinition } from '../tools/webFetch';
 import { wikiOperationDefinition } from '../tools/wikiOperation';
 import { wikiSearchDefinition } from '../tools/wikiSearch';
+import { workspacesListDefinition } from '../tools/workspacesList';
 
 // Audit definitions, not guessed aliases: the keys are the actual model-facing schemas.
 const scriptApplicationDefinitions = [
+  alarmClockDefinition,
+  askQuestionDefinition,
+  conversationTrashDefinition,
+  gitToolDefinition,
+  webFetchDefinition,
+  workspacesListDefinition,
   wikiSearchDefinition,
   wikiOperationDefinition,
   editTiddlerDefinition,
@@ -21,6 +34,7 @@ const scriptApplicationDefinitions = [
   tocDefinition,
   recentDefinition,
   spawnAgentDefinition,
+  updateConversationIdentityDefinition,
   listTiddlersDefinition,
   getErrorsDefinition,
 ];

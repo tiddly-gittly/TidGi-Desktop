@@ -9,6 +9,19 @@ import { useTranslation } from 'react-i18next';
 import { auditTime, catchError, distinctUntilChanged, EMPTY, filter, from, merge, of, startWith, switchMap } from 'rxjs';
 import { ComposerSelector } from './ComposerSelector';
 
+/** Multiple personas can share a script. Keep the active binding and its original IPC key. */
+function distinctWorkflows(choices: WorkflowChoice[], definitionId: string) {
+  const byScript = new Map<string, WorkflowChoice>();
+  for (const choice of choices) {
+    const key = choice.builtinId ?? choice.key;
+    const previous = byScript.get(key);
+    if (!previous || choice.current || (!previous.current && choice.definitionId === definitionId)) {
+      byScript.set(key, choice);
+    }
+  }
+  return [...byScript.values()];
+}
+
 /** A remote host cannot inherit a local executable approval. Keep the notice outside the selector ring. */
 export function SuspendedWikiWorkflowNotice({ conversationId, definitionId }: { conversationId: string; definitionId: string }) {
   const { t } = useTranslation('agent');
@@ -64,7 +77,7 @@ export function useWorkflowSelector(input: {
       // Unrelated Wiki edits must not reset an in-progress search.
       distinctUntilChanged<WorkflowChoice[]>(isEqual),
     ).subscribe(options => {
-      setCatalog({ scope, options });
+      setCatalog({ scope, options: distinctWorkflows(options, definitionId) });
     });
     return () => {
       subscription.unsubscribe();
@@ -93,7 +106,7 @@ export function useWorkflowSelector(input: {
           return choice.unavailable ? `${name} · ${t('Workflow.Unavailable')}` : `${name} · ${t('Workflow.LocalOnly')}`;
         }
         const script = choice.builtinId === defaultWorkflowId ? t('Workflow.Default') : choice.scriptName;
-        return script ? `${script} · ${choice.assistant}` : choice.assistant;
+        return script || choice.assistant;
       }}
       disableClearable
       disabled={disabled || saving}

@@ -17,7 +17,7 @@ import { logger } from '@services/libs/log';
 import { BaseDataSourceOptions } from 'typeorm/data-source/BaseDataSourceOptions.js';
 import { ensureSettingFolderExist, fixSettingFileWhenError, readTidgiConfig } from './configSetting';
 import type { DatabaseInitOptions, IDatabaseService, ISettingFile } from './interface';
-import { CompleteAgentDefinitions1796256000000 } from './migrations/CompleteAgentDefinitions';
+import { memeLoopMigrations } from './migrations';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from './schema/agent';
 import { AgentBrowserTabEntity } from './schema/agentBrowser';
 import { AgentGoalEntity } from './schema/agentGoal';
@@ -148,7 +148,7 @@ export class DatabaseService implements IDatabaseService {
         AgentLoopCheckpointEntity,
         AgentLoopCheckpointExecutionLeaseEntity,
       ],
-      migrations: [CompleteAgentDefinitions1796256000000],
+      migrations: memeLoopMigrations,
       synchronize: true,
       migrationsRun: true,
     });

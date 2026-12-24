@@ -53,7 +53,7 @@ it.each([true, false])('searches and restores Wiki workflows without switching p
       return screen.findByRole('combobox', { name: 'Workflow.Label' });
     };
     const field = await open();
-    expect(field).toHaveValue('Standard · Assistant');
+    expect(field).toHaveValue('Standard');
     await user.type(field, 'review');
     const firstPopup = document.getElementById(field.getAttribute('aria-controls')!);
     expect(firstPopup).toHaveTextContent('Review · 2 · Notes');
@@ -71,10 +71,37 @@ it.each([true, false])('searches and restores Wiki workflows without switching p
     await user.tab();
     await user.type(current, 'standard');
     expect(current).toHaveValue('standard');
-    expect(document.getElementById(current.getAttribute('aria-controls')!)).toHaveTextContent('Standard · Assistant');
+    expect(document.getElementById(current.getAttribute('aria-controls')!)).toHaveTextContent('Standard');
     await user.keyboard('{Enter}');
     expect(selectWikiWorkflow).toHaveBeenCalledWith({ ...request, currentKey: wiki.key, targetKey: base.key });
     expect(switchChatAssistant).not.toHaveBeenCalled();
+  } finally {
+    Object.assign(window, { service, observables });
+  }
+});
+
+it('lists a shared workflow once and keeps the current persona binding for selection', async () => {
+  const { service, observables } = window;
+  const shared = { key: 'script:one', assistant: 'Writer', definitionId: 'profile', scriptName: 'Write' };
+  Object.assign(window, {
+    service: {
+      agentDefinition: {
+        getWorkflowChoices: async () => [
+          { ...shared, definitionId: 'second', assistant: 'Editor' },
+          { ...shared, current: true },
+          { ...shared, definitionId: 'other', key: 'script:two', scriptName: 'Review' },
+        ],
+      },
+    },
+    observables: { agentDefinition: { workflowChanged$: new Subject<string>() } },
+  });
+  try {
+    const { result } = renderHook(() => useWorkflowSelector({ tabId: 'tab', conversationId: 'chat', definitionId: 'profile', disabled: false }));
+    await waitFor(() => {
+      expect(result.current?.props.options).toHaveLength(2);
+    });
+    expect(result.current?.props.value).toMatchObject({ definitionId: 'profile', current: true });
+    expect(result.current?.props.getOptionLabel(shared)).toBe('Write');
   } finally {
     Object.assign(window, { service, observables });
   }

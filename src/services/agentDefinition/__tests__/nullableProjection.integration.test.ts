@@ -15,7 +15,7 @@ import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity 
 import { getDefaultAgentDefinitionId } from '../defaults';
 import { AgentDefinitionService } from '../index';
 
-const optionalFields = ['avatarUrl', 'agentFrameworkID', 'agentFrameworkConfig', 'agentTools', 'heartbeat'] as const;
+const optionalFields = ['avatarUrl', 'loopId', 'agentFrameworkConfig', 'agentTools', 'heartbeat'] as const;
 const baseDefinition: AgentDefinition = {
   id: 'sqlite-definition',
   name: 'SQLite definition',
@@ -78,7 +78,9 @@ describe('SQLite nullable AgentDefinition projection', () => {
   it.each([
     { customized: false, disabled: false, available: true },
     { customized: false, disabled: true, available: false },
-    { customized: true, disabled: false, available: false },
+    // Editing a persona's prompt no longer freezes the host's tool catalog.
+    { customized: true, disabled: false, available: true },
+    { customized: true, disabled: true, available: false },
   ])('resolves a pre-zx conversation after bundled profile refresh: %o', async ({ customized, disabled, available }) => {
     const definitionId = getDefaultAgentDefinitionId();
     const builtin = (await definitions.getAgentTemplates()).find(definition => definition.id === definitionId)!;
@@ -108,8 +110,7 @@ describe('SQLite nullable AgentDefinition projection', () => {
     const resolved = await resolveDesktopAgentDefinition({ agentId, definitionId, agentDefinitionService: definitions, agentInstanceService: instances });
     const plugin = resolved?.agentFrameworkConfig?.plugins.find(item => item.toolId === 'zxScript');
     if (available) expect(plugin).toMatchObject({ enabled: true, approval: { mode: 'confirm' } });
-    else if (disabled) expect(plugin).toMatchObject({ enabled: false });
-    else expect(plugin).toBeUndefined();
+    else expect(plugin).toMatchObject({ enabled: false });
     expect(resolved?.agentTools?.some(tool => tool.toolId === 'zxScript')).toBe(available);
     expect(resolved?.agentFrameworkConfig?.prompts).toEqual(savedConfig.prompts);
     expect((await repository.findOneByOrFail({ id: agentId })).agentFrameworkConfig).toEqual(savedConfig);
@@ -143,19 +144,18 @@ describe('SQLite nullable AgentDefinition projection', () => {
       loopId: 'agent-tool-loop',
       source,
     });
-    expectOmittedOptionalFields(scripted, 'agentFrameworkID');
+    expectOmittedOptionalFields(scripted, 'loopId');
     expect(scripted).toMatchObject({
       loopId: 'agent-tool-loop',
-      agentFrameworkID: 'agent-tool-loop',
       scriptReference: { kind: 'source', source },
     });
 
     await reopenDatabase();
-    expectOmittedOptionalFields(await definitions.getAgentDef(baseDefinition.id), 'agentFrameworkID');
-    expectOmittedOptionalFields((await definitions.getAgentDefs())[0], 'agentFrameworkID');
+    expectOmittedOptionalFields(await definitions.getAgentDef(baseDefinition.id), 'loopId');
+    expectOmittedOptionalFields((await definitions.getAgentDefs())[0], 'loopId');
     expect(await resolveDefinition()).toMatchObject({
       id: baseDefinition.id,
-      agentFrameworkID: 'agent-tool-loop',
+      loopId: 'agent-tool-loop',
       scriptReference: { kind: 'source', source },
       agentFrameworkConfig: { prompts: [], plugins: [] },
     });
@@ -164,19 +164,18 @@ describe('SQLite nullable AgentDefinition projection', () => {
   it.each([
     {
       avatarUrl: '',
-      agentFrameworkID: '',
       agentFrameworkConfig: { prompts: [], plugins: [] },
       agentTools: [],
       heartbeat: { enabled: false, intervalSeconds: 60, message: '' },
     },
     {
       avatarUrl: 'https://example.test/avatar.png',
-      agentFrameworkID: 'agent-tool-loop',
+      loopId: 'agent-tool-loop',
       agentFrameworkConfig: { prompts: [{ id: 'system', role: 'system' as const, text: 'Configured prompt' }], plugins: [] },
       agentTools: [{ toolId: 'wikiSearch', enabled: false, parameters: { limit: 3 } }],
       heartbeat: { enabled: true, intervalSeconds: 60, message: 'Review the calendar' },
     },
-  ])('preserves explicit optional configuration after disk reload: $agentFrameworkID', async optionalConfiguration => {
+  ])('preserves explicit optional configuration after disk reload: $loopId', async optionalConfiguration => {
     await definitions.createAgentDef({ ...baseDefinition, ...optionalConfiguration });
     await reopenDatabase();
     expect(await definitions.getAgentDef(baseDefinition.id)).toMatchObject(optionalConfiguration);

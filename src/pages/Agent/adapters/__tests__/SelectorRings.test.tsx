@@ -71,9 +71,11 @@ describe('Composer wheel picker', () => {
       if (rings) await user.click(await screen.findByTestId('agent-selector-trigger'));
       const field = await screen.findByRole('combobox', { name: 'Workflow.Label' });
       expect(getWorkflowChoices).toHaveBeenCalledWith('existing', 'first');
-      expect(field).toHaveValue('Draft · First');
+      expect(field).toHaveValue('Draft');
       await user.type(field, 'review');
-      expect(document.getElementById(field.getAttribute('aria-controls')!)).toHaveTextContent('Review · Second');
+      const results = document.getElementById(field.getAttribute('aria-controls')!);
+      expect(results).toHaveTextContent('Review');
+      expect(results).not.toHaveTextContent('Second');
       await user.keyboard('{Enter}');
       await waitFor(() => {
         expect(switchChatAssistant).toHaveBeenCalledWith({
@@ -107,7 +109,7 @@ describe('Composer wheel picker', () => {
       const field = await screen.findByRole('combobox', { name: 'Workflow.Label' });
       expect(field).toHaveValue('Workflow.OutOfScope');
       expect(switchChatAssistant).not.toHaveBeenCalled();
-      await user.type(field, 'general');
+      await user.type(field, 'default');
       await user.keyboard('{Enter}');
       expect(switchChatAssistant).toHaveBeenCalledWith(expect.objectContaining({
         expectedConversationId: 'existing',

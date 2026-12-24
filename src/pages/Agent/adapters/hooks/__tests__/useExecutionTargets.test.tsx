@@ -140,6 +140,19 @@ describe('useExecutionTargets', () => {
     expect(result.current.activeExecutionTarget).toEqual({ kind: 'local' });
   });
 
+  it('resolves the conversation loop from its bound persona, not the persona ID', async () => {
+    const originalDefinition = mutableService.agentDefinition;
+    const getAgentDef = vi.fn().mockResolvedValue({ loopId: 'agent-agent-loop' });
+    mutableService.agentInstance = { getAgentMetadata: async () => ({ agentDefId: 'reviewer' }) };
+    mutableService.agentDefinition = { getAgentDef };
+    try {
+      await expect(createDesktopAgentInstanceClient().getAgentFrameworkId('chat')).resolves.toBe('agent-agent-loop');
+      expect(getAgentDef).toHaveBeenCalledWith('reviewer', 'chat');
+    } finally {
+      mutableService.agentDefinition = originalDefinition;
+    }
+  });
+
   it('reopens a synced conversation with a remote-only definition before device discovery and sends to its original host', async () => {
     devices$.next([]);
     mutableService.agentInstance = {

@@ -128,7 +128,7 @@ export const zxScriptDefinition = defineDesktopTool({
     const schema = ZxScriptToolSchema.extend({
       workspaceName: z.enum([...targets.keys()]).meta(ZxScriptToolSchema.shape.workspaceName.meta()!),
     }).meta(ZxScriptToolSchema.meta()!);
-    for (const tool of createNativeModelToolDefinitions({ 'zx-script': schema })) registerModelTool(tool);
+    for (const tool of createNativeModelToolDefinitions({ 'zx-script': schema })) registerModelTool(tool, { scriptCallable: true });
     const pos = config.toolListPosition;
     if (!pos?.targetId) return;
     injectToolList({ targetId: pos.targetId, position: pos.position || 'after', toolSchemas: [schema] });

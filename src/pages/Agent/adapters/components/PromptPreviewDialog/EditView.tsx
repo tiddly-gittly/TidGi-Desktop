@@ -1,15 +1,14 @@
-import { Alert, Box, CircularProgress, styled } from '@mui/material';
+import { Alert, Box, Button, Checkbox, CircularProgress, FormControlLabel, styled, Typography } from '@mui/material';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import { arePromptConfigsEquivalent } from '@services/agentDefinition/promptConfigComparison';
-import debounce from 'lodash/debounce';
 
 import React, { type Dispatch, FC, lazy, type SetStateAction, Suspense, SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { PromptConfigForm } from '@memeloop/react-ui/agent/prompts';
-import type { AgentFrameworkConfig, PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
-import { getPromptEditorLabels } from '../../../promptEditorLabels';
+import type { AgentDefinition, AgentFrameworkConfig, PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
+import { PromptEditor } from '../../../components/PromptEditor';
+import { type DesktopPromptConfig, editablePrompts, parsePromptJson } from '../../../promptEditorConfig';
 import { AgentSwitcher } from '../AgentSwitcher';
 
 // Lazy load Monaco Editor only when needed
@@ -21,6 +20,8 @@ const EditorTabs = styled(Tabs)`
 `;
 
 interface EditViewProps {
+  runtimeToolIds?: readonly string[];
+  definition?: AgentDefinition;
   agentDefinitionId?: string;
   onSwitchAssistant?: (definitionId: string) => Promise<void>;
   assistantSwitchDisabled?: boolean;
@@ -34,9 +35,13 @@ interface EditViewProps {
   setAgentFrameworkConfig: Dispatch<SetStateAction<AgentFrameworkConfig | undefined>>;
   handlerSchema: Record<string, unknown> | undefined;
   persistAgentFrameworkConfig: (config: AgentFrameworkConfig) => Promise<void>;
+  compactAndPersistConfig?: (config: AgentFrameworkConfig) => Promise<void>;
+  onEditorStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
 }
 
 export const EditView: FC<EditViewProps> = ({
+  runtimeToolIds,
+  definition,
   agentDefinitionId,
   onSwitchAssistant,
   assistantSwitchDisabled,
@@ -50,6 +55,8 @@ export const EditView: FC<EditViewProps> = ({
   setAgentFrameworkConfig,
   handlerSchema,
   persistAgentFrameworkConfig,
+  compactAndPersistConfig,
+  onEditorStateChange,
 }) => {
   const { t } = useTranslation('agent');
   const [editorMode, setEditorMode] = useState<'form' | 'code'>('form');
@@ -57,51 +64,61 @@ export const EditView: FC<EditViewProps> = ({
   const { formFieldsToScrollTo } = state;
   const [switching, setSwitching] = useState(false);
   const [saveError, setSaveError] = useState<string>();
-  const persistence = useRef<Promise<void>>(Promise.resolve());
+  const [saving, setSaving] = useState(false);
+  const [compactFirst, setCompactFirst] = useState(false);
+  const [draft, setDraft] = useState<DesktopPromptConfig>();
+  const [jsonText, setJsonText] = useState<string>();
+  const parsed = useMemo(() => jsonText === undefined ? undefined : parsePromptJson(jsonText), [jsonText]);
+  const invalid = jsonText !== undefined && !parsed;
+  const base = draft ?? agentFrameworkConfig;
+  const config = base && parsed ? { ...base, prompts: parsed } : base;
+  const dirty = invalid || !arePromptConfigsEquivalent(config, agentFrameworkConfig);
+  const promptsChanged = !invalid && !!config && !!agentFrameworkConfig &&
+    !arePromptConfigsEquivalent({ ...agentFrameworkConfig, prompts: config.prompts }, agentFrameworkConfig);
+  const shouldCompact = promptsChanged && compactFirst;
+  const busy = switching || saving;
   const active = useRef(true);
 
-  const persistAndRefresh = useCallback((updatedConfig: AgentFrameworkConfig) => {
-    const pending = persistence.current.catch(() => undefined).then(async () => {
-      await persistAgentFrameworkConfig(updatedConfig);
-      // A save can finish after the user has switched to a read-only request.
-      if (!active.current) return;
-      setSaveError(undefined);
-      await controller.generate(updatedConfig, agentId, inputText.trim().length === 0 ? undefined : inputText);
-    });
-    persistence.current = pending;
-    void pending.catch((error: unknown) => {
-      setSaveError(error instanceof Error ? error.message : String(error));
-      void window.service.native.log('error', 'EditView: Error auto-saving config:', { error });
-    });
-    return pending;
-  }, [agentId, controller, inputText, persistAgentFrameworkConfig]);
-
-  const handleFormChange = useMemo(
-    () =>
-      debounce(
-        (updatedConfig: AgentFrameworkConfig) => {
-          return persistAndRefresh(updatedConfig);
-        },
-        500,
-        { leading: false, maxWait: 2000 },
-      ),
-    [persistAndRefresh],
-  );
+  useEffect(() => {
+    onEditorStateChange?.({ dirty, busy });
+  }, [dirty, busy, onEditorStateChange]);
   useEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
-      handleFormChange.cancel();
     };
-  }, [handleFormChange]);
+  }, []);
+
+  const discard = () => {
+    setDraft(undefined);
+    setJsonText(undefined);
+    setSaveError(undefined);
+    setCompactFirst(false);
+  };
+
+  const save = async () => {
+    const persist = shouldCompact ? compactAndPersistConfig : persistAgentFrameworkConfig;
+    if (!persist || !config || !dirty || invalid || busy || assistantSwitchDisabled) return;
+    setSaving(true);
+    setSaveError(undefined);
+    try {
+      await persist(config);
+      if (!active.current) return;
+      setAgentFrameworkConfig(config);
+      discard();
+      await controller.generate(config, agentId, inputText.trim() ? inputText : undefined);
+    } catch (error) {
+      if (active.current) setSaveError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (active.current) setSaving(false);
+    }
+  };
 
   const handleSwitchAssistant = async (definitionId: string) => {
-    if (!onSwitchAssistant || switching || assistantSwitchDisabled) return;
+    if (!onSwitchAssistant || busy || dirty || assistantSwitchDisabled) return;
     setSwitching(true);
     setSaveError(undefined);
     try {
-      await handleFormChange.flush();
-      await persistence.current;
       await onSwitchAssistant(definitionId);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : String(error));
@@ -110,14 +127,10 @@ export const EditView: FC<EditViewProps> = ({
     }
   };
 
-  // 输入时立即更新本地 config，避免 formData 滞后导致 RJSF 输入框光标跳动；持久化由 handleFormChange 防抖执行
-  const handleInputChange = useCallback((changedFormData: AgentFrameworkConfig) => {
-    if (arePromptConfigsEquivalent(changedFormData, agentFrameworkConfig)) return;
-    setAgentFrameworkConfig(changedFormData);
-    void handleFormChange(changedFormData);
-  }, [agentFrameworkConfig, setAgentFrameworkConfig, handleFormChange]);
-
   const handleEditorModeChange = useCallback(async (_event: SyntheticEvent, newValue: 'form' | 'code') => {
+    if (invalid || busy) return;
+    if (parsed) setDraft(config);
+    setJsonText(undefined);
     setEditorMode(newValue);
     // Only initialize Monaco when switching to code mode
     if (newValue === 'code' && !monacoInitialized) {
@@ -125,18 +138,7 @@ export const EditView: FC<EditViewProps> = ({
       initMonacoEditor();
       setMonacoInitialized(true);
     }
-  }, [monacoInitialized]);
-
-  const handleEditorChange = useCallback((value: string | undefined) => {
-    if (!value) return;
-    try {
-      const parsedConfig = JSON.parse(value) as AgentFrameworkConfig;
-      setAgentFrameworkConfig(parsedConfig);
-      void handleFormChange(parsedConfig);
-    } catch (error) {
-      void window.service.native.log('error', 'EditView: Invalid JSON in code editor:', { error });
-    }
-  }, [handleFormChange, setAgentFrameworkConfig]);
+  }, [monacoInitialized, parsed, config, invalid, busy]);
 
   return (
     <Box
@@ -156,7 +158,7 @@ export const EditView: FC<EditViewProps> = ({
         <Box sx={{ mb: 2, pt: 1 }}>
           <AgentSwitcher
             currentAgentDefId={agentDefinitionId}
-            disabled={assistantSwitchDisabled || switching || agentFrameworkConfigLoading}
+            disabled={assistantSwitchDisabled || busy || dirty || agentFrameworkConfigLoading}
             onSwitch={definitionId => {
               void handleSwitchAssistant(definitionId);
             }}
@@ -164,7 +166,8 @@ export const EditView: FC<EditViewProps> = ({
         </Box>
       )}
       {saveError && <Alert severity='error'>{saveError}</Alert>}
-      <Box sx={{ mb: 2 }}>
+      {invalid && <Alert severity='error'>{t('Prompt.InvalidJson')}</Alert>}
+      <Box>
         <EditorTabs
           value={editorMode}
           onChange={handleEditorModeChange}
@@ -172,32 +175,37 @@ export const EditView: FC<EditViewProps> = ({
           aria-label={t('Prompt.EditorModeTabs')}
         >
           <Tab
+            disabled={invalid || busy}
             value='form'
             label={t('Prompt.FormEditor')}
             sx={{ textTransform: 'none' }}
           />
           <Tab
+            disabled={busy}
             value='code'
             label={t('Prompt.CodeEditor')}
             sx={{ textTransform: 'none' }}
           />
         </EditorTabs>
       </Box>
-      <Box component='fieldset' disabled={switching} sx={{ flex: 1, overflow: 'auto', border: 0, m: 0, p: 0, minWidth: 0 }}>
-        {editorMode === 'form' && (
-          <PromptConfigForm
-            schema={handlerSchema ?? {}}
-            formData={agentFrameworkConfig}
-            onChange={handleInputChange}
-            loading={agentFrameworkConfigLoading}
+      <Box component='fieldset' disabled={busy} sx={{ flex: 1, overflow: 'auto', border: 0, m: 0, p: 0, minWidth: 0, minHeight: 0 }}>
+        {agentFrameworkConfigLoading && <CircularProgress />}
+        {!agentFrameworkConfigLoading && !config && <Alert severity='error'>{t('Preference.FailedToLoadFrameworkConfig')}</Alert>}
+        {editorMode === 'form' && config && (
+          <PromptEditor
+            schema={handlerSchema}
+            config={config}
+            definition={definition}
+            runtimeToolIds={runtimeToolIds}
+            onChange={setDraft}
+            disabled={busy}
             formFieldsToScrollTo={formFieldsToScrollTo}
-            promptEditorLabels={getPromptEditorLabels(t)}
             onFieldReveal={() => {
               controller.setFormFieldsToScrollTo([]);
             }}
           />
         )}
-        {editorMode === 'code' && (
+        {editorMode === 'code' && config && monacoInitialized && (
           <Suspense
             fallback={
               <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
@@ -208,9 +216,12 @@ export const EditView: FC<EditViewProps> = ({
             <MonacoEditor
               height='100%'
               defaultLanguage='json'
-              value={agentFrameworkConfig ? JSON.stringify(agentFrameworkConfig, null, 2) : '{}'}
-              onChange={handleEditorChange}
+              value={jsonText ?? JSON.stringify(editablePrompts(config.prompts), null, 2)}
+              onChange={value => {
+                setJsonText(value ?? '');
+              }}
               options={{
+                readOnly: busy,
                 minimap: { enabled: true },
                 fontSize: 14,
                 wordWrap: 'on',
@@ -222,6 +233,35 @@ export const EditView: FC<EditViewProps> = ({
             />
           </Suspense>
         )}
+      </Box>
+      <Box sx={{ py: 1, pr: 1, borderTop: 1, borderColor: 'divider' }}>
+        {dirty && <Typography variant='body2' color='text.secondary'>{t('Prompt.Unsaved')}</Typography>}
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+          {promptsChanged && compactAndPersistConfig && (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size='small'
+                  disabled={busy}
+                  checked={compactFirst}
+                  onChange={(_, value) => {
+                    setCompactFirst(value);
+                  }}
+                />
+              }
+              label={t('Prompt.CompactBeforeApply')}
+            />
+          )}
+          <Button sx={{ ml: 'auto' }} disabled={busy || !dirty} onClick={discard}>{t('Prompt.Discard')}</Button>
+          <Button
+            variant='contained'
+            disabled={busy || invalid || !dirty || assistantSwitchDisabled || (shouldCompact && !compactAndPersistConfig)}
+            onClick={() => void save()}
+          >
+            {saving && <CircularProgress size={16} sx={{ mr: 1 }} />}
+            {t('Prompt.Apply')}
+          </Button>
+        </Box>
       </Box>
     </Box>
   );

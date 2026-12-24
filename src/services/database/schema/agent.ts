@@ -164,11 +164,7 @@ export class AgentDefinitionEntity implements AgentDefinition {
   @Column({ nullable: true })
   avatarUrl?: string;
 
-  /** Agent handler function ID, nullable indicates using default handler */
-  @Column({ nullable: true })
-  agentFrameworkID?: string;
-
-  /** Agent handler configuration parameters, stored as JSON */
+  /** Editable persona template and conversation tool preferences. */
   @Column({ type: 'simple-json', nullable: true })
   agentFrameworkConfig?: AgentFrameworkConfig;
 
