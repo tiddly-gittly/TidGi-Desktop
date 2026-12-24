@@ -60,7 +60,10 @@ describe('explicit Wiki navigation versus device default activation', () => {
     Object.assign(window.service, {
       deepLink: { consumeAgentConversationNavigation: () => service.consumeAgentConversationNavigation() },
       preference: { get: preferenceGet },
-      agentInstance: { getAgentMetadata: vi.fn().mockResolvedValue({ id: 'device-default', name: 'Other default', agentDefId: 'default-workflow' }) },
+      agentInstance: {
+        getAgentMetadata: vi.fn().mockResolvedValue({ id: 'device-default', name: 'Other default', agentDefId: 'default-workflow' }),
+        getOrCreateStartupDraft: vi.fn().mockResolvedValue({ id: 'landing-draft', name: 'New chat', agentDefId: 'default-workflow' }),
+      },
     });
   });
   afterEach(() => {
@@ -144,6 +147,8 @@ describe('explicit Wiki navigation versus device default activation', () => {
     expect(renderer.activeTabId).toBe(defaultId ? 'preferred-tab' : 'new-default');
     expect(renderer.setActiveTab).toHaveBeenLastCalledWith(defaultId ? 'preferred-tab' : 'new-default');
     expect(renderer.addTab).toHaveBeenCalledTimes(defaultId ? 0 : 1);
+    expect(window.service.agentInstance.getOrCreateStartupDraft).toHaveBeenCalledTimes(defaultId ? 0 : 1);
+    if (!defaultId) expect(renderer.addTab).toHaveBeenCalledWith(TabType.CHAT, expect.objectContaining({ agentId: 'landing-draft' }));
   });
 
   it('replays a cold target to the mounted watcher without also opening the default', async () => {
