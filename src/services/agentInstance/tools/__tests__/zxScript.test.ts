@@ -6,7 +6,7 @@ import { NativeService } from '@services/native';
 import type { INativeService } from '@services/native/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
 import { type IWikiService, type IZxWorkerMessage, ZxWorkerControlActions } from '@services/wiki/interface';
-import { executeScriptInTWContext, executeScriptInZxScriptContext } from '@services/wiki/plugin/zxPlugin';
+import { executeScriptInTWContext, executeScriptInZxScriptContext, type IVariableContextList } from '@services/wiki/plugin/zxPlugin';
 import type { WikiWorker } from '@services/wiki/wikiWorker';
 import { createHooksWithPlugins, defineTool, type PromptConcatTool, ToolApprovalBroker, type ToolApprovalRequest } from 'memeloop';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -259,15 +259,39 @@ describe('zx-script native tool', () => {
     expect(observer.next).not.toHaveBeenCalled();
   });
 
-  it('runs real MJS through the bundled zx CLI and rejects non-zero exit codes', async () => {
+  async function withZxScript(
+    test: (fixture: {
+      paths: { filePathToExecute: string; zxPath: string };
+      observer: Parameters<typeof executeScriptInZxScriptContext>[1];
+      output: IZxWorkerMessage[];
+    }) => Promise<void>,
+  ) {
     const directory = await mkdtemp(path.join(tmpdir(), 'tidgi-zx-test-'));
     const paths = { filePathToExecute: path.join(directory, 'agent-script.mjs'), zxPath: path.resolve('node_modules/zx/build/cli.js') };
     const output: IZxWorkerMessage[] = [];
     const observer = { next: (message: IZxWorkerMessage) => output.push(message), error: vi.fn(), complete: vi.fn() };
     try {
-      await executeScriptInZxScriptContext(paths, observer, 'const answer = await Promise.resolve(42); console.log(answer);', [], 0);
+      await test({ paths, observer, output });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  it('passes variables between real zx scripts independently of stdout framing', async () => {
+    await withZxScript(async ({ paths, observer, output }) => {
+      const contexts: IVariableContextList = [];
+      await executeScriptInZxScriptContext(paths, observer, 'const answer = await Promise.resolve(42); process.stdout.write(String(answer));', contexts, 0);
       expect(output.filter(message => message.type === 'stdout').map(message => message.message).join('').trim()).toBe('42');
-      const localFile = path.join(directory, 'command-result.txt');
+      expect(contexts).toEqual([{ answer: '42' }]);
+      output.length = 0;
+      await executeScriptInZxScriptContext(paths, observer, 'process.stdout.write("zx-plugin-variables-map "); console.log(answer + 1);', contexts, 1);
+      expect(output.filter(message => message.type === 'stdout').map(message => message.message).join('').trim()).toBe('zx-plugin-variables-map 43');
+    });
+  });
+
+  it('runs real MJS and local commands through the bundled zx CLI', async () => {
+    await withZxScript(async ({ paths, observer, output }) => {
+      const localFile = path.join(path.dirname(paths.filePathToExecute), 'command-result.txt');
       const localScript = [
         'import { writeFile, readFile } from "node:fs/promises";',
         `const target = ${JSON.stringify(localFile)};`,
@@ -277,8 +301,18 @@ describe('zx-script native tool', () => {
       await executeScriptInZxScriptContext(paths, observer, localScript, [], 0);
       expect(await readFile(localFile, 'utf8')).toBe('local-zx-test');
       expect(output.some(message => message.type === 'stdout' && message.message.includes('local-zx-test'))).toBe(true);
+    });
+  });
+
+  it('rejects non-zero zx exit codes', async () => {
+    await withZxScript(async ({ paths, observer, output }) => {
       await expect(executeScriptInZxScriptContext(paths, observer, 'throw new Error("demo failure")', [], 0)).rejects.toThrow(/exited with code/);
       expect(output.some(message => message.type === 'stderr' && message.message.includes('demo failure'))).toBe(true);
+    });
+  });
+
+  it('aborts a running zx child process', async () => {
+    await withZxScript(async ({ paths, observer }) => {
       const controller = new AbortController();
       const abortObserver = {
         ...observer,
@@ -294,8 +328,6 @@ describe('zx-script native tool', () => {
         0,
       );
       await expect(running).rejects.toThrow(/abort/i);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
+    });
   });
 });
