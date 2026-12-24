@@ -560,10 +560,9 @@ export class WikiEmbeddingService implements IWikiEmbeddingService {
     // Convert number array to Float32Array as required by sqlite-vec
     const embeddingFloat32 = new Float32Array(embedding);
 
-    // Insert or replace the vector in sqlite-vec table
-    // Now embeddingId is integer, directly compatible with sqlite-vec rowid
+    // better-sqlite3 binds JS numbers as REAL, but vec0 requires an INTEGER rowid.
     await this.dataSource.query(
-      `INSERT OR REPLACE INTO ${tableName}(rowid, embedding) VALUES (?, ?)`,
+      `INSERT OR REPLACE INTO ${tableName}(rowid, embedding) VALUES (CAST(? AS INTEGER), ?)`,
       [embeddingId, embeddingFloat32],
     );
   }
@@ -652,18 +651,17 @@ export class WikiEmbeddingService implements IWikiEmbeddingService {
       const embeddingIds = metadataRecords.map(record => record.id);
       const placeholders = embeddingIds.map(() => '?').join(',');
 
-      // Perform vector similarity search using sqlite-vec
-      // Convert query embedding to Float32Array as required by sqlite-vec
       const queryEmbeddingFloat32 = new Float32Array(queryEmbedding);
 
+      // With a single rowid SQLite can omit the LIMIT constraint sent to vec0. Pass k explicitly.
       const vectorResults = await this.dataSource!.query<VectorSearchResult[]>(
         `
         SELECT rowid, distance
         FROM ${tableName}
         WHERE rowid IN (${placeholders})
           AND embedding MATCH ?
+          AND k = ?
         ORDER BY distance
-        LIMIT ?
         `,
         [...embeddingIds, queryEmbeddingFloat32, limit],
       );
