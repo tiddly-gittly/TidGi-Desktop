@@ -78,7 +78,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
   const historical = source === 'last-request';
   const showPreview = historical || visiblePanes.preview;
   const showEdit = !historical && visiblePanes.edit;
-  const runtimeToolIds = useConversationToolGroups(open && showEdit ? agentId : undefined, agentDefinitionId);
+  const toolCatalog = useConversationToolGroups(open && showEdit ? agentId : undefined, agentDefinitionId);
   const [savedSnackbarOpen, setSavedSnackbarOpen] = useState(false);
   const [editor, setEditor] = useState({ dirty: false, busy: false });
   const [definitionError, setDefinitionError] = useState(false);
@@ -249,17 +249,19 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
             {/* Save to definition button — only in edit mode */}
             {showEdit && (
               <Tooltip title={t('Preference.SaveToDefinition')}>
-                <IconButton
-                  aria-label={t('Preference.SaveToDefinition')}
-                  disabled={editor.busy || editor.dirty || !agentFrameworkConfig}
-                  onClick={() => {
-                    void handleSaveToDefinition();
-                  }}
-                  sx={{ mr: 1 }}
-                  data-testid='save-to-definition-button'
-                >
-                  <SaveIcon />
-                </IconButton>
+                <span>
+                  <IconButton
+                    aria-label={t('Preference.SaveToDefinition')}
+                    disabled={editor.busy || editor.dirty || !agentFrameworkConfig}
+                    onClick={() => {
+                      void handleSaveToDefinition();
+                    }}
+                    sx={{ mr: 1 }}
+                    data-testid='save-to-definition-button'
+                  >
+                    <SaveIcon />
+                  </IconButton>
+                </span>
               </Tooltip>
             )}
             {!windowed && (
@@ -334,7 +336,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
               }}
             >
               <EditView
-                runtimeToolIds={runtimeToolIds}
+                toolCatalog={toolCatalog}
                 definition={definition}
                 compactAndPersistConfig={compactAndPersistConfig}
                 onEditorStateChange={setEditor}

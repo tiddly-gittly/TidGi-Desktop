@@ -32,8 +32,9 @@ Feature: Create New Agent Workflow
     When I click on a "search input" element with selector ".aa-Input"
     # Wait for autocomplete panel to load with templates (async operation in CI)
     And I should see an "autocomplete panel" element with selector ".aa-Panel"
-    # Scope the selection to the template source and use the canonical builtin profile name.
-    When I click on a "General assistant template" element with selector '[data-autocomplete-source-id="templateAgentsSource"] .aa-ItemWrapper:has-text("通用助手")'
+    # Select the built-in profile by ID and wait for its temporary copy before renaming it.
+    When I click on a "General assistant template" element with selector '[data-autocomplete-source-id="templateAgentsSource"] [data-agent-definition-id="memeloop:general-assistant"] .aa-ItemContentTitle'
+    Then the "copied agent name" element with selector "[data-testid='agent-name-input-field']" should have value "通用身份 (Copy)"
     # Fill in agent name while still in step 1
     When I clear text in "agent name input" element with selector "[data-testid='agent-name-input-field']"
     When I type "我的代码助手" in "agent name input" element with selector "[data-testid='agent-name-input-field']"

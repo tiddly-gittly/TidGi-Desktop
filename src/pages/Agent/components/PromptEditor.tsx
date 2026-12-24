@@ -1,6 +1,7 @@
 import { PromptConfigForm, type PromptConfigFormProps } from '@memeloop/react-ui/agent/prompts';
 import { Box, Checkbox, FormControlLabel, FormGroup, Typography } from '@mui/material';
 import { arePromptConfigsEquivalent } from '@services/agentDefinition/promptConfigComparison';
+import type { DesktopToolCatalog } from '@services/agentInstance/interface';
 import type { AgentDefinition } from 'memeloop';
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,11 +11,11 @@ import { getPromptEditorLabels } from '../promptEditorLabels';
 interface EditorProps extends Pick<PromptConfigFormProps, 'schema' | 'disabled' | 'formFieldsToScrollTo' | 'onFieldReveal'> {
   config: DesktopPromptConfig;
   definition?: AgentDefinition;
-  runtimeToolIds?: readonly string[];
+  toolCatalog?: DesktopToolCatalog | null;
   onChange: (config: DesktopPromptConfig) => void;
 }
 
-function PromptTools({ config, definition, runtimeToolIds, disabled, onChange, formFieldsToScrollTo, onFieldReveal }: EditorProps) {
+function PromptTools({ config, definition, toolCatalog, disabled, onChange, formFieldsToScrollTo, onFieldReveal }: EditorProps) {
   const { t } = useTranslation('agent');
   const names = t('Prompt.ToolNames', { returnObjects: true });
   const toolName = (id: string) => {
@@ -22,7 +23,7 @@ function PromptTools({ config, definition, runtimeToolIds, disabled, onChange, f
     const label = (names as Record<string, unknown>)[id];
     return typeof label === 'string' ? label : id;
   };
-  const ids = promptToolIds(config, definition, runtimeToolIds);
+  const ids = toolCatalog?.remote ? toolCatalog.groups : promptToolIds(config, definition, toolCatalog?.groups);
   const unchecked = disabledPromptTools(config);
   const partial = partiallyDisabledGroups(unchecked);
   const selected = formFieldsToScrollTo?.[0] === 'plugins' ? formFieldsToScrollTo[1] : undefined;
@@ -34,6 +35,10 @@ function PromptTools({ config, definition, runtimeToolIds, disabled, onChange, f
       onFieldReveal?.(formFieldsToScrollTo);
     }
   }, [focusedId, formFieldsToScrollTo, onFieldReveal]);
+  if (toolCatalog === null) return null;
+  if (toolCatalog?.remote && !ids.length) {
+    return <Typography variant='body2' color='text.secondary' sx={{ mb: 2 }}>{t('Prompt.ToolGroupsUnavailable')}</Typography>;
+  }
   if (!ids.length) return null;
   return (
     <Box sx={{ mb: 2 }}>
@@ -75,7 +80,7 @@ const promptWidgets = { prompts: { items: { ...nodeWidgets, children: { items: n
 
 export function PromptEditor({ config, schema, onChange, ...props }: EditorProps) {
   const { t } = useTranslation('agent');
-  const formSchema = useMemo(() => promptFormSchema(schema ?? {}), [schema]);
+  const formSchema = useMemo(() => promptFormSchema(schema ?? {}, t('Prompt.Prompt')), [schema, t]);
   const data = useMemo(() => ({ prompts: editablePrompts(config.prompts), plugins: [] }), [config.prompts]);
   return (
     <>

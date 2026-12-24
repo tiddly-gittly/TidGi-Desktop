@@ -88,7 +88,7 @@ export function togglePromptTool(config: DesktopPromptConfig, id: string, enable
 }
 
 /** The shared form must never receive runtime plugins as additional editable properties. */
-export function promptFormSchema(schema: RJSFSchema): RJSFSchema {
+export function promptFormSchema(schema: RJSFSchema, sectionTitle: string): RJSFSchema {
   const project = (node: RJSFSchema): RJSFSchema => {
     const result = { ...node };
     if (node.properties) {
@@ -102,7 +102,7 @@ export function promptFormSchema(schema: RJSFSchema): RJSFSchema {
   };
   const prompts = schema.properties?.prompts;
   if (!prompts || typeof prompts !== 'object') return {};
-  return { type: 'object', properties: { prompts: project(prompts) } };
+  return { type: 'object', properties: { prompts: { ...project(prompts), title: sectionTitle } } };
 }
 
 export function editablePrompts(prompts: PromptNode[]): PromptNode[] {

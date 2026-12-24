@@ -2,6 +2,7 @@ import { Alert, Box, Button, Checkbox, CircularProgress, FormControlLabel, style
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import { arePromptConfigsEquivalent } from '@services/agentDefinition/promptConfigComparison';
+import type { DesktopToolCatalog } from '@services/agentInstance/interface';
 
 import React, { type Dispatch, FC, lazy, type SetStateAction, Suspense, SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,7 +21,7 @@ const EditorTabs = styled(Tabs)`
 `;
 
 interface EditViewProps {
-  runtimeToolIds?: readonly string[];
+  toolCatalog?: DesktopToolCatalog | null;
   definition?: AgentDefinition;
   agentDefinitionId?: string;
   onSwitchAssistant?: (definitionId: string) => Promise<void>;
@@ -40,7 +41,7 @@ interface EditViewProps {
 }
 
 export const EditView: FC<EditViewProps> = ({
-  runtimeToolIds,
+  toolCatalog,
   definition,
   agentDefinitionId,
   onSwitchAssistant,
@@ -196,7 +197,7 @@ export const EditView: FC<EditViewProps> = ({
             schema={handlerSchema}
             config={config}
             definition={definition}
-            runtimeToolIds={runtimeToolIds}
+            toolCatalog={toolCatalog}
             onChange={setDraft}
             disabled={busy}
             formFieldsToScrollTo={formFieldsToScrollTo}

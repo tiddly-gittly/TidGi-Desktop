@@ -137,7 +137,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   getGoal: GoalClient['get'];
   supportsConversationGoal(conversationId: string): Promise<boolean>;
   getConversationWorkflowCapabilities(conversationId: string): Promise<DesktopConversationWorkflow>;
-  getConversationToolGroups(conversationId: string): Promise<string[]>;
+  getConversationToolGroups(conversationId: string): Promise<DesktopToolCatalog>;
   listAgentWorkflows(): Promise<DesktopWorkflow[]>;
   /** Local-user inbox access; recipient identity is never resolved from a title. */
   searchMentionableConversations(query: string, limit?: number): Promise<Array<{ conversationId: string; title: string }>>;
@@ -430,6 +430,11 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
    * Return next N run times for a cron expression (for UI preview).
    */
   getCronPreviewDates(expression: string, timezone?: string, count?: number): Promise<string[]>;
+}
+
+export interface DesktopToolCatalog {
+  remote: boolean;
+  groups: string[];
 }
 
 /** Main-process-only lifecycle; deliberately absent from the renderer IPC descriptor. */

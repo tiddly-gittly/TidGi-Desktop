@@ -25,6 +25,7 @@ import { appendLocalConversationEvent } from '../conversationEventStore';
 import { hydrateConversationIdentity } from '../conversationIdentity';
 import { getConversationMeta } from '../conversationListQueries';
 import * as conversationTitle from '../conversationTitle';
+import { publishLegacyToolSelections } from '../conversationToolSelection';
 import { AgentInstanceService } from '../index';
 import { MemeLoopDesktopToolRegistry } from '../runtime/toolRegistry';
 
@@ -50,7 +51,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await Promise.all(databases.splice(0).map(db => db.destroy()));
 });
-async function fixture() {
+async function fixture({ title = 'Task', withQuestion = true } = {}) {
   const db = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities, synchronize: true });
   await db.initialize();
   databases.push(db);
@@ -70,16 +71,9 @@ async function fixture() {
     conversationId: 'conversation',
     originNodeId: 'desktop',
     timestamp: 1,
-    patch: { definitionId: 'definition', title: 'Task' },
+    patch: { definitionId: 'definition', title },
   });
-  await appendLocalConversationEvent(db, {
-    kind: 'message',
-    eventId: 'question',
-    conversationId: 'conversation',
-    originNodeId: 'desktop',
-    timestamp: 2,
-    message: { messageId: 'question', turnId: 'question', role: 'user', content: 'Task', parts: [{ type: 'text', text: 'Task' }] },
-  });
+  if (withQuestion) await appendLocalConversationEvent(db, userMessage('question', 'Task'));
   const generate = vi.fn<() => Promise<string>>(async () => '{"title":"Task","shortName":"小栈"}');
   const requests: PortableLlmRequest[] = [];
   const external = {
@@ -105,6 +99,60 @@ async function fixture() {
   return { db, service, updateTabsObservable, external, generate, requests };
 }
 
+function userMessage(id: string, content: string) {
+  return {
+    kind: 'message' as const,
+    eventId: id,
+    conversationId: 'conversation',
+    originNodeId: 'desktop',
+    timestamp: 2,
+    message: { messageId: id, turnId: id, role: 'user' as const, content, parts: [{ type: 'text' as const, text: content }] },
+  };
+}
+
+it('publishes the opening visible text as a replaceable title without a model call or wiki context', async () => {
+  const { service, db, generate, external, updateTabsObservable } = await fixture({ title: 'Definition', withQuestion: false });
+  const hidden = userMessage('hidden', 'Internal setup');
+  await service.appendLocalConversationEvent({ ...hidden, message: { ...hidden.message, hidden: true } });
+  expect(updateTabsObservable).not.toHaveBeenCalled();
+  const prefix = '[Wiki Entry from wiki: Note]\nPrivate context\n[End Wiki Entry]\n\n';
+  const question = userMessage('opening', `${prefix}Show the WikiText review table\nSecond line`);
+  const opening = { ...question, message: { ...question.message, metadata: { wikiContextPrefixLength: prefix.length } } };
+  expect(await service.appendLocalConversationEvent(opening)).toMatchObject({ kind: 'message', eventId: 'opening' });
+  await service.appendLocalConversationEvent(opening);
+  await service.appendLocalConversationEvent(userMessage('later', 'A different topic'));
+  expect(await service.getAgentMetadata('conversation')).toMatchObject({ name: 'Show the WikiText review table' });
+  expect(await service.getConversationMeta('conversation')).toMatchObject({ title: 'Show the WikiText review table' });
+  const events = await db.getRepository(ConversationEventEntity).findBy({ kind: 'metadataPatch' });
+  expect(events).toHaveLength(2);
+  expect(JSON.parse(events.find(event => event.eventId !== 'metadata:create:conversation')!.eventJson).patch).toEqual({ title: 'Show the WikiText review table' });
+  expect(updateTabsObservable).toHaveBeenCalledOnce();
+  expect(external.getAIConfig).not.toHaveBeenCalled();
+  expect(generate).not.toHaveBeenCalled();
+  const input = { title: 'Review', shortName: 'R' };
+  expect(await service.updateConversationIdentity('conversation', input, new AbortController().signal)).toEqual({ updated: input, protectedFields: [] });
+  expect(await service.getConversationMeta('conversation')).toMatchObject(input);
+});
+
+it.each(['manual', 'tool', 'custom', 'follow-up'])('keeps a %s title when appending visible text', async source => {
+  const title = source === 'custom' ? 'Assigned by caller' : 'Definition';
+  const { service, updateTabsObservable, external, db } = await fixture({ title, withQuestion: source === 'follow-up' });
+  if (source === 'manual') await service.updateAgent('conversation', { name: title });
+  if (source === 'tool') {
+    const signal = new AbortController().signal;
+    await service.updateConversationIdentity('conversation', { title: 'Tool title' }, signal);
+    await service.updateConversationIdentity('conversation', { title }, signal);
+  }
+  const events = db.getRepository(ConversationEventEntity);
+  const before = await events.countBy({ kind: 'metadataPatch' });
+  updateTabsObservable.mockClear();
+  await service.appendLocalConversationEvent(userMessage('new', 'Different title'));
+  expect((await service.getAgentMetadata('conversation'))?.name).toBe(title);
+  expect(await events.countBy({ kind: 'metadataPatch' })).toBe(before);
+  expect(updateTabsObservable).not.toHaveBeenCalled();
+  expect(external.getAIConfig).not.toHaveBeenCalled();
+});
+
 it('preserves the selected host independently of metadata author and later title changes', async () => {
   const { db } = await fixture();
   await appendLocalConversationEvent(db, {
@@ -127,7 +175,56 @@ it('preserves the selected host independently of metadata author and later title
   expect(await hydrateConversationIdentity(db, 'conversation')).toEqual({ executionPeerId: 'mac' });
 });
 
-it('leaves the default identity and algorithmic avatar alone on new user messages, then names only on request', async () => {
+it('backfills a legacy selection once without publishing the prompt or rewriting local settings', async () => {
+  const { db } = await fixture();
+  const agentFrameworkConfig = { disabledTools: ['wikiSearch', 'git'], prompts: [{ id: 'system', text: 'local only' }], plugins: [] };
+  await db.getRepository(AgentInstanceEntity).update('conversation', { agentFrameworkConfig });
+  const events = db.getRepository(ConversationEventEntity);
+  const previous = await events.count();
+  await publishLegacyToolSelections(db, 'desktop');
+  await publishLegacyToolSelections(db, 'desktop');
+  expect(await events.count()).toBe(previous + 1);
+  const event = await events.findOneByOrFail({ conversationId: 'conversation', originNodeId: 'desktop', originSequence: 3 });
+  expect(JSON.parse(event.eventJson)).toMatchObject({ kind: 'metadataPatch', patch: { disabledTools: ['git', 'wikiSearch'] } });
+  expect(event.eventJson).not.toContain('local only');
+  expect((await db.getRepository(AgentInstanceEntity).findOneByOrFail({ id: 'conversation' })).agentFrameworkConfig).toEqual(agentFrameworkConfig);
+});
+
+it('asks the selected executor for tool groups without transmitting local prompts or settings', async () => {
+  const { service } = await fixture();
+  const sendRpc = vi.fn(async () => ({ groups: ['bash', 'readFile'] }));
+  Object.assign(service, { deviceNetworkService: { getLocalIdentity: async () => ({ peerId: 'desktop' }), sendRpc } });
+  await service.setConversationExecutionPeer('conversation', 'mwc');
+  expect(await service.getConversationToolGroups('conversation')).toEqual({ remote: true, groups: ['bash', 'readFile'] });
+  expect(sendRpc).toHaveBeenCalledWith('mwc', 'memeloop.chat.getConversationToolGroups', { conversationId: 'conversation' });
+});
+
+it('publishes only tool IDs, preserves the selection across prompt edits and honors a remote clear', async () => {
+  const { db, service } = await fixture();
+  const config = { disabledTools: ['wikiSearch', 'git'], prompts: [{ id: 'local', text: 'private draft' }], plugins: [] };
+  await service.updateAgent('conversation', { agentFrameworkConfig: config });
+  await service.updateAgent('conversation', { agentFrameworkConfig: { ...config, prompts: [] } });
+  const events = await service.getConversationEventPage('conversation', {
+    limit: 10,
+    ranges: [{ originNodeId: 'desktop', fromExclusive: 2, toInclusive: 4 }],
+  });
+  expect(events.items.map(event => event.kind === 'metadataPatch' && event.patch)).toEqual([{ disabledTools: ['git', 'wikiSearch'] }]);
+  expect((await service.getAgentMetadata('conversation'))?.disabledTools).toEqual(['git', 'wikiSearch']);
+  await appendLocalConversationEvent(db, {
+    kind: 'metadataPatch',
+    eventId: 'clear',
+    conversationId: 'conversation',
+    originNodeId: 'phone',
+    timestamp: 5,
+    patch: { disabledTools: [] },
+  });
+  await publishLegacyToolSelections(db, 'desktop');
+  expect((await getConversationMeta(db, 'desktop', 'conversation'))?.disabledTools).toEqual([]);
+  const current = await service.getAgentMetadata('conversation');
+  expect(mergeDesktopAgentToolsIntoFrameworkConfig(current?.agentFrameworkConfig, [], current?.disabledTools).disabledTools).toEqual([]);
+});
+
+it('leaves the opening title and algorithmic avatar alone on follow-ups, then regenerates only on request', async () => {
   const f = await fixture();
   const naming = vi.spyOn(conversationTitle, 'generateConversationTitle');
   await f.service.appendLocalConversationEvent({
@@ -239,7 +336,7 @@ it('does not write identity events for aborted, missing, volatile or closed conv
 });
 
 it('runs updateConversationIdentity from runToolScript in the current conversation without image tools', async () => {
-  const { service, external } = await fixture();
+  const { service, external } = await fixture({ title: 'Definition', withQuestion: false });
   vi.spyOn(container, 'get').mockReturnValue(service);
   const tools = new MemeLoopDesktopToolRegistry();
   const agentTools = [{ toolId: 'updateConversationIdentity', parameters: { updateConversationIdentityParam: {} } }];
@@ -255,11 +352,13 @@ it('runs updateConversationIdentity from runToolScript in the current conversati
   };
   vi.spyOn(service, 'getAgentDefinition').mockResolvedValue(definition);
   const requests: PortableLlmRequest[] = [];
+  let titleBeforeModel: string | undefined;
   const provider: ILLMProvider = {
     name: 'test',
     async *chat(request) {
       requests.push(request);
       if (requests.length === 1) {
+        titleBeforeModel = (await service.getAgentMetadata('conversation'))?.name;
         const source = `export default async function({ tools }) {
           return await tools.call('updateConversationIdentity', { title: '  Release notes  ', shortName: '小栈' });
         }`;
@@ -285,7 +384,8 @@ it('runs updateConversationIdentity from runToolScript in the current conversati
       network: { start: vi.fn(), stop: vi.fn() },
     }, { conversationId: 'conversation', definitionId: 'definition' });
     const steps = [];
-    for await (const step of runner!({ conversationId: 'conversation', message: 'Name this conversation' })) steps.push(step);
+    for await (const step of runner!({ conversationId: 'conversation', message: 'Task Agent测试' })) steps.push(step);
+    expect(titleBeforeModel).toBe('Task Agent测试');
     expect(requests[0]?.tools?.map(tool => tool.name), JSON.stringify(steps)).toContain('runToolScript');
     expect(await service.getConversationMeta('conversation'), JSON.stringify(steps)).toMatchObject({ title: 'Release notes', shortName: '小栈' });
     expect(external.getAIConfig).not.toHaveBeenCalled();

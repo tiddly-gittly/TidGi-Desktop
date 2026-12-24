@@ -4,9 +4,9 @@ import { AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/datab
 import { ConversationTurnTombstoneEntity } from '@services/database/schema/conversationEvent';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { waitForAIStreamResult } from '@services/externalAPI/waitForAIStreamResult';
-import { conversationIdentityPrompt, initialConversationTitle, parseConversationIdentity } from 'memeloop';
+import { type ConversationEventDraft, conversationIdentityPrompt, initialConversationTitle, parseConversationIdentity } from 'memeloop';
 import type { DataSource, EntityManager } from 'typeorm';
-import { readConversationNames, writeConversationIdentity } from './conversationIdentity';
+import { conversationIdentityDraft, readConversationNames, writeConversationIdentity } from './conversationIdentity';
 
 export { initialConversationTitle } from 'memeloop';
 
@@ -22,6 +22,27 @@ function titleInput(message: Pick<AgentInstanceMessageEntity, 'content' | 'metad
     return boundary < 0 ? '' : content.slice(boundary + end.length).trim().slice(0, CONVERSATION_TITLE_INPUT_LENGTH);
   }
   return content.trim().slice(0, CONVERSATION_TITLE_INPUT_LENGTH);
+}
+
+/** Called before the first visible user message is projected, in the same transaction as its append. */
+export async function initialTitleDraft(manager: EntityManager, draft: Extract<ConversationEventDraft, { kind: 'message' }>) {
+  const { conversationId, originNodeId, message } = draft;
+  if (message.role !== 'user' || message.hidden) return;
+  if (await manager.existsBy(AgentInstanceMessageEntity, { conversationId, role: 'user', hidden: false })) return;
+
+  const title = initialConversationTitle(titleInput(message));
+  if (!title || await manager.existsBy(ConversationTurnTombstoneEntity, { conversationId, turnId: message.turnId })) return;
+  const current = await readConversationNames(manager, conversationId);
+  if (current.title?.eventId !== `metadata:create:${conversationId}`) return;
+
+  // Creation can carry a custom title. Require both the projection and its winner to still match the persona.
+  const instance = await manager.getRepository(AgentInstanceEntity).createQueryBuilder('instance')
+    .innerJoin('instance.agentDefinition', 'definition', 'definition.name = instance.name')
+    .select('instance.name', 'name')
+    .where('instance.id = :conversationId AND instance.volatile = 0 AND instance.closed = 0', { conversationId })
+    .getRawOne<{ name: string }>();
+  if (!instance || instance.name === title || current.title.valueJson !== JSON.stringify(instance.name)) return;
+  return conversationIdentityDraft(conversationId, originNodeId, { title }, 'initial');
 }
 
 export async function writeConversationTitle(

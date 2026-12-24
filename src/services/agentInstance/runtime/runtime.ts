@@ -86,7 +86,11 @@ export async function resolveDesktopAgentDefinition(options: {
   const modelConfig = isMatchingInstance
     ? instance.modelConfig ?? definition.modelConfig
     : definition.modelConfig;
-  const effectiveFrameworkConfig = mergeDesktopAgentToolsIntoFrameworkConfig(frameworkConfig, definition.agentTools);
+  const effectiveFrameworkConfig = mergeDesktopAgentToolsIntoFrameworkConfig(
+    frameworkConfig,
+    definition.agentTools,
+    isMatchingInstance ? instance.disabledTools : undefined,
+  );
   if (frameworkConfig?.prompts === undefined && definition.systemPrompt.trim()) {
     effectiveFrameworkConfig.prompts = [{ id: 'system', role: 'system', text: definition.systemPrompt }];
   }

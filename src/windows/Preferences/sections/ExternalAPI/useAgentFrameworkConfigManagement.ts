@@ -56,9 +56,11 @@ export const useAgentFrameworkConfigManagement = ({ agentDefId, agentId }: useAg
         setSchema(undefined);
         let rawConfig: AgentFrameworkConfig | undefined;
         let agentDefinition: AgentDefinition | undefined;
+        let conversationDisabledTools: string[] | undefined;
 
         if (agentId) {
           const agentInstance = await window.service.agentInstance.getAgentMetadata(agentId);
+          conversationDisabledTools = agentInstance?.disabledTools;
           if (agentInstance?.agentDefId) {
             agentDefinition = await window.service.agentDefinition.getAgentDef(agentInstance.agentDefId, agentId);
           }
@@ -87,7 +89,7 @@ export const useAgentFrameworkConfigManagement = ({ agentDefId, agentId }: useAg
         }
 
         const finalConfig = rawConfig !== undefined || agentDefinition
-          ? mergeDesktopAgentToolsIntoFrameworkConfig(rawConfig, agentDefinition?.agentTools)
+          ? mergeDesktopAgentToolsIntoFrameworkConfig(rawConfig, agentDefinition?.agentTools, conversationDisabledTools)
           : undefined;
         if (finalConfig && !rawConfig?.prompts && agentDefinition?.systemPrompt?.trim()) {
           finalConfig.prompts = [{ id: 'system', role: 'system', text: agentDefinition.systemPrompt }];

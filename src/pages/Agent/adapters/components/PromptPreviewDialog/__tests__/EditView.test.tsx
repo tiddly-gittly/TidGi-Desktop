@@ -432,7 +432,7 @@ describe('EditView tree selection', () => {
       plugins: [{ id: 'host', toolId: 'wikiSearch' }],
       disabledTools: ['wiki-search', 'conversation_readMessages', 'wiki_removed'],
     };
-    const view = (runtimeToolIds: string[]) => (
+    const view = (runtimeToolIds: string[], remote = false) => (
       <EditView
         isFullScreen={false}
         inputText=''
@@ -441,7 +441,7 @@ describe('EditView tree selection', () => {
         controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
         agentFrameworkConfigLoading={false}
         agentFrameworkConfig={config}
-        runtimeToolIds={runtimeToolIds}
+        toolCatalog={{ remote, groups: runtimeToolIds }}
         setAgentFrameworkConfig={vi.fn()}
         handlerSchema={{}}
         persistAgentFrameworkConfig={persist}
@@ -456,6 +456,16 @@ describe('EditView tree selection', () => {
     expect(checkbox('conversation_readMessages')).not.toBeChecked();
     expect(checkbox('wiki_removed')).not.toBeChecked();
     expect(checkbox('updateAvatar')).toBeChecked();
+    rerender(view(['bash', 'conversation_readMessages'], true));
+    expect(checkbox('bash')).toBeChecked();
+    expect(checkbox('conversation_readMessages')).not.toBeChecked();
+    expect(screen.queryByText('wikiSearch')).toBeNull();
+    expect(screen.queryByText('wiki_removed')).toBeNull();
+    rerender(view([], true));
+    expect(screen.getByText('Prompt.ToolGroupsUnavailable')).toBeVisible();
+    expect(screen.queryByText('wikiSearch')).toBeNull();
+    expect(persist).not.toHaveBeenCalled();
+    rerender(view([...inbox, 'wikiSearch', 'wiki_one']));
     expect(checkbox('wiki_one')).toBeChecked();
     expect(screen.queryByText('generateImage')).toBeNull();
     fireEvent.click(checkbox('wikiSearch'));

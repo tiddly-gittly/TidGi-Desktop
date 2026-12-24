@@ -101,7 +101,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I close "preferences" window
     And I switch to "main" window
     When I click on a "conversation actions" element with selector "[data-testid='agent-attach-button']"
-    Then I should see a "prompt editing description" element with selector "[data-testid='prompt-edit-action']:has-text('调整助手和提示词')"
+    Then I should see a "prompt editing description" element with selector "[data-testid='prompt-edit-action']:has-text('预览请求，选择身份，编辑提示词和工具组')"
     And I should see a "goal description" element with selector "[data-testid='workflow-action-goal']:has-text('暂停')"
     And I capture the current window as "composer-action-descriptions.png"
     Then I should not see a "model parameter action" element with selector "[data-testid='conversation-model-parameters']"
@@ -258,7 +258,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I click on an "editor toggle" element with selector "[role='switch'][aria-label='显示编辑']"
     Then I should see a "form editor tab" element with selector "[role='tab']:has-text('表单编辑')"
     And I capture the current window as "prompt-form.png"
-    When I click on a "code editor tab" element with selector "[role='tab']:has-text('代码编辑')"
+    When I click on a "prompt JSON tab" element with selector "[role='tab']:has-text('提示词 JSON')"
     Then I should see a "code editor" element with selector ".monaco-editor"
     And I capture the current window as "prompt-code.png"
     When I click on a "form editor tab" element with selector "[role='tab']:has-text('表单编辑')"

@@ -11,13 +11,13 @@ it('follows the active conversation and Wiki, ignoring stale discovery requests 
   const workspaceChanges = new Subject<{ conversationId: string; workspaceId: string }>();
   const firstWiki = new Subject<void>();
   const secondWiki = new Subject<void>();
-  const stale = Promise.withResolvers<string[]>();
+  const stale = Promise.withResolvers<{ remote: boolean; groups: string[] }>();
   const getConversationToolGroups = vi.fn()
-    .mockResolvedValueOnce(['conversation_send'])
+    .mockResolvedValueOnce({ remote: false, groups: ['conversation_send'] })
     .mockReturnValueOnce(stale.promise)
-    .mockResolvedValueOnce(['wiki_second'])
-    .mockResolvedValueOnce(['wiki_updated'])
-    .mockResolvedValueOnce(['generateImage']);
+    .mockResolvedValueOnce({ remote: false, groups: ['wiki_second'] })
+    .mockResolvedValueOnce({ remote: false, groups: ['wiki_updated'] })
+    .mockResolvedValueOnce({ remote: true, groups: ['generateImage'] });
   Object.assign(window, {
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
@@ -40,7 +40,7 @@ it('follows the active conversation and Wiki, ignoring stale discovery requests 
     };
     rerender('chat');
     await tick();
-    expect(result.current).toEqual(['conversation_send']);
+    expect(result.current).toEqual({ remote: false, groups: ['conversation_send'] });
     expect(getConversationToolGroups).toHaveBeenCalledWith('chat');
     workspaceChanges.next({ conversationId: 'other', workspaceId: 'unknown' });
     firstWiki.next();
@@ -49,17 +49,17 @@ it('follows the active conversation and Wiki, ignoring stale discovery requests 
     expect(getConversationToolGroups).toHaveBeenCalledTimes(2);
     workspaceChanges.next({ conversationId: 'chat', workspaceId: 'second' });
     await tick();
-    expect(result.current).toEqual(['wiki_second']);
-    stale.resolve(['wiki_stale']);
+    expect(result.current).toEqual({ remote: false, groups: ['wiki_second'] });
+    stale.resolve({ remote: false, groups: ['wiki_stale'] });
     firstWiki.next();
     await tick();
-    expect(result.current).toEqual(['wiki_second']);
+    expect(result.current).toEqual({ remote: false, groups: ['wiki_second'] });
     secondWiki.next();
     await tick();
-    expect(result.current).toEqual(['wiki_updated']);
+    expect(result.current).toEqual({ remote: false, groups: ['wiki_updated'] });
     events.dispatchEvent(new Event('focus'));
     await tick();
-    expect(result.current).toEqual(['generateImage']);
+    expect(result.current).toEqual({ remote: true, groups: ['generateImage'] });
     unmount();
     secondWiki.next();
     events.dispatchEvent(new Event('focus'));

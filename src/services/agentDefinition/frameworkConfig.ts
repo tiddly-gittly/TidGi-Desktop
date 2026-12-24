@@ -32,6 +32,7 @@ export function removeRetiredTools<T extends AgentDefinition & Pick<LoopProfile,
 export function mergeDesktopAgentToolsIntoFrameworkConfig(
   frameworkConfig: AgentFrameworkConfig | undefined,
   agentTools: AgentDefinitionToolConfig[] | undefined,
+  conversationDisabledTools?: string[],
 ): AgentFrameworkConfig {
   const merged = mergeAgentToolsIntoFrameworkConfig(frameworkConfig, agentTools);
   const configuredPlugins = Array.isArray(frameworkConfig?.plugins) ? frameworkConfig.plugins : [];
@@ -42,14 +43,20 @@ export function mergeDesktopAgentToolsIntoFrameworkConfig(
     configuredByToolId.set(plugin.toolId, plugin);
   }
 
-  const disabled = new Set(frameworkConfig?.disabledTools);
+  const disabled = new Set(conversationDisabledTools ?? frameworkConfig?.disabledTools);
   return {
     ...merged,
+    ...(conversationDisabledTools !== undefined && { disabledTools: conversationDisabledTools }),
     plugins: merged.plugins.map(plugin => {
       if (!isToolPlugin(plugin)) return plugin;
       const configured = configuredByToolId.get(plugin.toolId);
       const effective = configured === undefined ? plugin : { ...plugin, ...configured };
       if (disabled.has(effective.toolId)) return { ...effective, enabled: false };
+      // A newer, explicit conversation selection supersedes legacy local checkbox flags.
+      // Leave host-level prohibitions and adapter approval settings intact.
+      if (conversationDisabledTools !== undefined && configured?.enabled === false && !agentTools?.some(tool => tool.toolId === effective.toolId && tool.enabled === false)) {
+        delete effective.enabled;
+      }
       if (effective.toolId === 'zxScript') {
         // Core auto-approves missing policies, auto mode and matching allow
         // patterns. A saved editor override must never bypass script review.
