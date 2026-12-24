@@ -139,7 +139,9 @@ describe('default agent tools -> prompt integration', () => {
     });
     const agent = await agentInstanceService.createAgent(profile.id, { id: nanoid() });
     const execution = await agentInstanceService.preparePromptPreviewExecutionModelRequest({
-      requestId: `workspace-list:${nanoid()}`, conversationId: agent.id, inputText: 'List workspaces',
+      requestId: `workspace-list:${nanoid()}`,
+      conversationId: agent.id,
+      inputText: 'List workspaces',
     });
     try {
       const { messages } = JSON.parse(await readRequest(agentInstanceService, execution)) as { messages: Array<{ role: string; content: string }> };

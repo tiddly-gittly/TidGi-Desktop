@@ -885,10 +885,12 @@ describe('DeviceNetwork Cloud configuration', () => {
     'invalidates a missing Cloud registration and re-registers on the next Desktop maintenance pass',
     async () => {
       const heartbeat = vi.fn()
-        .mockRejectedValueOnce(new CloudDeviceFetchError('cloud_http_error', {
-          responseBody: '{"error":"device_not_found"}',
-          status: 404,
-        }))
+        .mockRejectedValueOnce(
+          new CloudDeviceFetchError('cloud_http_error', {
+            responseBody: '{"error":"device_not_found"}',
+            status: 404,
+          }),
+        )
         .mockResolvedValue({ ok: true });
       const { client, coordinator, service } = createCloudHostHarness({ heartbeat });
 
