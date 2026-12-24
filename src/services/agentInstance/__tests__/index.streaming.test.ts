@@ -100,7 +100,7 @@ describe('AgentInstanceService Streaming Behavior', () => {
     }, { signal });
   }
 
-  it('only requests a title on demand and keeps a manual rename during generation', async () => {
+  it('uses the opening message locally, requests a title only on demand and keeps a manual rename during generation', async () => {
     const browser = container.get<IAgentBrowserService>(serviceIdentifier.AgentBrowser);
     await browser.initialize();
     const addChatTab = () =>
@@ -139,7 +139,10 @@ describe('AgentInstanceService Streaming Behavior', () => {
     try {
       await executeMessage(opening);
       expect(nameRequestCount).toBe(0);
-      expect((await agentInstanceService.getConversationMeta(testAgentInstance.id))?.title).toBe(testAgentInstance.name);
+      expect((await agentInstanceService.getConversationMeta(testAgentInstance.id))?.title).toBe(opening);
+      await vi.waitFor(() => {
+        expect(browser.tabs$.value.find(candidate => candidate.id === tab.id)?.title).toBe(opening);
+      });
       await agentInstanceService.regenerateConversationTitle(testAgentInstance.id);
       await vi.waitFor(() => {
         expect(browser.tabs$.value.find(candidate => candidate.id === tab.id)?.title).toBe(title);
