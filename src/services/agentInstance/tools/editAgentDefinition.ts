@@ -122,7 +122,7 @@ export const editAgentDefinitionDefinition = defineDesktopTool({
         const updatedConfig: AgentFrameworkConfig = {
           prompts: agentDefinition.agentFrameworkConfig?.prompts ?? [],
           plugins: agentDefinition.agentFrameworkConfig?.plugins ?? [],
-          response: agentDefinition.agentFrameworkConfig?.response,
+          ...agentDefinition.agentFrameworkConfig,
           [parameters.field]: parameters.value,
         };
 

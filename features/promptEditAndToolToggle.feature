@@ -43,12 +43,13 @@ Feature: Agent Prompt Editing and Tool Toggle
     And the last AI request should contain system prompt "你是一个专门负责回答关于TidGi桌面应用问题的助手。"
 
   @toolToggle @mockOpenAI
-  Scenario: Disable tool via plugins tab and verify it is excluded from prompt
-    # Two mock responses: first with tool still potentially in prompt, second after disabling
+  Scenario: Disabling Wiki search removes it from script discovery and execution without rewriting the system prompt
     Given I add mock OpenAI responses:
-      | response                                  | stream |
-      | 第一次回复（工具启用时）                  | false  |
-      | 第二次回复（工具禁用后）                  | false  |
+      | response | stream | toolName | toolArguments |
+      | | false | runToolScript | {"source":"export default async ({tools}) => (await tools.list()).some(t => t.name === 'wiki-search') && (await tools.describe('wiki-search')).parameters ? 'SEARCH_AVAILABLE' : 'SEARCH_MISSING'"} |
+      | 第一次回复（工具启用时） | false | | |
+      | | false | runToolScript | {"source":"export default async ({tools}) => { if ((await tools.list()).some(t => t.name === 'wiki-search')) return 'STILL_LISTED'; try { await tools.call('wiki-search', {workspaceName:'wiki', filter:'[title[Index]]'}); return 'STILL_CALLABLE'; } catch { return 'SEARCH_BLOCKED'; } }"} |
+      | 第二次回复（工具禁用后） | false | | |
     # Open edit agent definition page
     When I click on a "tab list" element with selector "[data-testid='tab-list-button']"
     And I right-click on an "active chat tab" element with selector "[data-testid^='tab-list-item-'][data-tab-type='chat']:first-of-type"
@@ -58,22 +59,16 @@ Feature: Agent Prompt Editing and Tool Toggle
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "测试工具启用" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 2 messages in chat history
-    # Verify wiki-search tool description IS in system prompt (baseline)
-    And the last AI request should contain system prompt "wiki-search"
-    # Now navigate to plugins tab (2nd tab due to ui:order, id=config-tab-1) and disable the wiki search tool
-    When I click on a "plugins tab" element with selector "[data-testid='edit-agent-prompt-form'] #config-tab-1"
-    # Wiki search is at index 2 after the canonical agent tools are merged.
-    When I click on a "third plugin expand button" element with selector "[data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) button[aria-label='展开'] >> nth=2"
-    And I should see a "third plugin enabled checkbox" element with selector "[data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) input[id$='_plugins_2_enabled']"
-    # Click the enabled checkbox to uncheck/disable the wiki search tool
-    When I click on a "wiki search tool enabled checkbox" element with selector "[data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) input[id$='_plugins_2_enabled']"
+    Then I should see "第一次回复（工具启用时）" text in "[data-testid='assistant-message']" or its frames
+    And the last AI request tool message should contain "SEARCH_AVAILABLE"
+    And the last AI request system prompt should not contain "wiki-search"
+    When I click on a "Wiki search tool group" element with selector "[data-testid='edit-agent-prompt-form'] input[value='wikiSearch']:checked"
     # Wait for the preview agent to be recreated (form change triggers recreation with 500ms debounce)
     And I wait for 1.5 seconds for "preview agent recreation after form change"
-    # Send another message and verify wiki-search is now absent from prompt
-    # The preview agent was recreated so message count resets to 0
+    Then I should see a "disabled Wiki search group" element with selector "[data-testid='edit-agent-prompt-form'] input[value='wikiSearch']:not(:checked)"
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "测试工具禁用" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see 2 messages in chat history
+    Then I should see "第二次回复（工具禁用后）" text in "[data-testid='assistant-message']" or its frames
+    And the last AI request tool message should contain "SEARCH_BLOCKED"
     And the last AI request system prompt should not contain "wiki-search"

@@ -63,7 +63,7 @@ describe('Desktop conversation inbox admission and real model requests', () => {
         tools: [],
         version: '1',
         ...(options.noInboxTemplate
-          ? { agentFrameworkConfig: { prompts: [{ id: 'system', role: 'system' as const, text: 'Template without inbox selector' }], plugins: [], response: [] } }
+          ? { agentFrameworkConfig: { prompts: [{ id: 'system', role: 'system' as const, text: 'Template without inbox selector' }], plugins: [] } }
           : {}),
       }),
       getMessageById: async (conversationId: string, messageId: string) =>

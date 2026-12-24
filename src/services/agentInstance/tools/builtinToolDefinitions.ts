@@ -14,6 +14,7 @@ import { recentDefinition } from './recent';
 import { spawnAgentDefinition } from './spawnAgent';
 import { summaryDefinition } from './summary';
 import { tocDefinition } from './toc';
+import { updateConversationIdentityDefinition } from './updateConversationIdentity';
 import { webFetchDefinition } from './webFetch';
 import { wikiOperationDefinition } from './wikiOperation';
 import { wikiSearchDefinition } from './wikiSearch';
@@ -30,6 +31,7 @@ export const desktopBuiltinToolDefinitions: readonly ToolDefinition[] = Object.f
   summaryDefinition,
   alarmClockDefinition,
   conversationTrashDefinition,
+  updateConversationIdentityDefinition,
   editAgentDefinitionDefinition,
   askQuestionDefinition,
   backlinksDefinition,

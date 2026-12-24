@@ -25,7 +25,7 @@ export PATH="$HOME/.local/bin:$PATH"`;
 
 const connect = `${environment}
 if ! command -v memeloop >/dev/null; then
-  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@0.3.18 </dev/null >&2
+  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@0.3.20 </dev/null >&2
 fi
 memeloop remote ensure </dev/null
 exec memeloop device pair -`;

@@ -59,12 +59,14 @@ export const createDesktopAgentInstanceClient = (): AgentInstanceClient => ({
     const agent = await window.service.agentInstance.getAgentMetadata(agentId);
     options?.signal?.throwIfAborted();
     if (!agent) throw new Error(`Agent not found: ${agentId}`);
-    return agent.agentDefId;
+    const definition = await window.service.agentDefinition.getAgentDef(agent.agentDefId, agentId);
+    options?.signal?.throwIfAborted();
+    return definition?.loopId ?? 'agent-tool-loop';
   },
 
-  getFrameworkConfigSchema: async (frameworkId, options) => {
+  getFrameworkConfigSchema: async (loopId, options) => {
     options?.signal?.throwIfAborted();
-    const schema = await window.service.agentInstance.getFrameworkConfigSchema(frameworkId);
+    const schema = await window.service.agentInstance.getFrameworkConfigSchema(loopId);
     options?.signal?.throwIfAborted();
     return schema;
   },

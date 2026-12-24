@@ -16,7 +16,7 @@ describe('agentRepository.createAgent', () => {
     version: '1',
     avatarUrl: 'avatar.png',
     modelConfig: { providerId: 'openai', modelId: 'gpt-5.3-codex' },
-    agentFrameworkID: 'agent-tool-loop',
+    loopId: 'agent-tool-loop',
     agentFrameworkConfig: { prompts: [], plugins: [] },
   };
 

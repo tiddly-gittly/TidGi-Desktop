@@ -67,7 +67,7 @@ export class WikiWorkflowBindings {
   private async base(profile: AgentDefinitionEntity, scope: WorkflowScope) {
     if (!matchesWorkflowScope(profile, scope)) return;
     if (profile.scriptReference) return workflowChoice(profile, scope);
-    return { definitionId: profile.id, key: `legacy:${profile.loopId ?? profile.agentFrameworkID ?? 'agent-tool-loop'}`, assistant: profile.name };
+    return { definitionId: profile.id, key: `legacy:${profile.loopId ?? 'agent-tool-loop'}`, assistant: profile.name };
   }
 
   public async choices(conversationId: string, profile: AgentDefinitionEntity, scope: WorkflowScope, ordinary: WorkflowChoice[]) {
@@ -221,7 +221,6 @@ export class WikiWorkflowBindings {
     return {
       ...base,
       loopId: snapshot.info.loopId,
-      agentFrameworkID: snapshot.info.loopId,
       scriptReference: { kind: 'source', name: moduleName, source: snapshot.source },
     };
   }

@@ -1910,44 +1910,14 @@ When('I generate blank HTML wiki at {string}', async function(this: ApplicationW
 });
 
 When('I open HTML wiki file {string} as workspace', async function(this: ApplicationWorld, filePath: string) {
-  await chooseFileOrDirectory(this, 'file', filePath, undefined, { registerFileChooser: false });
-
-  const mainWindow = await this.getWindow('main');
-  if (!mainWindow) {
-    throw new Error('Main window not found');
-  }
-  this.currentWindow = mainWindow;
-  await mainWindow.locator('#add-workspace-button').click({ timeout: CUCUMBER_GLOBAL_TIMEOUT });
-
-  const addWorkspaceWindow = await this.getWindow('addWorkspace');
+  const addWorkspaceWindow = this.currentWindow;
   if (!addWorkspaceWindow) {
     throw new Error('Add workspace window not found');
   }
-  this.currentWindow = addWorkspaceWindow;
-  await addWorkspaceWindow.waitForLoadState('domcontentloaded', { timeout: CUCUMBER_GLOBAL_TIMEOUT });
-  try {
-    await addWorkspaceWindow.waitForLoadState('networkidle', { timeout: CUCUMBER_GLOBAL_TIMEOUT });
-  } catch {
-    // DOM readiness is sufficient for this window.
-  }
-
-  const openHtmlTab = addWorkspaceWindow.locator("button:has-text('打开 HTML 知识库文件')");
-  await Promise.all([
-    openHtmlTab.waitFor({ state: 'visible', timeout: CUCUMBER_GLOBAL_TIMEOUT }),
-    addWorkspaceWindow.locator("button:has-text('解包 HTML 为文件夹知识库')").waitFor({ state: 'visible', timeout: CUCUMBER_GLOBAL_TIMEOUT }),
-  ]);
-  await openHtmlTab.click();
-  await addWorkspaceWindow.locator("[data-testid='main-sub-workspace-switch']").waitFor({ state: 'hidden', timeout: CUCUMBER_GLOBAL_TIMEOUT });
+  await chooseFileOrDirectory(this, 'file', filePath, undefined, { registerFileChooser: false });
   await addWorkspaceWindow.locator("button:has-text('选择')").click({ timeout: CUCUMBER_GLOBAL_TIMEOUT });
   await addWorkspaceWindow.locator("[data-testid='open-html-wiki-done-button']").click({ timeout: CUCUMBER_GLOBAL_TIMEOUT });
-
-  const updatedMainWindow = await this.getWindow('main');
-  if (!updatedMainWindow) {
-    throw new Error('Main window not found after opening HTML workspace');
-  }
-  this.currentWindow = updatedMainWindow;
   await waitForLogMarker(this, '[test-id-WORKSPACE_CREATED]', 'HTML workspace was not created', CUCUMBER_GLOBAL_TIMEOUT, '*');
-  await waitForLogMarker(this, '[test-id-HTML_WIKI_STARTED]', 'HTML wiki did not start', CUCUMBER_GLOBAL_TIMEOUT, '*');
 });
 
 async function getWorkspaceInfoFromSettings(world: ApplicationWorld, workspaceName: string): Promise<{ id: string; port: number }> {

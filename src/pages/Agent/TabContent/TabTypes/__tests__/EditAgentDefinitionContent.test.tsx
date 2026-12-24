@@ -72,7 +72,7 @@ const mockAgentDefinition = {
   id: 'test-agent-def-id',
   name: 'Test Agent',
   description: 'A test agent for editing',
-  agentFrameworkID: 'testHandler',
+  loopId: 'agent-tool-loop',
   config: {},
 };
 
@@ -265,7 +265,7 @@ describe('EditAgentDefinitionContent', () => {
     await renderComponent();
 
     await waitFor(() => {
-      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('testHandler');
+      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('agent-tool-loop');
     });
 
     await waitFor(() => {
@@ -308,7 +308,7 @@ describe('EditAgentDefinitionContent', () => {
     await renderComponent();
 
     await waitFor(() => {
-      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('testHandler');
+      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('agent-tool-loop');
     });
   });
 

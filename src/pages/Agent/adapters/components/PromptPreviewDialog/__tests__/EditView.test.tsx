@@ -1,8 +1,21 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
+import type { AgentDefinition, PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EditView } from '../EditView';
+
+vi.mock('@/helpers/monacoConfig', () => ({ initMonacoEditor: vi.fn() }));
+vi.mock('@monaco-editor/react', () => ({
+  default: ({ value, onChange }: { value: string; onChange(text: string): void }) => (
+    <textarea
+      aria-label='json'
+      value={value}
+      onChange={event => {
+        onChange(event.target.value);
+      }}
+    />
+  ),
+}));
 
 vi.mock('../../AgentSwitcher', () => ({
   AgentSwitcher: ({ onSwitch, disabled }: { onSwitch(id: string): void; disabled?: boolean }) => (
@@ -48,6 +61,9 @@ vi.mock('@memeloop/react-ui/agent/prompts', () => ({
         onClick={() => onChange?.({ prompts: [{ id: 'system', text: 'latest template' }], plugins: [] })}
       >
         edit
+      </button>
+      <button type='button' data-testid='revert-prompt' onClick={() => onChange?.({ prompts: [], plugins: [] })}>
+        revert
       </button>
     </div>
   ),
@@ -109,7 +125,7 @@ describe('EditView tree selection', () => {
     expect(setConfig).not.toHaveBeenCalled();
   });
 
-  it('persists an edit before regenerating the live preview used by the next turn', async () => {
+  it('keeps a local draft until explicit save, then persists before refreshing the next request', async () => {
     vi.useFakeTimers();
     const order: string[] = [];
     const persist = vi.fn(async () => {
@@ -140,7 +156,12 @@ describe('EditView tree selection', () => {
 
     fireEvent.click(screen.getByTestId('edit-prompt'));
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(600);
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(order).toEqual([]);
+    expect(screen.queryByRole('checkbox', { name: 'Prompt.CompactBeforeApply' })).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Prompt.Apply' }));
     });
 
     expect(order).toEqual(['persist', 'preview']);
@@ -151,7 +172,7 @@ describe('EditView tree selection', () => {
     );
   });
 
-  it('flushes a pending edit to the original conversation before switching its definition', async () => {
+  it('requires saving or discarding a draft before switching personas', async () => {
     vi.useFakeTimers();
     const order: string[] = [];
     const persist = vi.fn(async () => {
@@ -182,18 +203,20 @@ describe('EditView tree selection', () => {
       />,
     );
     fireEvent.click(screen.getByTestId('edit-prompt'));
+    expect(screen.getByTestId('switch-assistant')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Prompt.Discard' }));
     await act(async () => {
       fireEvent.click(screen.getByTestId('switch-assistant'));
     });
-    expect(order).toEqual(['persist-old', 'preview-old', 'switch']);
+    expect(order).toEqual(['switch']);
     expect(switchAssistant).toHaveBeenCalledWith('new-definition');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(600);
     });
-    expect(persist).toHaveBeenCalledOnce();
+    expect(persist).not.toHaveBeenCalled();
   });
 
-  it('keeps the current assistant and exposes the error when pending prompt persistence fails', async () => {
+  it('keeps the current persona and the draft if saving fails', async () => {
     vi.useFakeTimers();
     const switchAssistant = vi.fn();
     render(
@@ -214,13 +237,15 @@ describe('EditView tree selection', () => {
     );
     fireEvent.click(screen.getByTestId('edit-prompt'));
     await act(async () => {
-      fireEvent.click(screen.getByTestId('switch-assistant'));
+      fireEvent.click(screen.getByRole('button', { name: 'Prompt.Apply' }));
     });
+    expect(screen.getByTestId('switch-assistant')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Prompt.Apply' })).toBeEnabled();
     expect(switchAssistant).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('disk unavailable');
   });
 
-  it('cancels a pending autosave when the independent window closes', async () => {
+  it('does not implicitly apply a draft when the independent window closes', async () => {
     vi.useFakeTimers();
     const persist = vi.fn();
     const rendered = render(
@@ -267,7 +292,7 @@ describe('EditView tree selection', () => {
     );
     fireEvent.click(screen.getByTestId('edit-prompt'));
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(600);
+      fireEvent.click(screen.getByRole('button', { name: 'Prompt.Apply' }));
     });
     expect(persist).toHaveBeenCalledOnce();
     rendered.unmount();
@@ -276,6 +301,229 @@ describe('EditView tree selection', () => {
       await saved.promise;
     });
     expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('waits for the host to compact and apply, with no early update or plain-save fallback even on retry', async () => {
+    const handoff = Promise.withResolvers<undefined>();
+    const compact = vi.fn().mockRejectedValueOnce(new Error('handoff failed')).mockReturnValueOnce(handoff.promise);
+    const persist = vi.fn();
+    const applied = vi.fn();
+    const generate = vi.fn();
+    render(
+      <EditView
+        isFullScreen={false}
+        inputText=''
+        agentId='conversation'
+        state={previewState()}
+        controller={{ generate } as unknown as PromptPreviewController}
+        agentFrameworkConfigLoading={false}
+        agentFrameworkConfig={{ prompts: [], plugins: [] }}
+        setAgentFrameworkConfig={applied}
+        handlerSchema={{}}
+        persistAgentFrameworkConfig={persist}
+        compactAndPersistConfig={compact}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('edit-prompt'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Prompt.CompactBeforeApply' }));
+    const apply = screen.getByRole('button', { name: 'Prompt.Apply' });
+    fireEvent.click(apply);
+    expect(await screen.findByRole('alert')).toHaveTextContent('handoff failed');
+    expect(screen.getByRole('checkbox', { name: 'Prompt.CompactBeforeApply' })).toBeChecked();
+    fireEvent.click(apply);
+    expect(apply).toBeDisabled();
+    expect(applied).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+    await act(async () => {
+      handoff.resolve(undefined);
+      await handoff.promise;
+    });
+    expect(compact).toHaveBeenCalledTimes(2);
+    expect(compact).toHaveBeenLastCalledWith({ prompts: [{ id: 'system', text: 'latest template' }], plugins: [] });
+    expect(applied).toHaveBeenCalledOnce();
+    expect(generate).toHaveBeenCalledOnce();
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it('uses real tool group IDs, including updateConversationIdentity and previously disabled groups', async () => {
+    const persist = vi.fn();
+    const config = {
+      prompts: [],
+      disabledTools: ['custom-group', 'updateConversationIdentity'],
+      plugins: [
+        { id: 'legacy', toolId: 'fullReplacement' },
+        { id: 'wiki-search-agent-tool', toolId: 'wikiSearch' },
+        { id: 'identity-instance', toolId: 'updateConversationIdentity', enabled: false },
+      ],
+      workflowInputs: { notes: 'kept' },
+    };
+    render(
+      <EditView
+        isFullScreen={false}
+        inputText=''
+        agentId='conversation'
+        state={previewState()}
+        controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
+        agentFrameworkConfigLoading={false}
+        agentFrameworkConfig={config}
+        definition={{ tools: ['conversation_send', 'wikiSearch'], agentTools: [{ toolId: 'updateConversationIdentity' }] } as AgentDefinition}
+        setAgentFrameworkConfig={vi.fn()}
+        handlerSchema={{}}
+        persistAgentFrameworkConfig={persist}
+      />,
+    );
+    const checkbox = (name: string) => screen.getByRole('checkbox', { name });
+    expect(checkbox('custom-group')).not.toBeChecked();
+    expect(checkbox('updateConversationIdentity')).not.toBeChecked();
+    expect(checkbox('conversation_send')).toBeChecked();
+    expect(checkbox('wikiSearch')).toBeChecked();
+    expect(screen.queryByText('fullReplacement')).toBeNull();
+    fireEvent.click(checkbox('updateConversationIdentity'));
+    fireEvent.click(checkbox('wikiSearch'));
+    fireEvent.click(screen.getByTestId('edit-prompt'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Prompt.Apply' }));
+    });
+    expect(persist).toHaveBeenCalledWith(expect.objectContaining({
+      disabledTools: ['custom-group', 'wikiSearch'],
+      workflowInputs: { notes: 'kept' },
+      prompts: [{ id: 'system', text: 'latest template' }],
+    }));
+    expect(persist.mock.calls[0][0].plugins).not.toContainEqual(expect.objectContaining({ toolId: 'updateConversationIdentity', enabled: false }));
+  });
+
+  it('hides compaction for tool-only edits, including after reverting a prompt with compaction selected', async () => {
+    const compact = vi.fn();
+    const persist = vi.fn();
+    render(
+      <EditView
+        isFullScreen={false}
+        inputText=''
+        agentId='conversation'
+        state={previewState()}
+        controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
+        agentFrameworkConfigLoading={false}
+        agentFrameworkConfig={{ prompts: [], plugins: [{ id: 'instance', toolId: 'updateConversationIdentity' }] }}
+        setAgentFrameworkConfig={vi.fn()}
+        handlerSchema={{}}
+        persistAgentFrameworkConfig={persist}
+        compactAndPersistConfig={compact}
+      />,
+    );
+    const compactOption = () => screen.queryByRole('checkbox', { name: 'Prompt.CompactBeforeApply' });
+    expect(compactOption()).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'updateConversationIdentity' }));
+    expect(compactOption()).toBeNull();
+    fireEvent.click(screen.getByTestId('edit-prompt'));
+    fireEvent.click(compactOption()!);
+    fireEvent.click(screen.getByTestId('revert-prompt'));
+    expect(compactOption()).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Prompt.Apply' }));
+    });
+    expect(compact).not.toHaveBeenCalled();
+    expect(persist).toHaveBeenCalledWith(expect.objectContaining({ disabledTools: ['updateConversationIdentity'] }));
+  });
+
+  it('merges live tools without duplicating handler calls or overwriting the draft on refresh', async () => {
+    const persist = vi.fn();
+    const config = {
+      prompts: [],
+      plugins: [{ id: 'host', toolId: 'wikiSearch' }],
+      disabledTools: ['wiki-search', 'conversation_readMessages', 'wiki_removed'],
+    };
+    const view = (runtimeToolIds: string[], remote = false) => (
+      <EditView
+        isFullScreen={false}
+        inputText=''
+        agentId='conversation'
+        state={previewState()}
+        controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
+        agentFrameworkConfigLoading={false}
+        agentFrameworkConfig={config}
+        toolCatalog={{ remote, groups: runtimeToolIds }}
+        setAgentFrameworkConfig={vi.fn()}
+        handlerSchema={{}}
+        persistAgentFrameworkConfig={persist}
+      />
+    );
+    const inbox = ['conversation_send', 'conversation_readMessages', 'updateAvatar'];
+    const { rerender } = render(view([...inbox, 'wikiSearch', 'wiki-update-embeddings', 'wiki_one']));
+    const checkbox = (name: string) => screen.getByRole('checkbox', { name });
+    expect(checkbox('wikiSearch')).toBePartiallyChecked();
+    expect(screen.queryByText('wiki-search')).toBeNull();
+    expect(screen.queryByText('wiki-update-embeddings')).toBeNull();
+    expect(checkbox('conversation_readMessages')).not.toBeChecked();
+    expect(checkbox('wiki_removed')).not.toBeChecked();
+    expect(checkbox('updateAvatar')).toBeChecked();
+    rerender(view(['bash', 'conversation_readMessages'], true));
+    expect(checkbox('bash')).toBeChecked();
+    expect(checkbox('conversation_readMessages')).not.toBeChecked();
+    expect(screen.queryByText('wikiSearch')).toBeNull();
+    expect(screen.queryByText('wiki_removed')).toBeNull();
+    rerender(view([], true));
+    expect(screen.getByText('Prompt.ToolGroupsUnavailable')).toBeVisible();
+    expect(screen.queryByText('wikiSearch')).toBeNull();
+    expect(persist).not.toHaveBeenCalled();
+    rerender(view([...inbox, 'wikiSearch', 'wiki_one']));
+    expect(checkbox('wiki_one')).toBeChecked();
+    expect(screen.queryByText('generateImage')).toBeNull();
+    fireEvent.click(checkbox('wikiSearch'));
+    fireEvent.click(checkbox('conversation_send'));
+    rerender(view([...inbox, 'generateImage', 'wiki_two']));
+    expect(screen.queryByText('wiki_one')).toBeNull();
+    expect(checkbox('wikiSearch')).toBeChecked();
+    expect(checkbox('conversation_send')).not.toBeChecked();
+    fireEvent.click(checkbox('generateImage'));
+    fireEvent.click(checkbox('wiki_two'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Prompt.Apply' }));
+    });
+    expect(persist).toHaveBeenCalledWith({
+      ...config,
+      disabledTools: ['conversation_readMessages', 'wiki_removed', 'conversation_send', 'generateImage', 'wiki_two'],
+    });
+  });
+
+  it('keeps incomplete JSON editable and excludes plugins and insertion settings from the JSON document', async () => {
+    const persist = vi.fn();
+    const config = {
+      prompts: [{ id: 'system', children: [{ id: 'child', dynamicPosition: 'deferToEnd' as const }] }],
+      disabledTools: ['updateConversationIdentity'],
+      plugins: [{ id: 'host', toolId: 'wikiSearch', wikiSearchParam: { toolListPosition: { targetId: 'system' } } }],
+    };
+    render(
+      <EditView
+        isFullScreen={false}
+        inputText=''
+        agentId='conversation'
+        state={previewState()}
+        controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
+        agentFrameworkConfigLoading={false}
+        agentFrameworkConfig={config}
+        setAgentFrameworkConfig={vi.fn()}
+        handlerSchema={{}}
+        persistAgentFrameworkConfig={persist}
+      />,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Prompt.CodeEditor' }));
+    const json = await screen.findByLabelText('json');
+    expect(json).toHaveValue(JSON.stringify([{ id: 'system', children: [{ id: 'child' }] }], null, 2));
+    const apply = screen.getByRole('button', { name: 'Prompt.Apply' });
+    for (const value of ['[', '{}', '[{"id":"system","children":[null]}]']) {
+      fireEvent.change(json, { target: { value } });
+      expect(json).toHaveValue(value);
+      expect(apply).toBeDisabled();
+      expect(screen.getByRole('alert')).toHaveTextContent('Prompt.InvalidJson');
+    }
+    const prompts = [{ id: 'system', text: 'Revised' }];
+    fireEvent.change(json, { target: { value: JSON.stringify(prompts) } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(persist).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(apply);
+    });
+    expect(persist).toHaveBeenCalledWith({ ...config, prompts });
   });
 });
 

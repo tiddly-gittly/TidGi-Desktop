@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DataSource, TableForeignKey } from 'typeorm';
 import { expect, it } from 'vitest';
-import { CompleteAgentDefinitions1796256000000 } from '../migrations/CompleteAgentDefinitions';
+import { memeLoopMigrations } from '../migrations';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from '../schema/agent';
 
 it('reopens a populated legacy database without requiring remote definitions or losing message foreign keys', async () => {
@@ -16,7 +16,7 @@ it('reopens a populated legacy database without requiring remote definitions or 
       database: join(directory, 'agents.db'),
       nativeBinding: SQLITE_BINARY_PATH,
       entities: [AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity],
-      migrations: [CompleteAgentDefinitions1796256000000],
+      migrations: memeLoopMigrations,
       migrationsRun: true,
       synchronize: true,
     });
@@ -79,7 +79,7 @@ it('opens a database from before the agent definition fields were required and k
   const upgraded = new DataSource({
     ...options,
     entities: [AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity],
-    migrations: [CompleteAgentDefinitions1796256000000],
+    migrations: memeLoopMigrations,
     migrationsRun: true,
     synchronize: true,
   });
@@ -87,7 +87,7 @@ it('opens a database from before the agent definition fields were required and k
     await legacy.initialize();
     await legacy.query(`
       CREATE TABLE agent_definitions (
-        id varchar PRIMARY KEY NOT NULL, name varchar, description text, agentFrameworkConfig text,
+        id varchar PRIMARY KEY NOT NULL, name varchar, description text, agentFrameworkConfig text, agentFrameworkID varchar,
         builtinVersion varchar, isCustomized boolean,
         createdAt datetime NOT NULL DEFAULT (datetime('now')),
         updatedAt datetime NOT NULL DEFAULT (datetime('now'))
@@ -95,8 +95,8 @@ it('opens a database from before the agent definition fields were required and k
     `);
     const agentFrameworkConfig = { prompts: [{ text: 'Keep this instruction' }] };
     await legacy.query(
-      'INSERT INTO agent_definitions (id, agentFrameworkConfig, builtinVersion, isCustomized) VALUES (?, ?, ?, ?)',
-      ['custom-agent', JSON.stringify(agentFrameworkConfig), '7', 1],
+      'INSERT INTO agent_definitions (id, agentFrameworkConfig, agentFrameworkID, builtinVersion, isCustomized) VALUES (?, ?, ?, ?, ?)',
+      ['custom-agent', JSON.stringify(agentFrameworkConfig), 'agent-tool-loop', '7', 1],
     );
     await legacy.destroy();
 
@@ -108,8 +108,11 @@ it('opens a database from before the agent definition fields were required and k
       tools: [],
       version: '7',
       isCustomized: true,
+      loopId: 'agent-tool-loop',
       agentFrameworkConfig,
     });
+    const columns: Array<{ name: string }> = await upgraded.query('PRAGMA table_info(agent_definitions)');
+    expect(columns.map(column => column.name)).not.toContain('agentFrameworkID');
   } finally {
     if (upgraded.isInitialized) await upgraded.destroy();
     if (legacy.isInitialized) await legacy.destroy();

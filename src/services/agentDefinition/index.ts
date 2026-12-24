@@ -5,7 +5,7 @@
 import { inject, injectable } from 'inversify';
 import { isEqual, pick } from 'lodash';
 import type { AgentDefinition, AgentDefinitionToolConfig, AgentLoopScriptPolicy } from 'memeloop';
-import { digestNormalizedScript, getBuiltinLoopProfiles, normalizeScript, type TiddlerFieldsForAgent, tiddlerToAgentDefinition } from 'memeloop';
+import { AGENT_TOOL_LOOP_ID, digestNormalizedScript, getBuiltinLoopProfiles, normalizeScript, type TiddlerFieldsForAgent, tiddlerToAgentDefinition } from 'memeloop';
 
 import { nanoid } from 'nanoid';
 import { Subject } from 'rxjs';
@@ -20,17 +20,14 @@ import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
+import { desktopToolDefaults } from './desktopToolDefaults';
 import type { AgentTemplateSource, IAgentDefinitionService, WikiWorkflowSelection } from './interface';
 import { assertProfileReference, WikiWorkflowBindings } from './wikiWorkflowBindings';
 import { confirmWikiWorkflow } from './wikiWorkflowConsent';
 import { readWorkflowScope, workflowChoice, workflowChoices } from './workflowChoices';
 import { isScopedWorkflow, matchesWorkflowScope } from './workflowScope';
 
-const GENERAL_ASSISTANT_ID = 'memeloop:general-assistant';
-const DESKTOP_WIKI_PROFILE_ID = 'memeloop:frontend-ui-ux';
-const DESKTOP_GENERAL_ASSISTANT_TOOL_IDS = new Set(['workspacesList', 'wikiSearch', 'wikiOperation']);
-
-export function mergeDesktopGeneralAssistantTools(
+export function mergeDesktopPersonaTools(
   tools: readonly AgentDefinitionToolConfig[] | undefined,
   desktopTools: readonly AgentDefinitionToolConfig[],
 ): AgentDefinitionToolConfig[] {
@@ -50,65 +47,37 @@ export function mergeDesktopGeneralAssistantTools(
   return merged;
 }
 
-function createDesktopBuiltinAgentDefinitions(): AgentDefinition[] {
-  const portableDefinitions = getBuiltinLoopProfiles().map((profile): AgentDefinition => ({
-    systemPrompt: '',
-    tools: [],
-    version: '1',
-    ...profile,
-    // Core profiles identify their execution loop canonically. Desktop owns
-    // the persisted editor field, so adapt the portable name at this boundary
-    // instead of requiring Core to retain a Desktop compatibility alias.
-    ...(profile.loopId === undefined ? {} : { agentFrameworkID: profile.loopId }),
-  }));
-  const desktopWikiTools = portableDefinitions
-    .find(definition => definition.id === DESKTOP_WIKI_PROFILE_ID)
-    ?.agentTools?.filter(tool => DESKTOP_GENERAL_ASSISTANT_TOOL_IDS.has(tool.toolId)) ?? [];
-
-  return portableDefinitions.map(definition =>
-    definition.id === GENERAL_ASSISTANT_ID
-      ? {
-        ...definition,
-        agentTools: mergeDesktopGeneralAssistantTools(definition.agentTools, [
-          ...desktopWikiTools,
-          {
-            toolId: 'zxScript',
-            parameters: {
-              zxScriptParam: { toolListPosition: { targetId: 'builtin-system', position: 'after' } },
-              approval: { mode: 'confirm' },
-            },
-          },
-          { toolId: 'alarmClock', parameters: { alarmClockParam: {} } },
-          { toolId: 'conversationTrash', parameters: { conversationTrashParam: {} } },
-        ]),
-      }
-      : definition
-  );
+function withDesktopTools(definition: AgentDefinition): AgentDefinition {
+  return defaultAgentsList.some(builtin => builtin.id === definition.id && builtin.loopId === (definition.loopId ?? AGENT_TOOL_LOOP_ID))
+    ? { ...definition, agentTools: mergeDesktopPersonaTools(definition.agentTools, desktopToolDefaults()) }
+    : definition;
 }
 
-const defaultAgentsList = createDesktopBuiltinAgentDefinitions();
+const defaultAgentsList = getBuiltinLoopProfiles().map((profile): AgentDefinition => ({
+  systemPrompt: '',
+  tools: [],
+  version: '1',
+  ...profile,
+}));
 
 function projectAgentDefinition(entity: AgentDefinitionEntity): AgentDefinition {
   assertProfileReference(entity.scriptReference ?? undefined);
-  const loopId = entity.loopId ??
-    (entity.agentFrameworkID === 'agent-tool-loop' || entity.agentFrameworkID === 'agent-agent-loop' ? entity.agentFrameworkID : undefined);
-  return {
+  return withDesktopTools({
     id: entity.id,
     name: entity.name,
     description: entity.description,
     systemPrompt: entity.systemPrompt,
     tools: [...entity.tools],
     version: entity.version,
-    ...(loopId == null ? {} : { loopId }),
+    ...(entity.loopId == null ? {} : { loopId: entity.loopId }),
     ...(entity.scriptReference == null ? {} : { scriptReference: entity.scriptReference }),
     ...(entity.metadata == null ? {} : { metadata: entity.metadata }),
     ...(entity.avatarUrl == null ? {} : { avatarUrl: entity.avatarUrl }),
-    ...(entity.agentFrameworkID == null ? {} : { agentFrameworkID: entity.agentFrameworkID }),
     ...(entity.agentFrameworkConfig == null ? {} : { agentFrameworkConfig: entity.agentFrameworkConfig }),
     ...(entity.modelConfig == null ? {} : { modelConfig: entity.modelConfig }),
     ...(entity.agentTools == null ? {} : { agentTools: entity.agentTools }),
     ...(entity.heartbeat == null ? {} : { heartbeat: entity.heartbeat }),
-  };
+  });
 }
 
 export function shouldRefreshBuiltinDefinition(entity: Pick<AgentDefinitionEntity, 'isCustomized'>): boolean {
@@ -170,9 +139,9 @@ export class AgentDefinitionService implements IAgentDefinitionService {
         const existing = existingById.get(definition.id);
         if (existing && !shouldRefreshBuiltinDefinition(existing)) {
           if (
-            definition.id === GENERAL_ASSISTANT_ID &&
+            definition.scriptReference &&
             existing.scriptReference == null &&
-            (existing.loopId ?? existing.agentFrameworkID) === definition.loopId
+            existing.loopId === definition.loopId
           ) {
             existing.scriptReference = definition.scriptReference;
             entitiesToSave.push(existing);
@@ -192,10 +161,11 @@ export class AgentDefinitionService implements IAgentDefinitionService {
           scriptReference: definition.scriptReference,
           metadata: definition.metadata,
           avatarUrl: definition.avatarUrl,
-          agentFrameworkID: definition.agentFrameworkID,
           agentFrameworkConfig: definition.agentFrameworkConfig,
           modelConfig: definition.modelConfig,
-          agentTools: definition.agentTools,
+          // TypeORM skips undefined on update. Clear the retired bundled catalog
+          // explicitly without touching user-customized rows above.
+          agentTools: definition.agentTools ?? null,
           heartbeat: definition.heartbeat,
           isCustomized: false,
         });
@@ -260,7 +230,6 @@ export class AgentDefinitionService implements IAgentDefinitionService {
             'loopId',
             'scriptReference',
             'metadata',
-            'agentFrameworkID',
             'agentFrameworkConfig',
             'modelConfig',
             'agentTools',
@@ -284,7 +253,6 @@ export class AgentDefinitionService implements IAgentDefinitionService {
       throw new Error(`Unknown agent loop: ${input.loopId}`);
     }
     entity.loopId = input.loopId;
-    entity.agentFrameworkID = input.loopId;
     entity.scriptReference = { kind: 'source', source: input.source, name: `${input.id}.mjs` };
     assertProfileReference(entity.scriptReference);
     if (input.metadata !== undefined) entity.metadata = input.metadata;
@@ -341,7 +309,7 @@ export class AgentDefinitionService implements IAgentDefinitionService {
     if (!await manager.getRepository(AgentInstanceEntity).existsBy({ id: conversationId, agentDefId: expectedDefinitionId })) return [];
     const scope = await readWorkflowScope(manager, conversationId, this.workspaceService);
     const profiles = await this.agentDefRepository!.find({
-      select: { id: true, name: true, loopId: true, agentFrameworkID: true, scriptReference: true, approvedScriptDigest: true, metadata: true },
+      select: { id: true, name: true, loopId: true, scriptReference: true, approvedScriptDigest: true, metadata: true },
       order: { id: 'ASC' },
     });
     const ordinary = await workflowChoices(profiles, expectedDefinitionId, scope);
@@ -394,7 +362,7 @@ export class AgentDefinitionService implements IAgentDefinitionService {
   }
 
   public async getAgentTemplates(): Promise<AgentDefinition[]> {
-    const templates: AgentDefinition[] = [...defaultAgentsList];
+    const templates: AgentDefinition[] = defaultAgentsList.map(withDesktopTools);
 
     // Query active wiki workspaces for agent template tiddlers
     try {

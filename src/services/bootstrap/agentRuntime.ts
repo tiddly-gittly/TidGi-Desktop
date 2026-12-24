@@ -62,6 +62,7 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
         return durableRuntime.createAgent({ ...input, conversationId: materialized.conversationId });
       },
       sendMessage: input => durableRuntime.sendMessage(input),
+      getConversationToolGroups: conversationId => durableRuntime.getConversationToolGroups(conversationId),
       continueConversation: input => durableRuntime.continueConversation(input),
       getRunStatus: runId => durableRuntime.getRunStatus(runId),
       cancelRun: runId => agentInstanceService.cancelAgentRun(runId),

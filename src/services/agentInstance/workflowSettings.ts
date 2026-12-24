@@ -23,6 +23,7 @@ export function writableKnowledgeWorkspace(workspace: IWorkspace | undefined): w
 
 export function hasKnowledgeTools(profile: Pick<LoopProfile, 'agentTools' | 'agentFrameworkConfig'>): boolean {
   return ['wikiSearch', 'wikiOperation'].every(toolId => {
+    if (profile.agentFrameworkConfig?.disabledTools?.includes(toolId)) return false;
     const plugin = profile.agentFrameworkConfig?.plugins.find(item => item.toolId === toolId);
     const approval = plugin?.approval;
     // A background handoff cannot satisfy a tool's interactive approval policy.
@@ -35,7 +36,7 @@ export function hasKnowledgeTools(profile: Pick<LoopProfile, 'agentTools' | 'age
 /** Match profiles that resolve to the same script without persisting inline source. */
 export function desktopWorkflowId(profile: Pick<LoopProfile, 'id' | 'loopId' | 'scriptReference'>): string {
   const reference = profile.scriptReference;
-  if (!reference) return `legacy:${profile.loopId ?? 'agent-tool-loop'}`;
+  if (!reference) return !profile.loopId || profile.loopId === 'agent-tool-loop' ? defaultWorkflowId : `legacy:${profile.loopId}`;
   if (reference.kind === 'source') {
     // Only the declaration identity is shared. The suffix identifies one local approval, not its settings.
     if (reference.name?.startsWith(wikiWorkflowModulePrefix)) {

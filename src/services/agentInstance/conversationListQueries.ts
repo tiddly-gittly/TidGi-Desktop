@@ -13,6 +13,7 @@ interface ConversationListRow {
   avatarJson: string | null;
   shortNameJson: string | null;
   executionPeerIdJson: string | null;
+  disabledToolsJson: string | null;
   lifecycleJson: string | null;
   lastMessagePreview: string | null;
   lastMessageTimestamp: number | null;
@@ -49,6 +50,7 @@ function conversationMetaFromRow(row: ConversationListConcreteRow, localNodeId: 
     ...(row.lifecycleJson && { lifecycle: JSON.parse(row.lifecycleJson) as ConversationMeta['lifecycle'] }),
     ...(row.shortNameJson ? { shortName: JSON.parse(row.shortNameJson) as string } : {}),
     ...(row.executionPeerIdJson ? { executionPeerId: JSON.parse(row.executionPeerIdJson) as string } : {}),
+    ...(row.disabledToolsJson ? { disabledTools: JSON.parse(row.disabledToolsJson) as string[] } : {}),
     ...(row.avatarJson ? { avatar: JSON.parse(row.avatarJson) as ConversationMeta['avatar'] } : {}),
     lastMessagePreview: row.lastMessagePreview,
     lastMessageTimestamp: row.lastMessageTimestamp,
@@ -93,6 +95,8 @@ export async function getConversationMeta(
          WHERE identity.conversationId = instance.id AND identity.field = 'shortName') AS shortNameJson,
        (SELECT host.valueJson FROM conversation_metadata_fields AS host
          WHERE host.conversationId = instance.id AND host.field = 'executionPeerId') AS executionPeerIdJson,
+       (SELECT tools.valueJson FROM conversation_metadata_fields AS tools
+         WHERE tools.conversationId = instance.id AND tools.field = 'disabledTools') AS disabledToolsJson,
        instance.agentDefId AS definitionId,
        (SELECT delta.valueJson FROM conversation_metadata_fields AS delta
          WHERE delta.conversationId = instance.id AND delta.field = 'instanceDelta') AS instanceDeltaJson,
@@ -222,6 +226,8 @@ export async function getConversationListPage(
        LEFT JOIN conversation_timeline_states AS timeline
          ON timeline.conversationId = instance.id
        WHERE ${filters.join(' AND ')}
+       ORDER BY lastMessageTimestamp ${direction}, instance.id ${direction}
+       LIMIT ?
      ), total AS (
        SELECT COUNT(*) AS count FROM agent_instances AS instance
        LEFT JOIN conversation_timeline_states AS timeline
@@ -243,6 +249,8 @@ export async function getConversationListPage(
          WHERE identity.conversationId = filtered.id AND identity.field = 'shortName') AS shortNameJson,
        (SELECT host.valueJson FROM conversation_metadata_fields AS host
          WHERE host.conversationId = filtered.id AND host.field = 'executionPeerId') AS executionPeerIdJson,
+       (SELECT tools.valueJson FROM conversation_metadata_fields AS tools
+         WHERE tools.conversationId = filtered.id AND tools.field = 'disabledTools') AS disabledToolsJson,
        filtered.agentDefId AS definitionId,
        (SELECT delta.valueJson FROM conversation_metadata_fields AS delta
          WHERE delta.conversationId = filtered.id AND delta.field = 'instanceDelta') AS instanceDeltaJson,
@@ -258,13 +266,12 @@ export async function getConversationListPage(
        ) AS sourceChannelJson,
        total.count AS total
      FROM total LEFT JOIN filtered ON 1 = 1
-     ORDER BY filtered.lastMessageTimestamp ${direction}, filtered.id ${direction}
-     LIMIT ?`,
+     ORDER BY filtered.lastMessageTimestamp ${direction}, filtered.id ${direction}`,
     [
       ...parameters,
+      options.limit + 1,
       ...parameters.slice(0, parameters.length - (cursor ? 2 : 0)),
       localNodeId,
-      options.limit + 1,
     ],
   );
   const total = rows[0]?.total ?? 0;

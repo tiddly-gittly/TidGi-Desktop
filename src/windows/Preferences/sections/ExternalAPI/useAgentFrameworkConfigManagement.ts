@@ -1,5 +1,5 @@
-import type { AgentFrameworkConfig } from 'memeloop';
-import { mergeAgentToolsIntoFrameworkConfig } from 'memeloop/tools';
+import { mergeDesktopAgentToolsIntoFrameworkConfig } from '@services/agentDefinition/frameworkConfig';
+import type { AgentDefinition, AgentFrameworkConfig } from 'memeloop';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 interface useAgentFrameworkConfigManagementProps {
@@ -21,14 +21,17 @@ function toError(value: unknown): Error {
 interface UseAgentFrameworkConfigManagementResult {
   loading: boolean;
   config: AgentFrameworkConfig | undefined;
+  definition?: AgentDefinition;
   /** The last failed operation. The UI maps the operation to a localized message. */
   error?: AgentFrameworkConfigFailure;
   clearError?: () => void;
-  /** 立即更新本地 config（用于输入时保持 formData 与输入一致，避免光标跳动） */
+  /** Last applied configuration, separate from the editor's unsaved draft. */
   setConfig: React.Dispatch<React.SetStateAction<AgentFrameworkConfig | undefined>>;
   schema?: Record<string, unknown>;
-  /** 仅持久化到后端。表单输入时应先 setConfig 再在防抖中调用此方法。 */
+  /** Persist without exposing a draft as applied while the write is pending. */
   persistConfig: (newConfig: AgentFrameworkConfig) => Promise<void>;
+  /** Available only when the host can commit the old-context handoff before applying the draft. */
+  compactAndPersistConfig?: (newConfig: AgentFrameworkConfig) => Promise<void>;
   /** 同时更新本地并持久化（用于保存按钮等单次提交场景） */
   handleConfigChange: (newConfig: AgentFrameworkConfig) => Promise<void>;
 }
@@ -36,25 +39,30 @@ interface UseAgentFrameworkConfigManagementResult {
 export const useAgentFrameworkConfigManagement = ({ agentDefId, agentId }: useAgentFrameworkConfigManagementProps = {}): UseAgentFrameworkConfigManagementResult => {
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<AgentFrameworkConfig | undefined>(undefined);
+  const [definition, setDefinition] = useState<AgentDefinition>();
   const [schema, setSchema] = useState<Record<string, unknown> | undefined>(undefined);
   const [error, setError] = useState<AgentFrameworkConfigFailure>();
   const persistedConfigReference = useRef<AgentFrameworkConfig | undefined>(undefined);
 
   useEffect(() => {
+    let active = true;
     const fetchConfig = async () => {
       try {
         setLoading(true);
         setError(undefined);
         setConfig(undefined);
+        setDefinition(undefined);
         persistedConfigReference.current = undefined;
         setSchema(undefined);
         let rawConfig: AgentFrameworkConfig | undefined;
-        let agentDefinition: Awaited<ReturnType<typeof window.service.agentDefinition.getAgentDef>> | undefined;
+        let agentDefinition: AgentDefinition | undefined;
+        let conversationDisabledTools: string[] | undefined;
 
         if (agentId) {
           const agentInstance = await window.service.agentInstance.getAgentMetadata(agentId);
+          conversationDisabledTools = agentInstance?.disabledTools;
           if (agentInstance?.agentDefId) {
-            agentDefinition = await window.service.agentDefinition.getAgentDef(agentInstance.agentDefId);
+            agentDefinition = await window.service.agentDefinition.getAgentDef(agentInstance.agentDefId, agentId);
           }
           rawConfig = agentInstance?.agentFrameworkConfig ?? agentDefinition?.agentFrameworkConfig;
         } else if (agentDefId) {
@@ -62,26 +70,15 @@ export const useAgentFrameworkConfigManagement = ({ agentDefId, agentId }: useAg
           rawConfig = agentDefinition?.agentFrameworkConfig;
         }
 
-        // Built-in profiles use the Core loop's `loopId` rather than the
-        // Desktop-only `agentFrameworkID`, and persisted definitions may lose
-        // that non-storage field. A canonical prompt config is still enough
-        // to select the built-in schema as a safe fallback.
-        const definitionLoopId = agentDefinition !== undefined && 'loopId' in agentDefinition &&
-            typeof agentDefinition.loopId === 'string'
-          ? agentDefinition.loopId
-          : undefined;
-        const isAgentToolLoopConfig = (
-          rawConfig !== undefined && ['prompts', 'plugins', 'response'].some(key => key in rawConfig)
-        ) || (agentDefinition?.agentTools?.length ?? 0) > 0;
-        const agentFrameworkID = agentDefinition?.agentFrameworkID ??
-          definitionLoopId ??
-          (isAgentToolLoopConfig ? 'agent-tool-loop' : undefined);
-
-        if (agentFrameworkID) {
+        if (!active) return;
+        const loopId = agentDefinition?.loopId ?? (agentDefinition || rawConfig ? 'agent-tool-loop' : undefined);
+        if (loopId) {
           try {
-            const frameworkSchema = await window.service.agentInstance.getFrameworkConfigSchema(agentFrameworkID);
+            const frameworkSchema = await window.service.agentInstance.getFrameworkConfigSchema(loopId);
+            if (!active) return;
             setSchema(frameworkSchema);
           } catch (error) {
+            if (!active) return;
             const normalizedError = toError(error);
             setError({ operation: 'load', error: normalizedError });
             void window.service.native.log('error', 'Failed to load framework schema', {
@@ -91,13 +88,18 @@ export const useAgentFrameworkConfigManagement = ({ agentDefId, agentId }: useAg
           }
         }
 
-        const finalConfig = rawConfig !== undefined || (agentDefinition?.agentTools?.length ?? 0) > 0
-          ? mergeAgentToolsIntoFrameworkConfig(rawConfig, agentDefinition?.agentTools)
+        const finalConfig = rawConfig !== undefined || agentDefinition
+          ? mergeDesktopAgentToolsIntoFrameworkConfig(rawConfig, agentDefinition?.agentTools, conversationDisabledTools)
           : undefined;
+        if (finalConfig && !rawConfig?.prompts && agentDefinition?.systemPrompt?.trim()) {
+          finalConfig.prompts = [{ id: 'system', role: 'system', text: agentDefinition.systemPrompt }];
+        }
+        setDefinition(agentDefinition);
         setConfig(finalConfig);
         persistedConfigReference.current = finalConfig;
         setLoading(false);
       } catch (error) {
+        if (!active) return;
         const normalizedError = toError(error);
         setConfig(undefined);
         persistedConfigReference.current = undefined;
@@ -111,6 +113,9 @@ export const useAgentFrameworkConfigManagement = ({ agentDefId, agentId }: useAg
     };
 
     void fetchConfig();
+    return () => {
+      active = false;
+    };
   }, [agentDefId, agentId]);
 
   const persistConfig = useCallback(async (newConfig: AgentFrameworkConfig) => {
@@ -148,22 +153,32 @@ export const useAgentFrameworkConfigManagement = ({ agentDefId, agentId }: useAg
   }, [agentId, agentDefId]);
 
   const handleConfigChange = useCallback(async (newConfig: AgentFrameworkConfig) => {
-    setConfig(newConfig);
     await persistConfig(newConfig);
+    setConfig(newConfig);
   }, [persistConfig]);
 
   const clearError = useCallback(() => {
     setError(undefined);
   }, []);
 
+  const host = window.service.agentInstance;
+  const compactAndPersistConfig = agentId && agentDefId && typeof host.compactAndUpdateAgentConfig === 'function'
+    ? async (newConfig: AgentFrameworkConfig) => {
+      await host.compactAndUpdateAgentConfig(agentId, agentDefId, newConfig);
+      persistedConfigReference.current = newConfig;
+    }
+    : undefined;
+
   return {
     loading,
     config,
+    definition,
     error,
     clearError,
     setConfig,
     schema,
     persistConfig,
+    compactAndPersistConfig,
     handleConfigChange,
   };
 };

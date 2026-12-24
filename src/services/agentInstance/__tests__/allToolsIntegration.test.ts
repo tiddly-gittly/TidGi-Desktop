@@ -3,6 +3,7 @@
  * Verifies filesystem side effects for wikiOperation.
  */
 import { WikiChannel } from '@/constants/channels';
+import { desktopToolDefaults } from '@services/agentDefinition/desktopToolDefaults';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { AgentDefinition, AgentRuntimeView, PortableLlmJsonValue, PortableLlmStreamPart } from 'memeloop';
 import path from 'node:path';
@@ -77,9 +78,7 @@ describe('all tools integration', () => {
     await agentInstanceService.initialize();
 
     const defaultProfile = getBuiltinLoopProfiles().find(a => a.id === 'memeloop:general-assistant');
-    const wikiProfile = getBuiltinLoopProfiles().find(a => a.id === 'memeloop:frontend-ui-ux');
     if (!defaultProfile) throw new Error('Missing built-in general assistant profile');
-    if (!wikiProfile) throw new Error('Missing built-in frontend assistant profile');
     const defaultAgent = {
       ...toAgentDefinition(defaultProfile),
       tools: [],
@@ -89,11 +88,7 @@ describe('all tools integration', () => {
         modelId: 'mock-model',
         parameters: { temperature: 0.7 },
       },
-      agentTools: [...new Map(
-        [...(defaultProfile.agentTools ?? []), ...(wikiProfile.agentTools ?? [])]
-          .filter(tool => ['workspacesList', 'wikiSearch', 'wikiOperation', 'ask-question', 'webFetch'].includes(tool.toolId))
-          .map(tool => [tool.toolId, tool] as const),
-      ).values()],
+      agentTools: desktopToolDefaults().filter(tool => ['workspacesList', 'wikiSearch', 'wikiOperation', 'ask-question', 'webFetch'].includes(tool.toolId)),
     };
 
     vi.spyOn(definition, 'getAgentDef').mockResolvedValue(defaultAgent);

@@ -1,4 +1,5 @@
 import { WikiChannel } from '@/constants/channels';
+import { desktopToolDefaults } from '@services/agentDefinition/desktopToolDefaults';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
 import { container } from '@services/container';
@@ -79,15 +80,14 @@ describe('AgentInstanceService Wiki Operation', () => {
     ]);
 
     const generalProfile = getBuiltinLoopProfiles().find(profile => profile.id === 'memeloop:general-assistant');
-    const wikiProfile = getBuiltinLoopProfiles().find(profile => profile.id === 'memeloop:frontend-ui-ux');
-    if (!generalProfile || !wikiProfile) throw new Error('Missing built-in Agent profiles');
+    if (!generalProfile) throw new Error('Missing built-in persona');
     const exampleAgent = toAgentDefinition(generalProfile);
-    const wikiOperation = wikiProfile.agentTools?.find(tool => tool.toolId === 'wikiOperation');
+    const wikiOperation = desktopToolDefaults().find(tool => tool.toolId === 'wikiOperation');
     if (!wikiOperation) throw new Error('Missing built-in wikiOperation tool configuration');
 
     const agentDefWithWikiPlugin = {
       ...exampleAgent,
-      agentFrameworkID: 'agent-tool-loop',
+      loopId: 'agent-tool-loop',
       tools: [],
       plugins: [],
       agentTools: [wikiOperation],

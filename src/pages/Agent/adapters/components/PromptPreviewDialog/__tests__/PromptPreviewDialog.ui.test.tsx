@@ -58,9 +58,6 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
       config: {
         prompts: [...(defaultAgents[0].agentFrameworkConfig?.prompts ?? [])],
         plugins: [...(defaultAgents[0].agentFrameworkConfig?.plugins ?? [])],
-        ...(defaultAgents[0].agentFrameworkConfig?.response === undefined
-          ? {}
-          : { response: defaultAgents[0].agentFrameworkConfig.response }),
       },
       setConfig: vi.fn(),
       persistConfig: vi.fn(),

@@ -19,7 +19,9 @@ describe('Desktop workflow preferences', () => {
   it('shares builtin scripts by id, isolates inline scripts and falls back when a mode is removed', () => {
     const scriptReference = { kind: 'builtin' as const, id: defaultWorkflowId };
     expect(desktopWorkflowId({ id: 'one', scriptReference })).toBe(desktopWorkflowId({ id: 'two', scriptReference }));
-    expect(desktopWorkflowId({ id: 'one' })).not.toBe(defaultWorkflowId);
+    expect(desktopWorkflowId({ id: 'one' })).toBe(defaultWorkflowId);
+    expect(desktopWorkflowId({ id: 'two', loopId: 'agent-tool-loop' })).toBe(defaultWorkflowId);
+    expect(desktopWorkflowId({ id: 'custom', loopId: 'agent-agent-loop' })).not.toBe(defaultWorkflowId);
     expect(desktopWorkflowId({ id: 'one', scriptReference: { kind: 'source', source: 'sensitive' } })).toBe('profile:one');
     const modes = { sendModes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] };
     expect(defaultWorkflowSendMode(modes, { defaultSendMode: 'b' })).toBe('b');

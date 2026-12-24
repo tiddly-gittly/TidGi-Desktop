@@ -1,6 +1,6 @@
 /**
  * Workspaces List Tool
- * Injects available wiki workspaces list into prompts
+ * Discover wiki workspaces on demand in scripts, or insert them at a native template's chosen position.
  */
 import { container } from '@services/container';
 import { logger } from '@services/libs/log';
@@ -10,6 +10,7 @@ import { isWikiWorkspace } from '@services/workspaces/interface';
 import { identity } from 'lodash';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
+import { createNativeModelToolDefinitions } from './nativeModelTools';
 
 const t = identity;
 
@@ -36,26 +37,36 @@ export function getWorkspacesListParameterSchema() {
   return WorkspacesListParameterSchema;
 }
 
-/**
- * Workspaces List Tool Definition
- */
+const tools = {
+  workspacesList: z.strictObject({}).meta({
+    title: 'workspacesList',
+    description: 'List available wiki workspaces as an array of { id, name }. Use the name as workspaceName in wiki tools.',
+  }),
+};
+
+async function listWikiWorkspaces() {
+  const workspaceService = container.get<IWorkspaceService>(serviceIdentifier.Workspace);
+  // The workspace cache may still be empty during startup.
+  const workspaces = await workspaceService.getWorkspacesAsList() ?? [];
+  return workspaces.filter(isWikiWorkspace).map(({ id, name }) => ({ id, name }));
+}
+
 export const workspacesListDefinition = defineDesktopTool({
   toolId: 'workspacesList',
   displayName: t('Schema.WorkspacesList.Title'),
   description: t('Schema.WorkspacesList.Description'),
   configSchema: WorkspacesListParameterSchema,
+  llmToolSchemas: tools,
 
-  async onProcessPrompts({ config, toolConfig, findPrompt, injectContent }) {
+  async onProcessPrompts({ config, toolConfig, agentFrameworkContext, registerModelTool, findPrompt, injectContent }) {
+    if (agentFrameworkContext.workflowCapabilities?.toolDisclosure === 'script') {
+      for (const tool of createNativeModelToolDefinitions(tools)) registerModelTool(tool);
+      return;
+    }
     const target = findPrompt(config.targetId);
     if (!target || target.prompt.enabled === false) return;
 
-    // Get available wikis
-    const workspaceService = container.get<IWorkspaceService>(serviceIdentifier.Workspace);
-    // Startup and tests can briefly observe the service before its workspace
-    // cache is populated. Treat that as an empty list instead of aborting every
-    // prompt-processing hook for the Agent.
-    const workspaces = await workspaceService.getWorkspacesAsList() ?? [];
-    const wikiWorkspaces = workspaces.filter(isWikiWorkspace);
+    const wikiWorkspaces = await listWikiWorkspaces();
 
     if (wikiWorkspaces.length === 0) {
       logger.debug('No wiki workspaces found to inject', { toolId: toolConfig.id });
@@ -79,5 +90,10 @@ export const workspacesListDefinition = defineDesktopTool({
       toolId: toolConfig.id,
       workspaceCount: wikiWorkspaces.length,
     });
+  },
+
+  async onResponseComplete({ toolCall, executeToolCall }) {
+    if (!toolCall?.found || toolCall.toolId !== 'workspacesList') return;
+    await executeToolCall('workspacesList', async () => ({ success: true, data: JSON.stringify(await listWikiWorkspaces()) }));
   },
 });
