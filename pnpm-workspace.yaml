@@ -54,9 +54,9 @@ allowBuilds:
 blockExoticSubdeps: false
 
 minimumReleaseAgeExclude:
-  - 'memeloop@0.3.31'
-  - '@memeloop/libp2p@0.3.10'
-  - '@memeloop/react-ui@0.2.25'
+  - 'memeloop@0.3.32'
+  - '@memeloop/libp2p@0.3.11'
+  - '@memeloop/react-ui@0.2.26'
   - '@memeloop/react-ui@0.2.19'
   - '@memeloop/react-ui@0.2.20'
   - '@memeloop/react-ui@0.2.18'
