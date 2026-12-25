@@ -34,7 +34,7 @@ export async function seedDesktopCapabilityConversations(world: ApplicationWorld
       title: 'Capability Source',
       agentId: source.id,
       agentDefId: definition.id,
-      isPinned: false,
+      isPinned: true,
       createdAt: now,
       updatedAt: now,
     });

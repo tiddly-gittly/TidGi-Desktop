@@ -7,9 +7,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
     And I wait for the page to load completely
     Given isolated Desktop capability conversations exist
     And I click on a "agent workspace" element with selector "[data-testid='workspace-agent']"
-    Then I should see a "default conversation" element with selector "text='通用身份'"
-    When I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
-    And I click on a "source conversation" element with selector "[data-tab-id='e2e-capability-source']"
+    Then I should see a "pinned source conversation" element with selector "text='Capability Source'"
     Then I should see a "message input" element with selector "[data-testid='agent-message-input']"
 
   Scenario: A packaged tool script calls a real wiki tool and avatar generation stays a draft
@@ -33,9 +31,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
     And I launch the TidGi application
     And I wait for the page to load completely
     And I click on a "agent workspace" element with selector "[data-testid='workspace-agent']"
-    Then I should see a "default conversation" element with selector "text='通用身份'"
-    And I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
-    And I click on a "persisted source tab" element with selector "[data-tab-id='e2e-capability-source']"
+    Then I should see a "restored pinned source" element with selector "text='Capability Source'"
     Then I should see "SCRIPT_FINAL_ANSWER" text in "[data-testid='message-bubble']" or its frames
     When I click on a "persisted script tool" element with selector "[data-testid='tool-disclosure'] > summary"
     Then I should see "wiki-search" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] > summary" or its frames
@@ -128,6 +124,9 @@ Feature: Desktop persistent conversations and portable tool capabilities
     And I launch the TidGi application
     And I wait for the page to load completely
     And I click on a "agent workspace" element with selector "[data-testid='workspace-agent']"
+    Then I should see a "pinned tab before the device default" element with selector "text='Capability Source'"
+    When I click on a "tab menu" element with selector "[data-testid='tab-list-button']"
+    And I click on a "saved device default" element with selector "[data-tab-id='e2e-capability-alpha']"
     Then I should see a "device default conversation" element with selector "text='Capability Recipient Alpha'"
     And I click on a "chat plus menu" element with selector "[data-testid='agent-attach-button']"
     And I click on a "bind conversation entry" element with selector "[role='option']:has-text('为对话绑定入口')"
