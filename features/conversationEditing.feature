@@ -11,7 +11,7 @@ Feature: Shared conversation editing, status and wiki rendering
     When I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
     Then the "new draft wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
     When I create a new wiki workspace with name "reference"
-    And I click on a "reference wiki" element with selector "div[data-testid^='workspace-']:has-text('reference')"
+    And I click on a "reference wiki" element with selector "[data-testid^='workspace-item-'] [data-workspace-clicked-loading='false']:has-text('reference')"
     Then I should see an "active reference wiki" element with selector "div[data-testid^='workspace-'][data-active='true']:has-text('reference')"
     When I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
     Then the "previous wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "reference"
@@ -23,7 +23,7 @@ Feature: Shared conversation editing, status and wiki rendering
     And I click on a "wiki option" element with selector "[role='option']:text-is('wiki')"
     Then the "manually selected wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
     # A manual selection must survive the same navigation even before the first message.
-    When I click on a "reference wiki" element with selector "div[data-testid^='workspace-']:has-text('reference')"
+    When I click on a "reference wiki" element with selector "[data-testid^='workspace-item-'] [data-workspace-clicked-loading='false']:has-text('reference')"
     Then I should see an "active reference wiki" element with selector "div[data-testid^='workspace-'][data-active='true']:has-text('reference')"
     When I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
     Then the "restored draft wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
