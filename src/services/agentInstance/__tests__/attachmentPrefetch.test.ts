@@ -36,5 +36,14 @@ describe('attachment prefetch', () => {
     await queue.stop();
     expect(run).toHaveBeenCalledOnce();
     expect(run.mock.calls[0][1].aborted).toBe(true);
+
+    // Clearing the cache can resume later. Shutdown must ignore even a late sync callback.
+    queue.receive([message(5)]);
+    const closing = queue.dispose();
+    queue.receive([message(6)]);
+    await closing;
+    queue.receive([message(7)]);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1][1].aborted).toBe(true);
   });
 });

@@ -2796,10 +2796,11 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async dispose(): Promise<void> {
     this.attachmentPreferences?.unsubscribe();
-    await this.prefetch.stop();
     this.conversationInbox?.dispose();
     this.conversationInbox = undefined;
-    await this.goalCoordinator?.suspend();
+    for (const save of this.attachmentSaves.values()) save.abort();
+    // Stop scheduling turns immediately, even if a network download is still unwinding.
+    await Promise.all([this.goalCoordinator?.suspend(), this.prefetch.dispose()]);
     this.goalCoordinator = undefined;
     await this.memeLoopRuntime?.dispose();
     this.memeLoopRuntime = null;

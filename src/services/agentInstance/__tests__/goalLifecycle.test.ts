@@ -20,6 +20,28 @@ describe('AgentInstance goal lifecycle', () => {
     expect(stopRuntime).toHaveBeenCalledOnce();
   });
 
+  it('suspends goals immediately but waits for the attachment queue before closing the runtime', async () => {
+    const draining = Promise.withResolvers<undefined>();
+    const suspend = vi.fn().mockResolvedValue(undefined);
+    const stopRuntime = vi.fn().mockResolvedValue(undefined);
+    const save = new AbortController();
+    const service = new AgentInstanceService();
+    Object.assign(service, {
+      goalCoordinator: { suspend },
+      prefetch: { dispose: () => draining.promise },
+      attachmentSaves: new Map([['save', save]]),
+      memeLoopRuntime: { dispose: stopRuntime },
+    });
+    const disposing = service.dispose();
+    expect(suspend).toHaveBeenCalledOnce();
+    expect(save.signal.aborted).toBe(true);
+    await Promise.resolve();
+    expect(stopRuntime).not.toHaveBeenCalled();
+    draining.resolve(undefined);
+    await disposing;
+    expect(stopRuntime).toHaveBeenCalledOnce();
+  });
+
   it('pauses continuation before cancelling a run selected by the renderer or RPC', async () => {
     const order: string[] = [];
     const pauseConversation = vi.fn(async () => {

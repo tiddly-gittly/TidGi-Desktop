@@ -9,6 +9,7 @@ export class AttachmentPrefetch {
   private readonly pending = new Map<string, Download>();
   private current?: { hash: string; controller: AbortController };
   private draining?: Promise<void>;
+  private disposed = false;
 
   public constructor(
     private readonly limit: () => number,
@@ -17,6 +18,7 @@ export class AttachmentPrefetch {
   ) {}
 
   public receive(events: readonly ConversationEvent[]): void {
+    if (this.disposed) return;
     const limit = this.limit();
     if (!limit) return;
     for (const event of events) {
@@ -59,5 +61,10 @@ export class AttachmentPrefetch {
     this.pending.clear();
     this.current?.controller.abort();
     await this.draining;
+  }
+
+  public dispose(): Promise<void> {
+    this.disposed = true;
+    return this.stop();
   }
 }
