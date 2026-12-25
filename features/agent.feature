@@ -314,7 +314,25 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     And I click on a "failed operation" element with selector "[data-testid='tool-disclosure'] > summary >> nth=0"
     And I should see a "workspace error" element with selector "[data-testid='tool-disclosure'][open]:has-text('test-expected-to-fail'):has-text('不存在')"
 
-  @agent
+  @agent @mockOpenAI @agentTabLanding
+  Scenario: Returning from a wiki reuses the open conversation after its first message
+    Given I add mock OpenAI responses:
+      | response | stream |
+      | RETURN_TO_THIS_CHAT | false |
+    When I type "Keep this conversation open" in "chat input" element with selector "[data-testid='agent-message-input']"
+    And I press "Enter" key
+    Then I should see "RETURN_TO_THIS_CHAT" text in "[data-testid='assistant-message']" or its frames
+    When I click on a "wiki workspace" element with selector "div[data-testid^='workspace-']:has-text('wiki')"
+    Then I should see an "inactive agent" element with selector "[data-testid='workspace-agent'][data-active='false']"
+    When I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
+    Then I should see "RETURN_TO_THIS_CHAT" text in "[data-testid='assistant-message']" or its frames
+    When I click on a "tab list" element with selector "[data-testid='tab-list-button']"
+    Then I should see a "single open tab" element with selector "[data-testid^='tab-list-item-']:only-child"
+    And I should see an "other devices view" element with selector "[data-testid='conversation-history-otherDevices'][aria-pressed='true']"
+    When I click on an "all conversations view" element with selector "[data-testid='conversation-history-all']"
+    Then I should see "RETURN_TO_THIS_CHAT" text in "[data-testid='conversation-history']" or its frames
+
+  @agent @agentTabLanding
   Scenario: Closing the last tab opens a fresh conversation
     Given I click on a "tab list button" element with selector "[data-testid='tab-list-button']"
     And I should see a "tab list dropdown" element with selector "[data-testid='tab-list-dropdown']"

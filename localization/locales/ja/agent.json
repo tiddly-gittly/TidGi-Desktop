@@ -7,6 +7,7 @@
     "ConfirmPurge": "同期中のすべての端末からこの会話を完全に削除しますか？",
     "TrashTool": "ゴミ箱の会話を一覧表示、閲覧、復元、完全に削除します。明示的な依頼がある場合のみ purge を使用します。",
     "Title": "すべての会話",
+    "OtherDevices": "他のデバイスの会話",
     "Retry": "会話を読み込めませんでした。再試行",
     "Empty": "会話はまだありません",
     "Newer": "新しい会話",
@@ -660,7 +661,7 @@
     "AgentInboxPreviewChars": "会話参照のプレビュー文字数",
     "AgentInboxPreviewCharsDescription": "参照したメッセージごとに表示する最大文字数（1～1000）。変更は再起動後に適用されます。",
     "DefaultConversation": "このデバイスの既定の会話",
-    "DefaultConversationDescription": "タイトルで既存の会話を検索します。エージェントのワークスペースを開くとこの会話が表示されます。設定を消去すると毎回新しい会話を開きます。",
+    "DefaultConversationDescription": "エージェントのワークスペースでは一覧の先頭のタブを開きます。タブがない場合はこの会話を開き、未設定の場合は新しい会話を作成します。",
     "DefaultConversationError": "会話の設定を読み込むか保存できませんでした。再試行してください。",
     "DefaultConversationClear": "消去：新しい会話を開く"
   },

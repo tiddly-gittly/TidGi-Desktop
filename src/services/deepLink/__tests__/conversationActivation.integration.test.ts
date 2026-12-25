@@ -123,6 +123,7 @@ describe('explicit Wiki navigation versus device default activation', () => {
   });
 
   it('rechecks host intent when a link arrives during default-preference resolution', async () => {
+    renderer.tabs = [];
     preferenceGet.mockImplementationOnce(async () => {
       await service.openDeepLink('tidgi://agent?conversationId=linked');
       return 'device-default';
@@ -134,7 +135,7 @@ describe('explicit Wiki navigation versus device default activation', () => {
     expect(instances.createAgent).not.toHaveBeenCalled();
   });
 
-  it.each(['device-default', ''])('consumes a hot link to B once; next ordinary visit uses default %j', async defaultId => {
+  it.each(['device-default', ''])('consumes a hot link once; next visit uses the top tab regardless of default %j', async defaultId => {
     preferenceGet.mockResolvedValue(defaultId);
     // Agent is already mounted on A. No initialization or default activation runs for B.
     const subscription = watchExplicitConversationNavigation(() => false);
@@ -149,12 +150,12 @@ describe('explicit Wiki navigation versus device default activation', () => {
       subscription?.unsubscribe();
     }
     // Simulate leaving and ordinarily entering Agent again.
+    renderer.tabs[0].isPinned = true;
     await prepareAgentWorkspaceActivation()();
-    expect(renderer.activeTabId).toBe(defaultId ? 'preferred-tab' : 'new-default');
-    expect(renderer.setActiveTab).toHaveBeenLastCalledWith(defaultId ? 'preferred-tab' : 'new-default');
-    expect(renderer.addTab).toHaveBeenCalledTimes(defaultId ? 0 : 1);
-    expect(window.service.agentInstance.getOrCreateStartupDraft).toHaveBeenCalledTimes(defaultId ? 0 : 1);
-    if (!defaultId) expect(renderer.addTab).toHaveBeenCalledWith(TabType.CHAT, expect.objectContaining({ agentId: 'landing-draft' }));
+    expect(renderer.activeTabId).toBe('preferred-tab');
+    expect(preferenceGet).not.toHaveBeenCalled();
+    expect(renderer.addTab).not.toHaveBeenCalled();
+    expect(window.service.agentInstance.getOrCreateStartupDraft).not.toHaveBeenCalled();
   });
 
   it('replays a cold target to the mounted watcher without also opening the default', async () => {

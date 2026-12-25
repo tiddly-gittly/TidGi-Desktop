@@ -7,6 +7,7 @@
     "ConfirmPurge": "Permanently delete this conversation on all synced devices?",
     "TrashTool": "List, read, restore or permanently delete conversations in the trash. Use purge only when the user requests permanent deletion.",
     "Title": "All conversations",
+    "OtherDevices": "From other devices",
     "Retry": "Could not load conversations. Retry",
     "Empty": "No conversations yet",
     "Newer": "Newer",
@@ -643,7 +644,7 @@
     "AgentInboxPreviewChars": "Conversation reference preview length",
     "AgentInboxPreviewCharsDescription": "Maximum characters shown from each referenced message (1–1000). Changes apply after restarting.",
     "DefaultConversation": "Default conversation on this device",
-    "DefaultConversationDescription": "Search existing conversations by title. Open this conversation when entering the Agent workspace; clear to start a new conversation each time.",
+    "DefaultConversationDescription": "The Agent workspace opens the first tab in the list. With no tabs open, it opens this conversation or starts a new one if unset.",
     "DefaultConversationError": "Unable to load or save the conversation setting. Please try again.",
     "DefaultConversationClear": "Clear: open a new conversation"
   },

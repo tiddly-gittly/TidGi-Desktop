@@ -242,10 +242,14 @@ export class AgentBrowserService implements IAgentBrowserService {
     if (chats.length) {
       const agents = await this.dataSource!.getRepository(AgentInstanceEntity).find({
         where: { id: In(chats.map(tab => tab.agentId)) },
-        select: { id: true, name: true },
+        select: { id: true, name: true, startupDraft: true },
       });
-      const titles = new Map(agents.map(({ id, name }) => [id, name]));
-      for (const tab of chats) tab.title = titles.get(tab.agentId) ?? tab.title;
+      const conversations = new Map(agents.map(agent => [agent.id, agent]));
+      for (const tab of chats) {
+        const conversation = conversations.get(tab.agentId);
+        tab.title = conversation?.name ?? tab.title;
+        tab.startupDraft = conversation?.startupDraft;
+      }
     }
     return tabs;
   }

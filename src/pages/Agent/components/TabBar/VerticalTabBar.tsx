@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useTabStore } from '../../store/tabStore';
+import { tabsInDisplayOrder } from '../../store/tabStore/tabOrder';
 import { TabType } from '../../types/tab';
 import { groupScheduledTasksByAgentInstanceId } from './scheduledTaskPresentation';
 import { TabContextMenu } from './TabContextMenu';
@@ -75,12 +76,9 @@ export const VerticalTabBar = () => {
     return scheduledTasksByAgent.get(chatTab.agentId) ?? [];
   };
 
-  // Divide tabs into pinned and unpinned groups
-  const pinnedTabs = tabs.filter(tab => tab.isPinned);
-  const unpinnedTabs = tabs.filter(tab => !tab.isPinned);
-
-  // Keep non-NEW_TAB type tabs and sort by creation time (newest first)
-  const sortedUnpinnedTabs = unpinnedTabs.sort((a, b) => b.createdAt - a.createdAt);
+  const orderedTabs = tabsInDisplayOrder(tabs);
+  const pinnedTabs = orderedTabs.filter(tab => tab.isPinned);
+  const sortedUnpinnedTabs = orderedTabs.filter(tab => !tab.isPinned);
 
   return (
     <TabBarContainer>

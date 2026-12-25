@@ -301,6 +301,52 @@ describe('revisioned conversation directory paging', () => {
     }
   });
 
+  it('pages by creating device independently of the relay, current executor and later edits', async () => {
+    const conversationIds = ['remote-a', 'remote-b', 'local-a', 'ambiguous', 'conversation-00001'];
+    for (const id of conversationIds.slice(0, 4)) {
+      const local = id === 'local-a';
+      await insertConversationEventsIfAbsent(dataSource, [{
+        kind: 'metadataPatch',
+        eventId: id === 'remote-b' ? 'fork:phone-request:metadata' : `mobile-metadata:${id}`,
+        conversationId: id,
+        originNodeId: local ? 'desktop-node' : 'phone-peer',
+        originSequence: 1,
+        lamportClock: 1,
+        timestamp: 1,
+        patch: { definitionId: 'definition', title: id, executionPeerId: local ? 'phone-peer' : 'desktop-node' },
+      }]);
+      if (id === 'ambiguous') {
+        await insertConversationEventsIfAbsent(dataSource, [{
+          kind: 'metadataPatch',
+          eventId: 'second-root',
+          conversationId: id,
+          originNodeId: 'tablet-peer',
+          originSequence: 1,
+          lamportClock: 1,
+          timestamp: 1,
+          patch: { definitionId: 'definition', title: id },
+        }]);
+      }
+      await appendLocalConversationEvent(dataSource, {
+        kind: 'metadataPatch',
+        eventId: `rename:${id}`,
+        conversationId: id,
+        originNodeId: local ? 'phone-peer' : 'desktop-node',
+        timestamp: 2,
+        patch: { title: `Renamed ${id}` },
+      });
+    }
+    const options = { limit: 1, maxBytes: 65536, query: { conversationIds, createdOnOtherDevice: true } };
+    const first = await getConversationListPage(dataSource, 'desktop-node', options);
+    if (first.reset) throw new Error('unexpected reset');
+    expect(first).toMatchObject({ total: 2, items: [{ conversationId: 'remote-b' }] });
+    const next = { ...options, expectedRevision: first.revision, beforeCursor: first.endCursor };
+    await expect(getConversationListPage(dataSource, 'desktop-node', next)).resolves.toMatchObject({ total: 2, items: [{ conversationId: 'remote-a' }] });
+    await expect(getConversationListPage(dataSource, 'phone-peer', next)).resolves.toMatchObject({ reset: true });
+    await expect(getConversationListPage(dataSource, 'phone-peer', options)).resolves.toMatchObject({ total: 1, items: [{ conversationId: 'local-a' }] });
+    await expect(getConversationListPage(dataSource, 'desktop-node', { ...options, query: { conversationIds } })).resolves.toMatchObject({ total: 5 });
+  });
+
   it.each(['message', 'rename', 'remote'] as const)('hides a startup draft until its first %s change, then syncs its lifecycle', async change => {
     const conversationId = `startup-${change}`;
     const originNodeId = 'desktop-node';

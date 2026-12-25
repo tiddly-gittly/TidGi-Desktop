@@ -158,7 +158,7 @@ import * as conversationMessageQueries from './conversationMessageQueries';
 import * as conversationMessageWindowQueries from './conversationMessageWindowQueries';
 import * as conversationTimelineQueries from './conversationTimelineQueries';
 import { generateConversationTitle, writeConversationTitle } from './conversationTitle';
-import type { IAgentInstanceService, RendererAgentRunResult } from './interface';
+import type { DesktopConversationListOptions, IAgentInstanceService, RendererAgentRunResult } from './interface';
 import { MemeLoopDesktopRuntime, resolveDesktopAgentDefinition } from './runtime/runtime';
 import { createAgentDeviceRpcPendingUserMessage } from './runtime/userMessage';
 import { createWorkflowKnowledge } from './runtime/workflowKnowledge';
@@ -1074,7 +1074,7 @@ export class AgentInstanceService implements IAgentInstanceService {
       this.openingDraft = undefined;
     });
     const draft = await this.openingDraft;
-    if (sourceWikiId) await this.saveConversationWorkspace(draft.id, sourceWikiId, 'landing');
+    if (sourceWikiId) await this.setConversationWorkspace(draft.id, sourceWikiId, 'landing');
     return draft;
   }
 
@@ -1231,7 +1231,7 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async getAgentConversationListPage(
     localNodeId: string,
-    options: GetConversationListPageOptions,
+    options: DesktopConversationListOptions,
   ): Promise<ConversationListPage> {
     this.ensureRepositories();
     return conversationListQueries.getConversationListPage(this.dataSource!, localNodeId, options);
@@ -1665,11 +1665,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     return (await this.dataSource!.getRepository(ConversationWorkspaceChoiceEntity).findOne({ where: { conversationId } }))?.workspaceId;
   }
 
-  public setConversationWorkspace(conversationId: string, workspaceId: string | null, source: 'manual' | 'initial' = 'manual'): Promise<string | null> {
-    return this.saveConversationWorkspace(conversationId, workspaceId, source);
-  }
-
-  private async saveConversationWorkspace(conversationId: string, workspaceId: string | null, source: 'manual' | 'initial' | 'landing'): Promise<string | null> {
+  public async setConversationWorkspace(conversationId: string, workspaceId: string | null, source: 'manual' | 'initial' | 'landing' = 'manual'): Promise<string | null> {
     this.ensureRepositories();
     if (workspaceId !== null) {
       const workspace = await this.workspaceService.get(workspaceId);

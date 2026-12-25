@@ -17,49 +17,16 @@ export const initializeActionsMiddleware: StateCreator<
    * This should be called when the application starts
    */
   initialize: async () => {
-    try {
-      // Clean up old subscription if it exists
-      const state = get();
-      if (state._tabsSubscription$) {
-        state._tabsSubscription$.unsubscribe();
-      }
-
-      // Get closed tabs
-      const closedTabs = await window.service.agentBrowser.getClosedTabs();
-
-      // Initialize tabs and subscribe to tabs$ stream for real-time updates
-      await window.service.agentBrowser.updateTabsObservable();
-      const tabs = await window.service.agentBrowser.getAllTabs();
-      const activeTab = tabs.find(tab => tab.state === TabState.ACTIVE);
-
-      // Create subscription to tabs$ stream
-      const tabsSubscription$ = window.observables.agentBrowser.tabs$.subscribe(tabs => {
-        const activeTab = tabs.find(tab => tab.state === TabState.ACTIVE);
-
-        set({
-          tabs,
-          activeTabId: activeTab?.id || null,
-        });
-      });
-
-      // Update store state
-      set({
-        tabs,
-        activeTabId: activeTab?.id || null,
-        closedTabs,
-        initialized: true,
-        _tabsSubscription$: tabsSubscription$,
-      });
-    } catch (error) {
-      console.error('Failed to initialize tab store:', error);
-
-      // Set empty state on initialization failure to prevent UI errors
-      set({
-        tabs: [],
-        activeTabId: null,
-        closedTabs: [],
-        initialized: true,
-      });
-    }
+    // A failed read isn't an empty workspace. Let the initializer log and skip activation.
+    const closedTabs = await window.service.agentBrowser.getClosedTabs();
+    await window.service.agentBrowser.updateTabsObservable();
+    const tabs = await window.service.agentBrowser.getAllTabs();
+    const activeId = (items: TabsState['tabs']) => items.find(tab => tab.state === TabState.ACTIVE)?.id ?? null;
+    get()._tabsSubscription$?.unsubscribe();
+    set({ tabs, activeTabId: activeId(tabs), closedTabs, initialized: true });
+    const subscription = window.observables.agentBrowser.tabs$.subscribe(items => {
+      set({ tabs: items, activeTabId: activeId(items) });
+    });
+    set({ _tabsSubscription$: subscription });
   },
 });

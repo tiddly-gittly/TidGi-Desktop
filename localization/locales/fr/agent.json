@@ -7,6 +7,7 @@
     "ConfirmPurge": "Supprimer définitivement cette conversation sur tous les appareils synchronisés ?",
     "TrashTool": "Lister, lire, restaurer ou supprimer les conversations de la corbeille. Utiliser purge sur demande explicite.",
     "Title": "Toutes les conversations",
+    "OtherDevices": "Autres appareils",
     "Retry": "Chargement impossible. Réessayer",
     "Empty": "Aucune conversation",
     "Newer": "Plus récentes",
@@ -659,7 +660,7 @@
     "AgentInboxPreviewChars": "Longueur de l’aperçu des références de conversation",
     "AgentInboxPreviewCharsDescription": "Nombre maximal de caractères affichés par message référencé (1–1000). Les modifications prennent effet après redémarrage.",
     "DefaultConversation": "Conversation par défaut sur cet appareil",
-    "DefaultConversationDescription": "Recherchez une conversation par titre. Elle sera ouverte en entrant dans l’espace Agent. Effacez ce choix pour démarrer une nouvelle conversation.",
+    "DefaultConversationDescription": "L’espace Agent ouvre le premier onglet de la liste. Sans onglet, il ouvre cette conversation ou en crée une si aucun choix n’est défini.",
     "DefaultConversationError": "Impossible de charger ou enregistrer ce réglage. Réessayez.",
     "DefaultConversationClear": "Effacer : ouvrir une nouvelle conversation"
   },

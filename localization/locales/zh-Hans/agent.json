@@ -7,6 +7,7 @@
     "ConfirmPurge": "彻底删除这条会话？此操作会同步至所有关联设备，删除后无法恢复。",
     "TrashTool": "查看、读取、恢复或彻底删除回收站中的会话。仅在用户明确要求彻底删除时使用 purge。",
     "Title": "全部会话",
+    "OtherDevices": "其他设备的会话",
     "Retry": "无法加载会话，重试",
     "Empty": "暂无会话",
     "Newer": "较新",
@@ -644,7 +645,7 @@
     "AgentInboxPreviewChars": "会话引用预览长度",
     "AgentInboxPreviewCharsDescription": "每条引用消息显示的最多字符数（1–1000）。重启后生效。",
     "DefaultConversation": "本设备默认对话",
-    "DefaultConversationDescription": "按标题搜索现有对话。进入智能体工作区时打开此对话；清空后每次打开全新对话。",
+    "DefaultConversationDescription": "进入智能体工作区时打开列表中的首个标签。没有标签时打开此对话；未设置则新建对话。",
     "DefaultConversationError": "无法读取或保存对话设置，请重试。",
     "DefaultConversationClear": "清空：打开全新对话"
   },

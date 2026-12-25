@@ -70,6 +70,24 @@ describe('new chat tab entry points', () => {
       expect(addTab).toHaveBeenCalledWith(TabType.EDIT_AGENT_DEFINITION, { agentDefId: 'custom-assistant' });
     });
   });
+  it('keeps local history and the trash accessible beside synced conversations', async () => {
+    render(<TabListDropdown />);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('tab-list-button'));
+    const options = { limit: 20, maxBytes: 256 * 1024 };
+    await waitFor(() => {
+      expect(listConversations).toHaveBeenLastCalledWith('desktop', { ...options, query: { createdOnOtherDevice: true } });
+    });
+    await user.click(screen.getByTestId('conversation-history-all'));
+    await waitFor(() => {
+      expect(listConversations).toHaveBeenLastCalledWith('desktop', options);
+    });
+    await user.click(screen.getByTestId('conversation-history-trash'));
+    await waitFor(() => {
+      expect(listConversations).toHaveBeenLastCalledWith('desktop', { ...options, query: { scope: 'trash' } });
+    });
+    expect(addTab).not.toHaveBeenCalled();
+  });
   it('updates an already open history after sync without creating a tab until clicked', async () => {
     render(<TabListDropdown />);
     const user = userEvent.setup();

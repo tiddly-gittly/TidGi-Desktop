@@ -49,6 +49,8 @@ export interface IWebTab extends ITab {
 export interface IChatTab extends ITab {
   type: TabType.CHAT;
   agentId?: string;
+  /** Projected from the conversation, not persisted as a tab preference. */
+  startupDraft?: boolean;
   agentDefId?: string;
   /** Initial message to send when tab is created (e.g., from wiki selection) */
   initialMessage?: string;

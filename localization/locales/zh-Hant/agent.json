@@ -7,6 +7,7 @@
     "ConfirmPurge": "確定在所有同步裝置上永久刪除此對話？",
     "TrashTool": "列出、讀取、還原或永久刪除資源回收筒中的對話。僅在使用者明確要求時使用 purge。",
     "Title": "全部對話",
+    "OtherDevices": "其他裝置的對話",
     "Retry": "無法載入對話，重試",
     "Empty": "尚無對話",
     "Newer": "較新",
@@ -643,7 +644,7 @@
     "AgentInboxPreviewChars": "對話引用預覽長度",
     "AgentInboxPreviewCharsDescription": "每則引用訊息顯示的最多字元數（1–1000）。重新啟動後生效。",
     "DefaultConversation": "本裝置預設對話",
-    "DefaultConversationDescription": "依標題搜尋現有對話。進入智慧體工作區時開啟此對話；清空後每次開啟全新對話。",
+    "DefaultConversationDescription": "進入智慧體工作區時開啟清單中的第一個分頁。沒有分頁時開啟此對話；未設定則建立新對話。",
     "DefaultConversationError": "無法讀取或儲存對話設定，請重試。",
     "DefaultConversationClear": "清空：開啟全新對話"
   },
