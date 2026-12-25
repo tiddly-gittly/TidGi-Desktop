@@ -1,12 +1,13 @@
 import { DESKTOP_ATTACHMENT_UPLOAD_LIMITS } from '@/constants/agentAttachments';
 // @vitest-environment node
 import { createHash, randomUUID } from 'node:crypto';
-import { link, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { attachmentFileSnapshot, openAttachmentFile } from '../attachmentFile';
 import { DesktopAttachmentUploadStore } from '../attachmentUploadStore';
 import { saveArtifactToDisk } from '../saveArtifactToDisk';
 
@@ -44,12 +45,30 @@ describe('DesktopAttachmentUploadStore', () => {
     expect(await readdir(path.join(directory, 'staging'))).toEqual([]);
   });
 
-  it('rejects out-of-workspace paths, hard links and cancellation without publishing', async () => {
+  it.each(['read', 'touch'] as const)('rejects a same-size replacement of an open attachment during %s', async access => {
+    const filename = path.join(directory, 'report.txt');
+    await writeFile(filename, 'original');
+    const handle = (await openAttachmentFile(filename, access))!;
+    try {
+      const initial = await attachmentFileSnapshot(handle, filename);
+      expect(initial).toBeDefined();
+      await rename(filename, path.join(directory, 'previous.txt'));
+      await writeFile(filename, 'modified');
+      expect(await attachmentFileSnapshot(handle, filename)).toBeUndefined();
+      expect(await attachmentFileSnapshot(handle, filename, initial)).toBeUndefined();
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it('rejects out-of-workspace paths, redirected directories, hard links and cancellation without publishing', async () => {
     const root = path.join(directory, 'workspace');
     await mkdir(root);
     const outside = path.join(directory, 'outside.txt');
     await writeFile(outside, 'outside');
     await link(outside, path.join(root, 'link'));
+    await symlink(directory, path.join(root, 'redirected'), 'junction');
+    await expect(store.importArtifact(root, 'redirected/outside.txt')).rejects.toThrow('artifact_symlink_forbidden');
     await expect(store.importArtifact(root, '../outside.txt')).rejects.toThrow('outside_workspace');
     await expect(store.importArtifact(root, 'link')).rejects.toThrow('invalid_artifact_file');
     await expect(store.importArtifact(root, 'link', AbortSignal.abort())).rejects.toThrow();

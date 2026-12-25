@@ -1,6 +1,7 @@
-import { type BigIntStats, constants } from 'node:fs';
-import { lstat, mkdir, open, opendir, realpath, unlink, writeFile } from 'node:fs/promises';
+import type { BigIntStats } from 'node:fs';
+import { lstat, mkdir, opendir, realpath, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { attachmentFileSnapshot, openAttachmentFile } from './attachmentFile';
 
 export interface AttachmentCacheCleanupResult {
   removedCount: number;
@@ -79,16 +80,16 @@ export class AttachmentDownloadCache {
   private async inspect(digest: string, usedAt?: Date): Promise<CacheEntry | undefined> {
     const { marker } = this.paths(digest);
     try {
-      const file = await lstat(marker, { bigint: true });
-      if (!file.isFile() || file.nlink !== 1n || file.size > 512n) return;
-      const identity = await this.identity(digest);
-      if (!identity || file.size !== BigInt(identity.receipt.length)) return;
-      const handle = await open(marker, (usedAt ? constants.O_RDWR : constants.O_RDONLY) | (constants.O_NOFOLLOW ?? 0));
+      const handle = await openAttachmentFile(marker, usedAt ? 'touch' : 'read');
+      if (!handle) return;
       try {
-        if (fileId(await handle.stat({ bigint: true })) !== fileId(file)) return;
+        const file = await attachmentFileSnapshot(handle, marker);
+        if (!file || file.size > 512n) return;
+        const identity = await this.identity(digest);
+        if (!identity || file.size !== BigInt(identity.receipt.length)) return;
         const buffer = Buffer.alloc(identity.receipt.length);
-        await handle.read(buffer, 0, buffer.length, 0);
-        if (buffer.toString() !== identity.receipt) return;
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+        if (bytesRead !== buffer.length || buffer.toString() !== identity.receipt || !await attachmentFileSnapshot(handle, marker, file)) return;
         if (usedAt) await handle.utimes(usedAt, usedAt);
         return { size: identity.size, lastUsed: Number(file.mtimeMs) };
       } finally {

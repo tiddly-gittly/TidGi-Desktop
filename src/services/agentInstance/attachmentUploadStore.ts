@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { AttachmentReference } from 'memeloop';
 import { CONVERSATION_EVENT_LIMITS } from 'memeloop/conversation';
 import { type AttachmentCacheCleanupResult, AttachmentDownloadCache } from './attachmentDownloadCache';
+import { attachmentFileSnapshot, openAttachmentFile } from './attachmentFile';
 import { type BeginDesktopAttachmentUploadInput, type DesktopAttachmentUploadScope, type WriteDesktopAttachmentChunkInput } from './attachmentUploadProtocol';
 
 export type { AttachmentCacheCleanupResult } from './attachmentDownloadCache';
@@ -113,32 +114,23 @@ export class DesktopAttachmentUploadStore {
       throw new Error('artifact_outside_workspace');
     }
     const base = await realpath(root);
-    let source = base;
-    for (const segment of relative.split(path.sep)) {
-      source = path.join(source, segment);
-      if ((await lstat(source)).isSymbolicLink()) throw new Error('artifact_symlink_forbidden');
-    }
-    const initial = await lstat(source, { bigint: true });
-    if (!initial.isFile() || initial.nlink !== 1n || initial.size < 1n || initial.size > BigInt(CONVERSATION_EVENT_LIMITS.attachmentBytes)) {
-      throw new Error('invalid_artifact_file');
+    const source = path.join(base, relative);
+    let parent = base;
+    for (const segment of relative.split(path.sep).slice(0, -1)) {
+      parent = path.join(parent, segment);
+      if (!(await lstat(parent)).isDirectory()) throw new Error('artifact_symlink_forbidden');
     }
     const filename = path.basename(source);
     assertText(filename, 'filename', DESKTOP_ATTACHMENT_UPLOAD_LIMITS.filenameBytes);
     const mimeType = artifactMimeTypes.get(path.extname(filename).toLowerCase()) ?? 'application/octet-stream';
     await this.initialize();
     const temporary = path.join(this.temporaryDirectory, `${randomUUID()}.part`);
-    const handle = await open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const handle = await openAttachmentFile(source, 'read');
+    if (!handle) throw new Error('invalid_artifact_file');
     try {
-      const checkSource = async () => {
-        const info = await handle.stat({ bigint: true });
-        if (
-          info.dev !== initial.dev || info.ino !== initial.ino || info.size !== initial.size ||
-          info.ctimeNs !== initial.ctimeNs || info.mtimeNs !== initial.mtimeNs || path.relative(base, await realpath(source)) !== relative
-        ) {
-          throw new Error('artifact_source_changed');
-        }
-      };
-      await checkSource();
+      const initial = await attachmentFileSnapshot(handle, source);
+      if (!initial || initial.size < 1n || initial.size > BigInt(CONVERSATION_EVENT_LIMITS.attachmentBytes)) throw new Error('invalid_artifact_file');
+      if (path.relative(base, await realpath(source)) !== relative) throw new Error('artifact_source_changed');
       const hash = createHash('sha256');
       const size = Number(initial.size);
       const output = await open(temporary, 'wx', 0o600);
@@ -156,7 +148,9 @@ export class DesktopAttachmentUploadStore {
       } finally {
         await output.close();
       }
-      await checkSource();
+      if (!await attachmentFileSnapshot(handle, source, initial) || path.relative(base, await realpath(source)) !== relative) {
+        throw new Error('artifact_source_changed');
+      }
       signal?.throwIfAborted();
       const digest = hash.digest('hex');
       const reference = { filename, mimeType, size, contentHash: `sha256:${digest}` };
