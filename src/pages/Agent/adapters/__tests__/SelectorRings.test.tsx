@@ -1,8 +1,9 @@
 import { arcGeometry, ComposerSelector as SharedComposerSelector, pickerGeometry, SelectorRings } from '@memeloop/react-ui/agent';
+import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
-import { NEVER } from 'rxjs';
+import { NEVER, Subject } from 'rxjs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComposerSelector } from '../components/ComposerSelector';
 import { ExecutionTargetAutocomplete } from '../components/ExecutionTargetAutocomplete';
@@ -54,16 +55,22 @@ describe('Composer wheel picker', () => {
     };
   });
 
-  it.each([true, false])('searches distinct workflows and uses the prompt switch transaction (rings: %s)', async rings => {
+  it.each([true, false])('searches distinct workflows and switches only the script, preserving identity and prompts (rings: %s)', async rings => {
+    const workflowChanged$ = new Subject<string>();
+    const draft = { key: 'a', definitionId: 'first', assistant: 'First', scriptName: 'Draft' };
+    const review = { key: 'b', definitionId: 'second', assistant: 'Second', scriptName: 'Review' };
+    const getWorkflowChoices = vi.fn<IAgentDefinitionService['getWorkflowChoices']>()
+      .mockResolvedValueOnce([draft, review, { ...review, definitionId: 'copy', scriptName: 'Review copy' }])
+      .mockResolvedValue([{ ...review, definitionId: 'first', current: true }, { ...draft, restoreBase: true }]);
+    const selectWorkflow = vi.fn<IAgentDefinitionService['selectWorkflow']>(async request => {
+      workflowChanged$.next(request.expectedDefinitionId);
+    });
+    const updateAgentDef = vi.fn();
     const switchChatAssistant = vi.fn().mockResolvedValue({});
-    const getWorkflowChoices = vi.fn().mockResolvedValue([
-      { key: 'a', definitionId: 'first', assistant: 'First', scriptName: 'Draft' },
-      { key: 'b', definitionId: 'second', assistant: 'Second', scriptName: 'Review' },
-    ]);
     const { service, observables } = window;
     Object.assign(window, {
-      service: { agentDefinition: { getWorkflowChoices }, agentBrowser: { switchChatAssistant } },
-      observables: { agentDefinition: { workflowChanged$: NEVER } },
+      service: { agentDefinition: { getWorkflowChoices, selectWorkflow, updateAgentDef }, agentBrowser: { switchChatAssistant } },
+      observables: { agentDefinition: { workflowChanged$ } },
     });
     try {
       const user = userEvent.setup();
@@ -75,17 +82,27 @@ describe('Composer wheel picker', () => {
       await user.type(field, 'review');
       const results = document.getElementById(field.getAttribute('aria-controls')!);
       expect(results).toHaveTextContent('Review');
+      expect(results).not.toHaveTextContent('Review copy');
       expect(results).not.toHaveTextContent('Second');
+      expect(selectWorkflow).not.toHaveBeenCalled();
       await user.keyboard('{Enter}');
       await waitFor(() => {
-        expect(switchChatAssistant).toHaveBeenCalledWith({
-          tabId: 'tab',
-          expectedConversationId: 'existing',
-          expectedDefinitionId: 'first',
-          definitionId: 'second',
-          workflow: { currentKey: 'a', targetKey: 'b', scope: { workspaceId: 'wiki' } },
-        });
+        expect(field).toHaveValue('Review');
       });
+      expect(selectWorkflow).toHaveBeenCalledExactlyOnceWith({
+        tabId: 'tab',
+        conversationId: 'existing',
+        expectedDefinitionId: 'first',
+        targetDefinitionId: 'second',
+        workspaceId: 'wiki',
+        workspaceName: undefined,
+        currentKey: 'a',
+        targetKey: 'b',
+      });
+      expect(getWorkflowChoices).toHaveBeenCalledTimes(2);
+      expect(getWorkflowChoices).toHaveBeenLastCalledWith('existing', 'first');
+      expect(switchChatAssistant).not.toHaveBeenCalled();
+      expect(updateAgentDef).not.toHaveBeenCalled();
     } finally {
       Object.assign(window, { service, observables });
     }
