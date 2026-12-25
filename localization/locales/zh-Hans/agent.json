@@ -14,16 +14,12 @@
     "Older": "较早"
   },
   "LoopScript": {
-    "Title": "执行脚本",
-    "Description": "使用 JavaScript（.mjs）自定义智能体循环。保存后，这份源码会以你的账户权限在本机执行。",
-    "Family": "循环",
-    "ToolLoop": "工具调用",
-    "AgentLoop": "子智能体",
+    "Description": "使用 JavaScript 自定义工作流。保存后，代码可在本机以你的账户权限运行。请只保存你信任的代码。",
     "Source": "JavaScript 源码",
-    "Metadata": "循环配置（JSON）",
-    "InvalidMetadata": "请使用 JSON 对象填写循环配置。",
-    "Save": "保存脚本",
-    "Saved": "脚本已保存，将用于下一轮运行。"
+    "Metadata": "工作流设置（JSON）",
+    "InvalidMetadata": "请使用 JSON 对象填写工作流设置。",
+    "Save": "保存工作流",
+    "Saved": "工作流已保存，下次运行时生效。"
   },
   "agent": {
     "run": {
@@ -193,6 +189,10 @@
     "Message": {
       "AttachmentAlt": "附件",
       "AttachmentLoadFailed": "无法加载附件预览。",
+      "SaveAttachment": "保存附件",
+      "SavingAttachment": "正在保存…",
+      "RetryAttachment": "重试",
+      "AttachmentSaveFailed": "无法保存附件。",
       "NoDetails": "没有可用的详细内容。",
       "LoadDetails": "加载详细内容",
       "ReloadDetails": "重新加载详细内容",
@@ -549,9 +549,9 @@
     "FailedToClearAIConfig": "清除所选 AI 模型失败",
     "FailedToLoadProviderCatalog": "加载提供商模型目录失败",
     "FailedToSaveModelParameters": "保存模型参数失败",
-    "FailedToLoadFrameworkConfig": "加载智能体框架设置失败",
-    "FailedToUpdateFrameworkConfig": "保存智能体框架设置失败",
-    "FailedToClearFrameworkConfig": "清除智能体框架设置失败",
+    "FailedToLoadFrameworkConfig": "加载工作流设置失败",
+    "FailedToUpdateFrameworkConfig": "保存工作流设置失败",
+    "FailedToClearFrameworkConfig": "清除工作流设置失败",
     "FailedToSaveSettings": "无法保存设置",
     "FailedToUpdateModel": "无法更新模型",
     "FailedToUpdateProviderStatus": "无法更新提供商状态",
@@ -791,6 +791,7 @@
       "spawnAgent": "启动子智能体",
       "summary": "总结任务",
       "toc": "查看 Wiki 目录",
+      "submitArtifact": "发送回复附件",
       "updateAvatar": "更新头像",
       "updateConversationIdentity": "设置会话标题和简称",
       "wiki_plugin_guide": "查阅 Wiki 插件指南",
@@ -833,7 +834,7 @@
     "AlarmClock": {
       "ActiveHoursEndDescription": "HH:MM；跳过此时间之后的运行。",
       "ActiveHoursStartDescription": "HH:MM；跳过此时间之前的运行。",
-      "AlarmDescription": "设置一次性唤醒并暂时退出对话循环。重复任务请使用 Cron 计划。",
+      "AlarmDescription": "设置一次性唤醒，在此之前暂停工作流。重复任务请使用 Cron 计划。",
       "EnabledDescription": "启用或停用任务，而不删除任务。",
       "EnabledTitle": "启用",
       "KindDescription": "“at”在 ISO 日期时间运行一次；“cron”定义重复计划。",
@@ -1203,7 +1204,7 @@
   "Tool": {
     "AlarmClock": {
       "ActiveTasks": "活跃计划任务：\n{{summary}}",
-      "AlarmSet": "已设置在 {{wakeAtISO}}（{{delaySeconds}} 秒后）唤醒。现在退出循环，届时继续运行。",
+      "AlarmSet": "已设置在 {{wakeAtISO}}（{{delaySeconds}} 秒后）唤醒。工作流现在暂停，届时继续运行。",
       "NoActiveTasks": "没有活跃计划任务。",
       "TaskCreated": "已创建计划任务（ID：{{taskId}}）。下次运行：{{nextRun}}。",
       "TaskRemoved": "已删除计划任务 {{taskId}}。",

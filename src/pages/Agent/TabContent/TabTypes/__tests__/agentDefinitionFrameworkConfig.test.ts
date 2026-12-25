@@ -22,6 +22,19 @@ const definition = (): AgentDefinition => ({
 });
 
 describe('agent definition framework config editing', () => {
+  it('keeps named prompt trees and settings separate from Desktop tool exclusions', () => {
+    const current = definition();
+    const config = {
+      ...current.agentFrameworkConfig!,
+      settings: { review: true },
+      promptTrees: { review: [{ id: 'custom', text: 'My own review rules' }] },
+      disabledTools: ['wikiSearch'],
+    };
+    const editable = createEditableAgentFrameworkConfig({ ...current, agentFrameworkConfig: config });
+    expect(editable).toMatchObject({ settings: config.settings, promptTrees: config.promptTrees, prompts: config.prompts, disabledTools: ['wikiSearch'] });
+    expect(editable.plugins.find(plugin => plugin.toolId === 'wikiSearch')?.enabled).toBe(false);
+  });
+
   it('materializes host tools while retaining configured parameters', () => {
     const editable = createEditableAgentFrameworkConfig(definition());
     const wikiSearch = editable.plugins?.find(plugin => plugin.toolId === 'wikiSearch');

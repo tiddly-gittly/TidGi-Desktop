@@ -6,6 +6,7 @@ import { sectionById } from '@services/preferences/definitions/registry';
 import type { ICustomSectionProps } from '@services/preferences/definitions/types';
 import { type ComponentType, lazy, type LazyExoticComponent, Suspense } from 'react';
 import { registerCustomComponent } from './customComponentRegistry';
+import { ClearAttachmentCacheItem } from './customItems/ClearAttachmentCacheItem';
 import { DeveloperDiagPanelItem, DeveloperExternalApiItem, DeveloperLogViewerItem, DeveloperMcpVsCodeUrlItem } from './customItems/DeveloperToolsItems';
 import { DeviceNetworkPanelItem } from './customItems/DeviceNetworkItems';
 import { LanguageSelectorItem } from './customItems/LanguageSelectorItem';
@@ -60,6 +61,7 @@ export function registerCustomSections(): void {
   registerCustomComponent('developers.mcpVsCodeUrl', DeveloperMcpVsCodeUrlItem);
   registerCustomComponent('developers.externalApi', DeveloperExternalApiItem);
   registerCustomComponent('devices.pairing', DeviceNetworkPanelItem);
+  registerCustomComponent('devices.clearAttachmentCache', ClearAttachmentCacheItem);
   registerCustomComponent('sync.tokenForm', SyncTokenFormItem);
   registerCustomComponent('sync.interval', SyncIntervalItem);
   registerCustomComponent('sync.aiTimeout', SyncAiTimeoutItem);

@@ -1,13 +1,14 @@
 import { DESKTOP_ATTACHMENT_UPLOAD_LIMITS } from '@/constants/agentAttachments';
 // @vitest-environment node
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { DesktopAttachmentUploadStore } from '../attachmentUploadStore';
+import { saveArtifactToDisk } from '../saveArtifactToDisk';
 
 const bytes = (...values: number[]) => Uint8Array.from(values);
 const digest = (data: Uint8Array): string => `sha256:${createHash('sha256').update(data).digest('hex')}`;
@@ -25,6 +26,34 @@ describe('DesktopAttachmentUploadStore', () => {
   afterEach(async () => {
     await store.dispose();
     await rm(directory, { recursive: true, force: true });
+  });
+
+  it('publishes a workspace report in chunks and verifies it before replacing a saved file', async () => {
+    const data = Buffer.alloc(DESKTOP_ATTACHMENT_UPLOAD_LIMITS.chunkBytes + 123, 97);
+    await writeFile(path.join(directory, 'report.html'), data);
+    const ref = await store.importArtifact(directory, 'report.html');
+    expect(ref).toEqual({ filename: 'report.html', mimeType: 'text/html', contentHash: digest(data), size: data.length });
+    const source = (await store.getLocalPath(ref.contentHash))!;
+    const target = path.join(directory, 'download.html');
+    const { signal } = new AbortController();
+    await writeFile(target, 'prior report');
+    await expect(saveArtifactToDisk(source, target, { ...ref, contentHash: digest(bytes(1)) }, signal)).rejects.toThrow('hash_mismatch');
+    expect(await readFile(target, 'utf8')).toBe('prior report');
+    await saveArtifactToDisk(source, target, ref, signal);
+    expect(digest(await readFile(target))).toBe(ref.contentHash);
+    expect(await readdir(path.join(directory, 'staging'))).toEqual([]);
+  });
+
+  it('rejects out-of-workspace paths, hard links and cancellation without publishing', async () => {
+    const root = path.join(directory, 'workspace');
+    await mkdir(root);
+    const outside = path.join(directory, 'outside.txt');
+    await writeFile(outside, 'outside');
+    await link(outside, path.join(root, 'link'));
+    await expect(store.importArtifact(root, '../outside.txt')).rejects.toThrow('outside_workspace');
+    await expect(store.importArtifact(root, 'link')).rejects.toThrow('invalid_artifact_file');
+    await expect(store.importArtifact(root, 'link', AbortSignal.abort())).rejects.toThrow();
+    expect(await readdir(path.join(directory, 'blobs'))).toEqual([]);
   });
 
   it('commits contiguous chunks and exposes only bounded ranges', async () => {

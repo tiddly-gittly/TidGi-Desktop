@@ -14,6 +14,14 @@ export interface AgentTemplateTiddlerSource {
 
 export type AgentTemplateSource = () => Promise<AgentTemplateTiddlerSource[]>;
 
+export interface AgentLoopScriptInput {
+  id: string;
+  source: string;
+  metadata?: Record<string, unknown>;
+  /** Compatibility with callers that still specify the host for an inline script. */
+  loopId?: string;
+}
+
 export interface WikiWorkflowInfo {
   workspaceId: string;
   workspaceName: string;
@@ -39,6 +47,12 @@ export interface WikiWorkflowSelection {
   targetKey: string;
 }
 
+export interface DefinitionWorkflowSelection extends WikiWorkflowSelection {
+  /** The source of the script, not the new identity of the conversation. */
+  targetDefinitionId: string;
+  workspaceName?: string;
+}
+
 export interface WorkflowChoice {
   key: string;
   definitionId: string;
@@ -62,12 +76,13 @@ export interface IAgentDefinitionService {
   configureTemplateSource(source: AgentTemplateSource): void;
   createAgentDef(agent: AgentDefinition): Promise<AgentDefinition>;
   updateAgentDef(agent: Partial<AgentDefinition> & { id: string }): Promise<AgentDefinition>;
-  saveAgentLoopScript(input: { id: string; loopId: string; source: string; metadata?: Record<string, unknown> }): Promise<AgentDefinition>;
+  saveAgentLoopScript(input: AgentLoopScriptInput): Promise<AgentDefinition>;
   getLoopScriptPolicy(purpose?: 'runtime' | 'preferences'): AgentLoopScriptPolicy;
   /** Main process only. These profiles may include approved inline source. */
   getWorkflowPreferenceProfiles(): Promise<Array<{ definition: AgentDefinition; wikiName?: string }>>;
   getAgentDefs(): Promise<AgentDefinition[]>;
   getWorkflowChoices(conversationId: string, expectedDefinitionId: string): Promise<WorkflowChoice[]>;
+  selectWorkflow(request: DefinitionWorkflowSelection): Promise<void>;
   selectWikiWorkflow(request: WikiWorkflowSelection): Promise<boolean>;
   hasLocalWikiWorkflow(conversationId: string, expectedDefinitionId: string): Promise<boolean>;
   getAgentDef(id?: string, conversationId?: string): Promise<AgentDefinition | undefined>;
@@ -86,6 +101,7 @@ export const AgentDefinitionServiceIPCDescriptor = {
     saveAgentLoopScript: ProxyPropertyType.Function,
     getAgentDefs: ProxyPropertyType.Function,
     getWorkflowChoices: ProxyPropertyType.Function,
+    selectWorkflow: ProxyPropertyType.Function,
     selectWikiWorkflow: ProxyPropertyType.Function,
     hasLocalWikiWorkflow: ProxyPropertyType.Function,
     getAgentDef: ProxyPropertyType.Function,

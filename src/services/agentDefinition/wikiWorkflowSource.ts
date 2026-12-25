@@ -5,7 +5,17 @@ import { digestNormalizedScript, normalizeScript } from 'memeloop';
 import { createHash } from 'node:crypto';
 import type { WikiWorkflowInfo, WorkflowScope } from './interface';
 
-export interface WikiOffering {
+/** The existing local binding table stores either Wiki consent (legacy shape)
+ * or an exact reference to an independently approved local definition. */
+export type WikiOffering = WikiScriptOffering | DefinitionScriptBinding;
+
+export interface DefinitionScriptBinding {
+  profileId: string;
+  key: string;
+  label: string;
+}
+
+export interface WikiScriptOffering {
   key: string;
   identity: string;
   label: string;
@@ -35,7 +45,7 @@ async function* declarations(wiki: WikiReader, workspaceId: string, onlyTitle?: 
 }
 
 /** Resolve effective TW fields (including local overrides), never modules, rendered text or paths. */
-export async function* scanWikiOfferings(wiki: WikiReader, scope: WorkflowScope, onlyTitle?: string): AsyncGenerator<WikiOffering> {
+export async function* scanWikiOfferings(wiki: WikiReader, scope: WorkflowScope, onlyTitle?: string): AsyncGenerator<WikiScriptOffering> {
   const { workspaceId, workspaceName } = scope;
   if (!workspaceId || !workspaceName) return;
   const fields = async (title: string): Promise<Fields> => {

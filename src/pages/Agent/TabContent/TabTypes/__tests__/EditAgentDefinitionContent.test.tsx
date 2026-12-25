@@ -358,8 +358,12 @@ describe('EditAgentDefinitionContent', () => {
     });
   });
 
-  it('applies source explicitly and keeps subsequent preview autosaves on that source', async () => {
+  it.each(['agent-tool-loop', undefined])('loads and explicitly saves a workflow for an identity with loopId %s', async loopId => {
+    mockGetAgentDef.mockResolvedValue({ ...mockAgentDefinition, loopId });
     await renderComponent();
+    await waitFor(() => {
+      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('agent-tool-loop');
+    });
     const source = 'export default function run(ctx) { ctx.finish("scripted"); }';
     fireEvent.change(screen.getByLabelText('LoopScript.Source'), { target: { value: source } });
     expect(mockSaveAgentLoopScript).not.toHaveBeenCalled();
@@ -367,16 +371,17 @@ describe('EditAgentDefinitionContent', () => {
     await waitFor(() => {
       expect(mockSaveAgentLoopScript).toHaveBeenCalledWith({
         id: mockAgentDefinition.id,
-        loopId: 'agent-tool-loop',
         source,
         metadata: {},
       });
     });
     await waitFor(() => {
-      expect(mockUpdateAgentDef).toHaveBeenLastCalledWith(expect.objectContaining({
-        loopId: 'agent-tool-loop',
-        scriptReference: { kind: 'source', source, name: `${mockAgentDefinition.id}.mjs` },
-      }));
+      expect(mockUpdateAgentDef).toHaveBeenCalled();
+      for (const [patch] of mockUpdateAgentDef.mock.calls) {
+        expect(patch).not.toHaveProperty('loopId');
+        expect(patch).not.toHaveProperty('scriptReference');
+        expect(patch).not.toHaveProperty('metadata');
+      }
     });
   });
 

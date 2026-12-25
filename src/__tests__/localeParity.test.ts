@@ -37,6 +37,27 @@ describe.each(['agent', 'translation'])('%s locale resources', namespace => {
   });
 });
 
+it.each(locales)('%s uses workflow terminology in the editor and device settings', locale => {
+  const agent = flattenValues(JSON.parse(fs.readFileSync(path.join(localesDirectory, locale, 'agent.json'), 'utf8')));
+  const general = flattenValues(JSON.parse(fs.readFileSync(path.join(localesDirectory, locale, 'translation.json'), 'utf8')));
+  const labels = [
+    ...Object.entries(agent)
+      .filter(([key]) => (key.startsWith('LoopScript.') && key !== 'LoopScript.Source') || key.endsWith('FrameworkConfig'))
+      .map(([, value]) => value),
+    agent['Workflow.RemoteSuspended'],
+    agent['Workflow.SwitchFailed'],
+    agent['Workflow.Default'],
+    general['DeviceNetwork.SyncWorkflow'],
+  ];
+  for (const text of labels) {
+    // The Russian label changes case in phrases such as “workflow settings”.
+    if (locale === 'ru') expect(text).toMatch(/рабоч(?:ий процесс|его процесса)/iu);
+    else expect(text.toLowerCase()).toContain(agent['Workflow.Label'].toLowerCase());
+  }
+  expect(agent['LoopScript.Description']).toContain('JavaScript');
+  expect(labels.join('\n')).not.toMatch(/\b(?:loopId|agentFrameworkConfig|agent framework|mjs)\b/iu);
+});
+
 it.each([
   ['en', 'en'],
   ['fr', 'fr'],

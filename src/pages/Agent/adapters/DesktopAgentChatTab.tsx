@@ -52,7 +52,7 @@ import { createDesktopConversationBindings } from './desktopConversationBindings
 import { createDesktopConversationTimelineClient } from './DesktopConversationTimelineClient';
 import { createDesktopMessageDetailLoader } from './DesktopMessageDetailLoader';
 import { createDesktopMessageReasoningLoader } from './DesktopMessageReasoningLoader';
-import { createDesktopVisibleAttachmentLoader } from './DesktopVisibleAttachmentLoader';
+import { createDesktopVisibleAttachmentLoader, saveDesktopAttachment } from './DesktopVisibleAttachmentLoader';
 import { useConversationEditing } from './hooks/useConversationEditing';
 import { useConversationWorkspace } from './hooks/useConversationWorkspace';
 import { useExecutionTargets } from './hooks/useExecutionTargets';
@@ -78,6 +78,10 @@ export function createDesktopMessageLabels(t: TFunction<'agent'>): MemeLoopMessa
   return {
     attachmentAlt: t('Chat.Message.AttachmentAlt'),
     attachmentLoadFailed: t('Chat.Message.AttachmentLoadFailed'),
+    openAttachment: t('Chat.Message.SaveAttachment'),
+    openingAttachment: t('Chat.Message.SavingAttachment'),
+    retryAttachment: t('Chat.Message.RetryAttachment'),
+    attachmentOpenFailed: t('Chat.Message.AttachmentSaveFailed'),
     noDetails: t('Chat.Message.NoDetails'),
     loadDetails: t('Chat.Message.LoadDetails'),
     reloadDetails: t('Chat.Message.ReloadDetails'),
@@ -320,6 +324,7 @@ function DesktopAgentChatView({
     composerDraft,
     onOpenToolConversation: openDesktopToolConversation,
     loadVisibleAttachments: visibleAttachmentLoader,
+    openAttachment: saveDesktopAttachment,
     // The desktop toolbar owns target selection; don't also mount the shell's toggle group.
     activeExecutionTarget: targets.activeExecutionTarget,
     isRunning: targets.isRunning || baseAdapter.isRunning,

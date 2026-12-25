@@ -2,6 +2,11 @@ import { defaultWorkflowId } from '@services/agentInstance/workflowSettings';
 import type { TFunction } from 'i18next';
 import type { WorkflowSendMode } from 'memeloop';
 
+/** Display the workflow name without changing its file, selection key or saved settings. */
+export function workflowDisplayName(name: string) {
+  return name.replace(/\.mjs$/iu, '') || name;
+}
+
 /** External scripts own their labels even when their IDs match a built-in. */
 export function desktopSendModes(modes: readonly WorkflowSendMode[] | undefined, workflowId: string | undefined, t: TFunction<'agent'>) {
   if (workflowId && workflowId !== defaultWorkflowId) return modes;

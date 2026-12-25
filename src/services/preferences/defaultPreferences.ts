@@ -40,6 +40,8 @@ export const defaultPreferences: IPreferences = {
   analyticsHostname: analyticsEnvironment.analyticsHostname,
   analyticsSiteId: analyticsEnvironment.analyticsSiteId,
   askForDownloadPath: true,
+  attachmentCacheLimitGiB: 10,
+  autoDownloadConversationAttachments: false,
   disableAntiAntiLeech: false,
   disableAntiAntiLeechForUrls: [],
   downloadPath: DEFAULT_DOWNLOADS_PATH,

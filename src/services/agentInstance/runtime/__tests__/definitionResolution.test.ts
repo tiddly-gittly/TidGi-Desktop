@@ -23,6 +23,28 @@ function createInstanceService(overrides: Partial<InstanceServiceOverrides>): IA
 }
 
 describe('resolveDesktopAgentDefinition', () => {
+  it('applies workflow prompts once when converting an authored profile for the desktop store', async () => {
+    const contributions = { prompts: [{ id: 's', text: 'Workflow prompt' }] };
+    const definition = await resolveDesktopAgentDefinition({
+      agentId: 'chat',
+      definitionId: 'profile',
+      agentDefinitionService: createDefinitionService({
+        getAgentDef: async () => ({
+          id: 'profile',
+          version: '1',
+          name: 'Profile',
+          description: 'Test',
+          systemPrompt: 'stale',
+          tools: [],
+          contributions,
+        }),
+      }),
+      agentInstanceService: createInstanceService({ getAgentMetadata: async () => agentInstance({ id: 'chat', agentDefId: 'profile' }) }),
+    });
+    expect(definition).not.toHaveProperty('contributions');
+    expect(definition?.agentFrameworkConfig?.prompts).toEqual(contributions.prompts);
+  });
+
   it('re-reads the latest persisted instance prompt config for the next Core turn', async () => {
     const definitionId = 'definition-1';
     const agentId = 'conversation-1';

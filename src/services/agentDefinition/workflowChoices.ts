@@ -1,9 +1,16 @@
 import type { AgentDefinitionEntity } from '@services/database/schema/agent';
 import { ConversationWorkspaceChoiceEntity } from '@services/database/schema/conversationEditing';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
-import { digestNormalizedScript, getBuiltinAgentAgentLoopSource, getBuiltinAgentToolLoopSource, normalizeScript } from 'memeloop';
+import {
+  BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID,
+  BUILTIN_AGENT_TOOL_LOOP_DEFAULT_SCRIPT_ID,
+  digestNormalizedScript,
+  getBuiltinAgentAgentLoopSource,
+  getBuiltinAgentToolLoopSource,
+  normalizeScript,
+} from 'memeloop';
 import type { EntityManager } from 'typeorm';
-import { getDefaultAgentDefinitionId } from './defaults';
+import { getDefaultAgentDefinitionId, workflowHost } from './defaults';
 import type { WorkflowChoice, WorkflowScope } from './interface';
 import { isScopedWorkflow, matchesWorkflowScope } from './workflowScope';
 
@@ -19,11 +26,16 @@ export async function readWorkflowScope(manager: EntityManager, conversationId: 
 
 /** Inspect only persisted bindings. Never load a module or query wiki templates to populate the composer. */
 export async function workflowChoice(profile: AgentDefinitionEntity, scope: WorkflowScope): Promise<WorkflowChoice | undefined> {
-  const { id, scriptReference: reference } = profile;
-  if (!reference || reference.kind === 'specifier' || id.startsWith('temp-') || !profile.name) return;
+  const { id } = profile;
+  if (id.startsWith('temp-') || !profile.name) return;
   if (!matchesWorkflowScope(profile, scope)) return;
-  const loop = profile.loopId ?? 'agent-tool-loop';
+  const loop = workflowHost(profile);
   if (loop !== 'agent-tool-loop' && loop !== 'agent-agent-loop') return;
+  const reference = profile.scriptReference ?? {
+    kind: 'builtin',
+    id: loop === 'agent-tool-loop' ? BUILTIN_AGENT_TOOL_LOOP_DEFAULT_SCRIPT_ID : BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID,
+  };
+  if (reference.kind === 'specifier') return;
   const source = reference.kind === 'source'
     ? reference.source
     : loop === 'agent-tool-loop'

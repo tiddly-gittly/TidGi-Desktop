@@ -34,6 +34,7 @@ import {
   resolveAgentLoopCapabilities,
   resolveAgentModelRoute,
   ToolApprovalBroker,
+  toStoredPersona,
 } from 'memeloop';
 import { resolvePeerModelRoute } from 'memeloop/device-network';
 import { initialConversationTitle } from '../conversationTitle';
@@ -75,8 +76,9 @@ export async function resolveDesktopAgentDefinition(options: {
   agentDefinitionService: IAgentDefinitionService;
   messageFormat?: IPreferences['agentMessageFormat'];
 }): Promise<AgentDefinition | null> {
-  const definition = await options.agentDefinitionService.getAgentDef(options.definitionId, options.agentId);
-  if (!definition) return null;
+  const profile = await options.agentDefinitionService.getAgentDef(options.definitionId, options.agentId);
+  if (!profile) return null;
+  const definition = toStoredPersona(profile);
   const instance = await options.agentInstanceService.getAgentMetadata(options.agentId);
   if (instance?.closed) return null;
   const isMatchingInstance = instance?.agentDefId === options.definitionId;
@@ -213,6 +215,7 @@ export class MemeLoopDesktopRuntime {
       getMessageFormat: () => IPreferences['agentMessageFormat'];
       getWorkflowSettings?: AgentFrameworkContext['getWorkflowSettings'];
       workflowKnowledge?: AgentFrameworkContext['workflowKnowledge'];
+      importArtifact?: AgentFrameworkContext['importArtifact'];
       resolveConversationTools?: AgentFrameworkContext['resolveConversationTools'];
       resolveWorkflowHookHandlers?: AgentFrameworkContext['resolveWorkflowHookHandlers'];
       externalAPIService: IExternalAPIService;
@@ -372,6 +375,7 @@ export class MemeLoopDesktopRuntime {
     return {
       storage: this.storage,
       imageTools: createDesktopImageToolHost(this.options),
+      importArtifact: this.options.importArtifact,
       resolvePeerModelRoute: (selection, conversationId) => resolvePeerModelRoute(this.options.deviceNetworkService, selection, conversationId),
       resolveModelBindings: async (conversationId, selection) => {
         const { registry: modelProviderRegistry, defaultModelConfig } = await this.createModelBindings();

@@ -1,11 +1,11 @@
 import { i18n } from '@services/libs/i18n';
 import { dialog } from 'electron';
-import type { WikiOffering } from './wikiWorkflowSource';
+import type { WikiScriptOffering } from './wikiWorkflowSource';
 
 const display = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').slice(0, 512);
 
 /** A renderer, including the Wiki itself, can request review but cannot supply a consent result. */
-export async function confirmWikiWorkflow({ info, label, origins }: WikiOffering): Promise<boolean> {
+export async function confirmWikiWorkflow({ info, label, origins }: WikiScriptOffering): Promise<boolean> {
   const titles = [...new Set([info.entry, info.title, info.metadataTitle].filter((title): title is string => !!title))];
   const result = await dialog.showMessageBox({
     type: 'warning',

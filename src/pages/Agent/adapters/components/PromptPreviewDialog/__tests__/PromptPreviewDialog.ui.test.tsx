@@ -8,8 +8,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import { useAgentFrameworkConfigManagement } from '@/windows/Preferences/sections/ExternalAPI/useAgentFrameworkConfigManagement';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
+import { builtinPersonaDefinitions } from '@services/agentDefinition/builtinPersonas';
 import { lightTheme } from '@services/theme/defaultTheme';
-import { getBuiltinLoopProfiles, PromptPreviewAuditSessionStore } from 'memeloop';
+import { PromptPreviewAuditSessionStore } from 'memeloop';
 import type { PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
 import { useSyncExternalStore } from 'react';
 
@@ -17,7 +18,7 @@ import { createDesktopPromptPreviewController, type DesktopPromptPreviewBridge }
 import { PromptPreviewDialog, togglePromptPreviewPane } from '../index';
 import { PreviewTabsView } from '../PreviewTabsView';
 
-const defaultAgents = getBuiltinLoopProfiles();
+const defaultAgents = builtinPersonaDefinitions();
 
 // Mock handler config management hook
 vi.mock('@/windows/Preferences/sections/ExternalAPI/useAgentFrameworkConfigManagement', () => ({

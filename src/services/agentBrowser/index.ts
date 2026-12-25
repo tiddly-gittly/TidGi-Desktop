@@ -2,7 +2,7 @@ import type { IAgentDefinitionService } from '@services/agentDefinition/interfac
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
 import { inject, injectable } from 'inversify';
 import { pick } from 'lodash';
-import { switchChatAssistant, type SwitchChatAssistantRequest } from './switchChatAssistant';
+import { switchChatAssistant, type SwitchChatAssistantRequest, workflowSelection } from './switchChatAssistant';
 
 import { DataSource, Equal, In, Not, Repository } from 'typeorm';
 
@@ -379,6 +379,11 @@ export class AgentBrowserService implements IAgentBrowserService {
   public async switchChatAssistant(request: SwitchChatAssistantRequest): Promise<{ agentId: string; agentDefinitionId: string }> {
     this.ensureRepositories();
     const definitions = container.get<IAgentDefinitionService>(serviceIdentifier.AgentDefinition);
+    const selection = workflowSelection(request);
+    if (selection) {
+      await definitions.selectWorkflow(selection);
+      return { agentId: selection.conversationId, agentDefinitionId: selection.expectedDefinitionId };
+    }
     const definition = await definitions.getAgentDef(request.definitionId);
     if (!definition) throw new Error('Assistant definition unavailable');
     const network = container.get<IDeviceNetworkService>(serviceIdentifier.DeviceNetwork);

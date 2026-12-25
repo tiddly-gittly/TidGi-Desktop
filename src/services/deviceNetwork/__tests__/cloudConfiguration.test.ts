@@ -12,6 +12,7 @@ import type {
 } from 'memeloop/device-network';
 import {
   AGENT_DEVICE_RPC_METHODS,
+  ARTIFACT_STREAM_PROTOCOL,
   CloudDeviceFetchClient,
   CloudDeviceFetchError,
   DEVICE_MODEL_PROTOCOL,
@@ -1065,6 +1066,26 @@ describe('DeviceNetwork outbound Cloud grants', () => {
     await expect(service.setModelSharing('cloud-peer', true)).rejects.toThrow('model_sharing_requires_local_pairing');
     expect(createConnectionGrant).not.toHaveBeenCalled();
     expect(sendRpc).not.toHaveBeenCalled();
+  });
+
+  it('never substitutes a cloud grant for local pairing on streams or attachment RPC', async () => {
+    const grant = vi.fn(async () => cloudGrant);
+    const peer = record('cloud-peer', 'cloud-account');
+    const { service, sendRpc } = createService(peer, grant);
+    const request = { conversationId: 'conversation-1', contentHash: `sha256:${'a'.repeat(64)}`, offset: 0 };
+    const method = AGENT_DEVICE_RPC_METHODS.getAttachmentChunk;
+    await expect(service.openStream(peer.peerId, ARTIFACT_STREAM_PROTOCOL)).rejects.toThrow('device_not_locally_paired');
+    await expect(service.sendRpc(peer.peerId, method, request)).rejects.toThrow('device_not_locally_paired');
+    peer.trustMode = 'local-pairing';
+    await expect(service.sendRpc(peer.peerId, method, request, { presentedGrant: cloudGrant })).rejects.toThrow('device_not_locally_paired');
+    expect(sendRpc).not.toHaveBeenCalled();
+    await expect(service.sendRpc(peer.peerId, method, request)).resolves.toEqual({ ok: true });
+    expect(grant).not.toHaveBeenCalled();
+    sendRpc.mockImplementationOnce(async () => {
+      peer.revokedAt = Date.now();
+      return { ok: true };
+    });
+    await expect(service.sendRpc(peer.peerId, method, request)).rejects.toThrow('device_rpc_trust_changed');
   });
 
   it('requests a least-privilege grant for the exact RPC method and resource identifiers', async () => {

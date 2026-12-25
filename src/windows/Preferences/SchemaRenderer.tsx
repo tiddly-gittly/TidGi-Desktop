@@ -123,6 +123,7 @@ function BooleanItem({
           edge='end'
           color='primary'
           checked={value}
+          slotProps={{ input: { 'aria-label': primaryText } }}
           onChange={async (event) => {
             const newValue = event.target.checked;
             await window.service.preference.set(item.key, newValue);
@@ -210,23 +211,42 @@ function NumberItem({
 }): React.JSX.Element {
   const { t } = useTranslation(['translation', 'agent']);
   const value = preference[item.key] as number;
+  const draftStore = React.useContext(PreferenceDraftContext);
+  const draftKey = `preference:${item.key}`;
+  const [draft, setDraft] = React.useState(() => draftStore?.get(draftKey));
   const primaryText = t(item.titleKey, item.ns ? { ns: item.ns } : undefined);
   const secondaryText = item.descriptionKey ? t(item.descriptionKey, item.ns ? { ns: item.ns } : undefined) : undefined;
+  const saveNumber = async (newValue: number) => {
+    await window.service.preference.set(item.key, newValue);
+    if (item.needsRestart) onNeedsRestart();
+  };
   return (
     <ListItem
       secondaryAction={
         <TextField
           type='number'
           size='small'
-          value={value}
+          value={draft ?? value}
+          slotProps={{ htmlInput: { 'aria-label': primaryText } }}
+          error={draft !== undefined && (draft === '' || !item.zod.safeParse(Number(draft)).success)}
           onChange={async (event) => {
-            const newValue = Number(event.target.value);
-            if (!Number.isNaN(newValue)) {
-              await window.service.preference.set(item.key, newValue);
-              if (item.needsRestart) {
-                onNeedsRestart();
-              }
+            if (item.commitOnBlur) {
+              setDraft(event.target.value);
+              draftStore?.set(draftKey, event.target.value);
+              return;
             }
+            const newValue = Number(event.target.value);
+            if (!Number.isNaN(newValue)) await saveNumber(newValue);
+          }}
+          onKeyDown={event => {
+            if (item.commitOnBlur && event.key === 'Enter' && event.target instanceof HTMLInputElement) event.target.blur();
+          }}
+          onBlur={async () => {
+            if (draft === undefined) return;
+            draftStore?.delete(draftKey);
+            setDraft(undefined);
+            const parsed = item.zod.safeParse(Number(draft));
+            if (draft !== '' && parsed.success && parsed.data !== value) await saveNumber(parsed.data);
           }}
           sx={{ width: 100 }}
         />

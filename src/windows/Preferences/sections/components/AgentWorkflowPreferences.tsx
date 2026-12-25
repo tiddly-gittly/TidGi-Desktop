@@ -1,5 +1,5 @@
 import { ListItemText } from '@/components/ListItem';
-import { desktopSendModes } from '@/pages/Agent/adapters/workflowLabels';
+import { desktopSendModes, workflowDisplayName } from '@/pages/Agent/adapters/workflowLabels';
 import { catalogModel } from '@/windows/Preferences/sections/ExternalAPI/useAIConfigManagement';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -164,7 +164,7 @@ function WorkflowFields({ data, workflow, values, change }: {
   const titleModel = smallModel ? [modelRole, modelName].filter(Boolean).join(' · ') : t('Workflow.TitleModelUnavailable');
   const workspace = workspaces.find(item => item.id === values.knowledgeWorkspaceId);
   const assistantNames = [...new Set(workflow.agents)].join(' · ');
-  const title = builtin ? t('Workflow.Default') : workflow.agents.includes(workflow.name) ? assistantNames : workflow.name;
+  const title = builtin ? t('Workflow.Default') : workflow.agents.includes(workflow.name) ? assistantNames : workflowDisplayName(workflow.name);
   function field(id: string, setting: WorkflowSetting) {
     const value = values[id] ?? setting.default;
     const label = (builtin && labels[id]) || setting.label;

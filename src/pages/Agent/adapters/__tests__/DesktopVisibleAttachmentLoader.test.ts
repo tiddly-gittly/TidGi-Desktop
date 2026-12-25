@@ -1,15 +1,24 @@
 import { createHash } from 'node:crypto';
 
-import { MEMELOOP_VISIBLE_ATTACHMENT_MAX_BYTES, MEMELOOP_VISIBLE_ATTACHMENT_MAX_COUNT, messageHydrationIdentity, messageHydrationRevision } from '@memeloop/react-ui/chat';
+import {
+  MEMELOOP_VISIBLE_ATTACHMENT_MAX_BYTES,
+  MEMELOOP_VISIBLE_ATTACHMENT_MAX_COUNT,
+  MemeLoopMessage,
+  messageHydrationIdentity,
+  messageHydrationRevision,
+} from '@memeloop/react-ui/chat';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { type ChatMessage, type ConversationMessageIdentity, type ConversationMessageListProjection, projectConversationMessageForList } from 'memeloop';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createDesktopVisibleAttachmentLoader } from '../DesktopVisibleAttachmentLoader';
+import { createDesktopVisibleAttachmentLoader, saveDesktopAttachment } from '../DesktopVisibleAttachmentLoader';
 
 const mutableService = window.service as unknown as Record<string, unknown>;
 const originalAgentInstance = mutableService.agentInstance;
 const imageBytes = new Uint8Array(300_000).map((_, index) => index % 251);
 const secondImageBytes = new Uint8Array(600_000).map((_, index) => (index * 7) % 251);
+const file = { ...imageReference(new Uint8Array([1, 2, 3]), 'report.pdf'), mimeType: 'application/pdf' };
 
 function imageReference(data: Uint8Array, filename = 'durable.png') {
   return {
@@ -117,6 +126,7 @@ describe('DesktopVisibleAttachmentLoader', () => {
       1,
       expect.objectContaining({
         conversationId: canonical.conversationId,
+        messageId: canonical.messageId,
         reference: canonical.attachments?.[0],
         offset: 0,
         maxBytes: 256 * 1024,
@@ -125,6 +135,103 @@ describe('DesktopVisibleAttachmentLoader', () => {
     // Canonical detail performs before/after checks and the completed byte read
     // checks the message identity again.
     expect(getAgentMessageIdentity).toHaveBeenCalledTimes(3);
+  });
+
+  it('lists files and over-budget images once within the shared count limit without reading or saving them', async () => {
+    const image = imageReference(imageBytes);
+    const canonical = canonicalMessage([file, file, image, imageReference(secondImageBytes, 'last.png')]);
+    const projection = projectedMessage(canonical);
+    const bytes = new TextEncoder().encode(JSON.stringify(canonical));
+    const readAgentAttachmentChunk = vi.fn();
+    const saveAgentAttachmentAs = vi.fn();
+    mutableService.agentInstance = {
+      getAgentMessageIdentity: vi.fn(async () => identity(canonical)),
+      readAgentMessageDetailRange: vi.fn(async () => ({ found: true, offset: 0, totalBytes: bytes.byteLength, bytes })),
+      readAgentAttachmentChunk,
+      saveAgentAttachmentAs,
+    };
+    const result = await createDesktopVisibleAttachmentLoader()({
+      message: projection,
+      identity: messageHydrationIdentity(projection),
+      revision: messageHydrationRevision(projection),
+      references: [],
+      referencesOmitted: true,
+      maxCount: 2,
+      maxBytes: image.size - 1,
+      signal: new AbortController().signal,
+    });
+    expect(result).toMatchObject({ attachments: [], files: [file, image] });
+    expect(readAgentAttachmentChunk).not.toHaveBeenCalled();
+    expect(saveAgentAttachmentAs).not.toHaveBeenCalled();
+  });
+
+  it('saves only the selected reference under its exact message and detaches cancellation on completion or failure', async () => {
+    const saveAgentAttachmentAs = vi.fn<typeof window.service.agentInstance.saveAgentAttachmentAs>()
+      .mockRejectedValueOnce(new Error('not authorized'))
+      .mockResolvedValueOnce(undefined);
+    const cancelAgentAttachmentSave = vi.fn();
+    mutableService.agentInstance = { saveAgentAttachmentAs, cancelAgentAttachmentSave };
+    const controller = new AbortController();
+    const projection = projectedMessage(canonicalMessage([file]));
+    const request = { identity: messageHydrationIdentity(projection), revision: messageHydrationRevision(projection), reference: file, signal: controller.signal };
+    await expect(saveDesktopAttachment(request)).rejects.toThrow('not authorized');
+    await expect(saveDesktopAttachment(request)).resolves.toBeUndefined();
+    expect(saveAgentAttachmentAs).toHaveBeenCalledTimes(2);
+    expect(saveAgentAttachmentAs).toHaveBeenLastCalledWith({
+      conversationId: projection.conversationId,
+      messageId: projection.messageId,
+      reference: file,
+      requestId: expect.any(String),
+    });
+    expect(saveAgentAttachmentAs.mock.calls[0][0].requestId).not.toBe(saveAgentAttachmentAs.mock.calls[1][0].requestId);
+    controller.abort();
+    expect(cancelAgentAttachmentSave).not.toHaveBeenCalled();
+  });
+
+  it('cancels only the pending save by request ID and skips pre-aborted requests', async () => {
+    const saveAgentAttachmentAs = vi.fn<typeof window.service.agentInstance.saveAgentAttachmentAs>().mockResolvedValue(undefined);
+    const cancelAgentAttachmentSave = vi.fn().mockResolvedValue(undefined);
+    mutableService.agentInstance = { saveAgentAttachmentAs, cancelAgentAttachmentSave };
+    const controller = new AbortController();
+    const projection = projectedMessage(canonicalMessage([file]));
+    const request = { identity: messageHydrationIdentity(projection), revision: messageHydrationRevision(projection), reference: file, signal: controller.signal };
+    const pending = saveDesktopAttachment(request);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(saveDesktopAttachment(request)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(saveAgentAttachmentAs).toHaveBeenCalledOnce();
+    expect(cancelAgentAttachmentSave).toHaveBeenCalledExactlyOnceWith(saveAgentAttachmentAs.mock.calls[0][0].requestId);
+  });
+
+  it('waits for a click in the shared message and cancels the pending save when the row disappears', async () => {
+    const canonical = canonicalMessage([file]);
+    const bytes = new TextEncoder().encode(JSON.stringify(canonical));
+    const saveAgentAttachmentAs = vi.fn<typeof window.service.agentInstance.saveAgentAttachmentAs>(() => new Promise<void>(() => {}));
+    const cancelAgentAttachmentSave = vi.fn().mockResolvedValue(undefined);
+    mutableService.agentInstance = {
+      getAgentMessageIdentity: vi.fn(async () => identity(canonical)),
+      readAgentMessageDetailRange: vi.fn(async () => ({ found: true, offset: 0, totalBytes: bytes.byteLength, bytes })),
+      saveAgentAttachmentAs,
+      cancelAgentAttachmentSave,
+    };
+    const view = render(createElement(MemeLoopMessage, {
+      message: projectedMessage(canonical),
+      loadVisibleAttachments: createDesktopVisibleAttachmentLoader(),
+      openAttachment: saveDesktopAttachment,
+      labels: { openAttachment: 'Save attachment' },
+    }));
+    const button = await screen.findByRole('button', { name: 'Save attachment: report.pdf' });
+    expect(saveAgentAttachmentAs).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(saveAgentAttachmentAs).toHaveBeenCalledExactlyOnceWith({
+      conversationId: canonical.conversationId,
+      messageId: canonical.messageId,
+      reference: file,
+      requestId: expect.any(String),
+    });
+    view.unmount();
+    expect(cancelAgentAttachmentSave).toHaveBeenCalledExactlyOnceWith(saveAgentAttachmentAs.mock.calls[0][0].requestId);
   });
 
   it('assembles two multi-chunk images and verifies both hashes before returning', async () => {

@@ -46,6 +46,8 @@ export interface IPreferences {
   analyticsHostname: string;
   analyticsSiteId: string;
   askForDownloadPath: boolean;
+  attachmentCacheLimitGiB: number;
+  autoDownloadConversationAttachments: boolean;
   disableAntiAntiLeech: boolean;
   disableAntiAntiLeechForUrls: string[];
   downloadPath: string;

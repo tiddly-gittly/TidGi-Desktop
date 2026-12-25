@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 import 'reflect-metadata';
 
-import type { AgentDefinition } from 'memeloop';
+import type { AgentDefinition, PromptNode } from 'memeloop';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -75,6 +75,49 @@ afterEach(async () => {
 });
 
 describe('SQLite nullable AgentDefinition projection', () => {
+  it('upgrades a v0.15.1 installation only where the original single system node is unchanged', async () => {
+    const templates = (await definitions.getAgentTemplates()).slice(0, 5);
+    expect(templates).toHaveLength(5);
+    const disabledTools = ['wikiSearch'];
+    const installed = templates.map((template, index) => {
+      const { id, name, description, version, loopId, scriptReference, systemPrompt } = template;
+      const original = { id: 'builtin-system', role: 'system' as const, text: systemPrompt };
+      // v0.15.1 / memeloop 0.4.1 persisted the flattened system text in both places.
+      const prompts: PromptNode[] = [
+        [original],
+        [{ ...original, enabled: true }],
+        [{ ...original, text: `${systemPrompt} (my edit)` }],
+        [{ ...original, enabled: false }],
+        [],
+      ][index];
+      return {
+        id,
+        name,
+        description,
+        version,
+        loopId,
+        scriptReference,
+        systemPrompt,
+        tools: [],
+        isCustomized: index !== 0,
+        agentFrameworkConfig: { prompts, plugins: [], disabledTools },
+      };
+    });
+    await database.getRepository(AgentDefinitionEntity).save(installed);
+    for (let boot = 0; boot < 2; boot++) {
+      await reopenDatabase();
+      Object.assign(definitions, { databaseService: { initializeDatabase: async () => {}, getDatabase: async () => database } });
+      await definitions.initialize();
+      for (const [index, row] of installed.entries()) {
+        const stored = await database.getRepository(AgentDefinitionEntity).findOneByOrFail({ id: row.id });
+        const expected = index < 2 ? templates[index].agentFrameworkConfig!.prompts : row.agentFrameworkConfig.prompts;
+        if (index < 2) expect(expected[0].children?.length).toBeGreaterThan(0);
+        expect(stored.agentFrameworkConfig).toEqual({ ...row.agentFrameworkConfig, prompts: expected });
+        expect(stored.systemPrompt).toBe(row.systemPrompt);
+      }
+    }
+  });
+
   it.each([
     { customized: false, disabled: false, available: true },
     { customized: false, disabled: true, available: false },

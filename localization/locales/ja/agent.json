@@ -14,16 +14,12 @@
     "Older": "古い会話"
   },
   "LoopScript": {
-    "Title": "実行スクリプト",
-    "Description": "JavaScript（.mjs）でエージェントのループを編集します。保存すると、このコードがアカウントの権限でこのコンピューター上で実行されます。",
-    "Family": "ループ",
-    "ToolLoop": "ツール",
-    "AgentLoop": "サブエージェント",
+    "Description": "JavaScript でワークフローをカスタマイズします。保存したコードはこの端末であなたのアカウントの権限で実行されます。信頼できるコードだけを保存してください。",
     "Source": "JavaScript ソース",
-    "Metadata": "ループ設定（JSON）",
-    "InvalidMetadata": "ループ設定を JSON オブジェクトで入力してください。",
-    "Save": "スクリプトを保存",
-    "Saved": "スクリプトを保存しました。次の実行から使用されます。"
+    "Metadata": "ワークフローの設定（JSON）",
+    "InvalidMetadata": "ワークフローの設定を JSON オブジェクトで入力してください。",
+    "Save": "ワークフローを保存",
+    "Saved": "ワークフローを保存しました。次回の実行から反映されます。"
   },
   "agent": {
     "run": {
@@ -192,6 +188,10 @@
     "Message": {
       "AttachmentAlt": "添付ファイル",
       "AttachmentLoadFailed": "添付ファイルのプレビューを読み込めませんでした。",
+      "SaveAttachment": "添付ファイルを保存",
+      "SavingAttachment": "保存中…",
+      "RetryAttachment": "再試行",
+      "AttachmentSaveFailed": "添付ファイルを保存できませんでした。",
       "NoDetails": "詳細はありません。",
       "LoadDetails": "詳細を読み込む",
       "ReloadDetails": "詳細を再読み込み",
@@ -573,9 +573,9 @@
     "FailedToClearAIConfig": "選択したAIモデルの削除に失敗しました",
     "FailedToLoadProviderCatalog": "プロバイダーモデルカタログの読み込みに失敗しました",
     "FailedToSaveModelParameters": "モデルパラメーターの保存に失敗しました",
-    "FailedToLoadFrameworkConfig": "エージェントフレームワーク設定の読み込みに失敗しました",
-    "FailedToUpdateFrameworkConfig": "エージェントフレームワーク設定の保存に失敗しました",
-    "FailedToClearFrameworkConfig": "エージェントフレームワーク設定の削除に失敗しました",
+    "FailedToLoadFrameworkConfig": "ワークフローの設定を読み込めませんでした",
+    "FailedToUpdateFrameworkConfig": "ワークフローの設定を保存できませんでした",
+    "FailedToClearFrameworkConfig": "ワークフローの設定をクリアできませんでした",
     "FailedToSaveSettings": "設定の保存に失敗しました",
     "FailedToUpdateModel": "モデルを更新できません",
     "FailedToUpdateProviderStatus": "プロバイダーのステータス更新に失敗しました",
@@ -807,6 +807,7 @@
       "spawnAgent": "サブエージェントの起動",
       "summary": "タスクの要約",
       "toc": "Wiki の目次を表示",
+      "submitArtifact": "返信にファイルを添付",
       "updateAvatar": "アバターの更新",
       "updateConversationIdentity": "会話のタイトルと略称の設定",
       "wiki_plugin_guide": "Wiki プラグインガイドの参照",
@@ -849,7 +850,7 @@
     "AlarmClock": {
       "ActiveHoursEndDescription": "HH:MM。この時刻より後の実行をスキップします。",
       "ActiveHoursStartDescription": "HH:MM。この時刻より前の実行をスキップします。",
-      "AlarmDescription": "一度だけの起動時刻を設定して会話ループを一時終了します。繰り返し作業には Cron を使用します。",
+      "AlarmDescription": "一度だけアラームを設定し、指定時刻までワークフローを一時停止します。繰り返し作業には Cron を使用します。",
       "EnabledDescription": "削除せずにタスクを有効または無効にします。",
       "EnabledTitle": "有効",
       "KindDescription": "「at」は ISO 日時に一度実行し、「cron」は繰り返しスケジュールを定義します。",
@@ -1229,7 +1230,7 @@
   "Tool": {
     "AlarmClock": {
       "ActiveTasks": "有効なスケジュールタスク：\n{{summary}}",
-      "AlarmSet": "{{wakeAtISO}}（{{delaySeconds}} 秒後）にアラームを設定しました。ループを終了し、時刻になると再開します。",
+      "AlarmSet": "{{wakeAtISO}}（{{delaySeconds}} 秒後）にアラームを設定しました。ワークフローを一時停止し、指定時刻に再開します。",
       "NoActiveTasks": "有効なスケジュールタスクはありません。",
       "TaskCreated": "スケジュールタスクを作成しました（ID: {{taskId}}）。次回：{{nextRun}}。",
       "TaskRemoved": "スケジュールタスク {{taskId}} を削除しました。",

@@ -1,7 +1,7 @@
 import { WikiChannel } from '@/constants/channels';
 import type { IWikiWorkspace } from '@services/workspaces/interface';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultWorkflowId, defaultWorkflowSendMode, desktopWorkflowId, hasKnowledgeTools } from '../../workflowSettings';
+import { defaultWorkflowId, defaultWorkflowSendMode, desktopWorkflowId, hasKnowledgeTools, inlineWorkflowModulePrefix } from '../../workflowSettings';
 import { createWorkflowKnowledge } from '../workflowKnowledge';
 
 const note = { conversationId: 'fixture', title: 'Memeloop/fixture/peer-2-message', text: 'A verified result.' };
@@ -25,8 +25,22 @@ describe('Desktop workflow preferences', () => {
     expect(desktopWorkflowId({ id: 'one', scriptReference: { kind: 'source', source: 'sensitive' } })).toBe('profile:one');
     const modes = { sendModes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] };
     expect(defaultWorkflowSendMode(modes, { defaultSendMode: 'b' })).toBe('b');
+    expect(defaultWorkflowSendMode(modes, { defaultSendMode: 'b' }, { defaultSendMode: 'a' })).toBe('a');
     expect(defaultWorkflowSendMode(modes, { defaultSendMode: 'c' })).toBe('a');
     expect(defaultWorkflowSendMode({})).toBeUndefined();
+  });
+
+  it('isolates identical inline scripts by origin, never by file name or portable metadata', () => {
+    const scriptReference = Object.freeze({ kind: 'source' as const, source: 'same source', name: 'same.mjs' });
+    const persona = Object.freeze({ id: 'persona', scriptReference, metadata: Object.freeze({ profileId: 'untrusted', inlineOrigin: 'forged' }) });
+    const bound = (origin: string) => ({ ...persona, scriptReference: { ...scriptReference, name: `${inlineWorkflowModulePrefix}${origin}` } });
+    const first = bound('first');
+    const second = bound('second');
+    expect(desktopWorkflowId(first)).toBe('profile:first');
+    expect(desktopWorkflowId(second)).toBe('profile:second');
+    expect(desktopWorkflowId(persona)).toBe('profile:persona');
+    expect(desktopWorkflowId({ ...persona, id: 'different' })).toBe('profile:different');
+    expect(desktopWorkflowId(structuredClone(bound('custom:assistant.mjs')))).toBe('profile:custom:assistant.mjs');
   });
 
   it('respects disabled wiki plugins and interactive tool approvals', () => {

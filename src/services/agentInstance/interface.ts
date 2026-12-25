@@ -76,6 +76,7 @@ import type {
   BeginDesktopAttachmentUploadInput,
   DesktopAttachmentUploadScope,
   ReadDesktopAgentAttachmentChunkInput,
+  SaveDesktopAgentAttachmentInput,
   WriteDesktopAttachmentChunkInput,
 } from './attachmentUploadProtocol';
 import type { ConversationIdentityPatch, ConversationIdentityResult } from './conversationIdentity';
@@ -188,6 +189,9 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   prepareAgentDeviceRpcRunTurnForRenderer(request: RemoteAgentExecuteRequest): Promise<RendererAgentRunResult<AgentDeviceRpcRunTurnRequest>>;
   /** Read only an attachment authorized for this exact conversation. */
   readAgentAttachmentChunk(input: ReadDesktopAgentAttachmentChunkInput): Promise<Uint8Array | null>;
+  saveAgentAttachmentAs(input: SaveDesktopAgentAttachmentInput): Promise<void>;
+  cancelAgentAttachmentSave(requestId: string): Promise<void>;
+  clearAgentAttachmentCache(): Promise<{ removedCount: number; removedBytes: number }>;
   preparePromptPreviewExecutionModelRequest(input: PromptPreviewPrepareRequest): Promise<PromptPreviewPreparedExecution>;
   getPromptPreviewAuditPage(input: PromptPreviewAuditPageRequest): Promise<PromptPreviewAuditPage>;
   getPromptPreviewAuditDetail(input: PromptPreviewAuditDetailRequest): Promise<PromptPreviewAuditDetailChunk>;
@@ -537,5 +541,8 @@ export const AgentInstanceServiceIPCDescriptor = {
     writeAgentAttachmentChunk: ProxyPropertyType.Function,
     prepareAgentDeviceRpcRunTurn: ProxyPropertyType.Function,
     readAgentAttachmentChunk: ProxyPropertyType.Function,
+    saveAgentAttachmentAs: ProxyPropertyType.Function,
+    cancelAgentAttachmentSave: ProxyPropertyType.Function,
+    clearAgentAttachmentCache: ProxyPropertyType.Function,
   },
 };

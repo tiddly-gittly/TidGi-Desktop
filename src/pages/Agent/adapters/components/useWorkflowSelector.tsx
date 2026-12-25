@@ -7,6 +7,7 @@ import { isEqual } from 'lodash';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { auditTime, catchError, distinctUntilChanged, EMPTY, filter, from, merge, of, startWith, switchMap } from 'rxjs';
+import { workflowDisplayName } from '../workflowLabels';
 import { ComposerSelector } from './ComposerSelector';
 
 /** Multiple personas can share a script. Keep the active binding and its original IPC key. */
@@ -87,7 +88,7 @@ export function useWorkflowSelector(input: {
   const options = catalog?.scope === scope ? catalog.options : [];
   const current = options.find(choice => choice.current) ?? options.find(choice => choice.definitionId === definitionId);
   // Omit the entire stage, including its wheel column, when there is no choice.
-  if (!current || options.length < 2) return null;
+  if (!definitionId || !current || options.length < 2) return null;
   return (
     <ComposerSelector<WorkflowChoice>
       key='workflow'
@@ -101,12 +102,12 @@ export function useWorkflowSelector(input: {
       getOptionDisabled={choice => !!choice.unavailable}
       getOptionLabel={choice => {
         if (choice.unavailable && !choice.wiki) return choice.key === 'out-of-scope' ? t('Workflow.OutOfScope') : t('Workflow.Unavailable');
+        const name = choice.scriptName && workflowDisplayName(choice.scriptName);
         if (choice.wiki) {
-          const name = [choice.scriptName, choice.wiki.version, choice.wiki.workspaceName].filter(Boolean).join(' · ');
-          return choice.unavailable ? `${name} · ${t('Workflow.Unavailable')}` : `${name} · ${t('Workflow.LocalOnly')}`;
+          const label = [name, choice.wiki.version, choice.wiki.workspaceName].filter(Boolean).join(' · ');
+          return choice.unavailable ? `${label} · ${t('Workflow.Unavailable')}` : `${label} · ${t('Workflow.LocalOnly')}`;
         }
-        const script = choice.builtinId === defaultWorkflowId ? t('Workflow.Default') : choice.scriptName;
-        return script || choice.assistant;
+        return choice.builtinId === defaultWorkflowId ? t('Workflow.Default') : name || choice.assistant;
       }}
       disableClearable
       disabled={disabled || saving}
@@ -117,23 +118,27 @@ export function useWorkflowSelector(input: {
         setSaving(true);
         setFailed(false);
         const select = async () => {
-          if (choice.wiki || choice.restoreBase) {
-            await window.service.agentDefinition.selectWikiWorkflow({
-              conversationId,
-              tabId,
-              workspaceId: workspaceId ?? '',
-              expectedDefinitionId: current.definitionId,
-              currentKey: current.key,
-              targetKey: choice.key,
-            });
-          } else {
+          const request = {
+            conversationId,
+            tabId,
+            workspaceId: workspaceId ?? '',
+            expectedDefinitionId: definitionId,
+            currentKey: current.key,
+            targetKey: choice.key,
+          };
+          if (choice.wiki || (choice.restoreBase && current.wiki)) {
+            await window.service.agentDefinition.selectWikiWorkflow(request);
+          } else if (current.key === 'out-of-scope') {
+            // Recovery for an old, workspace-bound identity that cannot run here.
             await window.service.agentBrowser.switchChatAssistant({
               tabId,
               expectedConversationId: conversationId,
-              expectedDefinitionId: current.definitionId,
+              expectedDefinitionId: definitionId,
               definitionId: choice.definitionId,
               workflow: { scope, currentKey: current.key, targetKey: choice.key },
             });
+          } else {
+            await window.service.agentDefinition.selectWorkflow({ ...request, workspaceName, targetDefinitionId: choice.definitionId });
           }
         };
         void select().catch((error: unknown) => {

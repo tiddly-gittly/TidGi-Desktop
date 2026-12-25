@@ -1,6 +1,7 @@
 import { Box, Button, Container, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import type { RJSFSchema } from '@rjsf/utils';
+import { workflowHost } from '@services/agentDefinition/defaults';
 import type { AgentDefinition, AgentFrameworkConfig } from 'memeloop';
 import { nanoid } from 'nanoid';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -110,12 +111,12 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   }, [tab.agentDefId, tab.templateAgentDefId]);
 
   // Load schema when temporaryAgentDefinition is available
+  const schemaLoopId = temporaryAgentDefinition ? workflowHost(temporaryAgentDefinition) : undefined;
   useEffect(() => {
     const loadSchema = async () => {
-      const loopId = temporaryAgentDefinition?.loopId;
-      if (loopId) {
+      if (schemaLoopId) {
         try {
-          const schema = await window.service.agentInstance.getFrameworkConfigSchema(loopId);
+          const schema = await window.service.agentInstance.getFrameworkConfigSchema(schemaLoopId);
           setPromptSchema(schema);
         } catch (error) {
           console.error('Failed to load framework config schema:', error);
@@ -125,7 +126,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
     };
 
     void loadSchema();
-  }, [temporaryAgentDefinition?.loopId]);
+  }, [schemaLoopId]);
 
   // Create preview agent when entering step 3
   useEffect(() => {
