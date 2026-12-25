@@ -688,6 +688,7 @@
     "Loading": "載入預覽中...",
     "MessageCount": "上下文消息數",
     "ModelRequest": "模型請求",
+    "Sources": "提示詞來源",
     "RequestSource": "請求來源",
     "NextRequest": "下一次請求",
     "NextRequestDescription": "預覽使用目前的對話記錄。傳送時若壓縮了上下文，實際請求可能與預覽不同。",

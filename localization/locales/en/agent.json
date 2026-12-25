@@ -688,6 +688,7 @@
     "Loading": "Loading preview...",
     "MessageCount": "Context messages",
     "ModelRequest": "Model request",
+    "Sources": "Prompt sources",
     "RequestSource": "Request source",
     "NextRequest": "Next request",
     "NextRequestDescription": "This preview uses the current conversation history. If the context is compacted when you send, the actual request may differ.",

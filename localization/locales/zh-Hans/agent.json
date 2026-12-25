@@ -689,6 +689,7 @@
     "Loading": "加载预览中...",
     "MessageCount": "上下文消息数",
     "ModelRequest": "模型请求",
+    "Sources": "提示词来源",
     "RequestSource": "请求来源",
     "NextRequest": "下一次请求",
     "NextRequestDescription": "预览使用当前会话记录。发送时若压缩了上下文，实际请求可能与预览不同。",

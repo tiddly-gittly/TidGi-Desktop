@@ -705,6 +705,7 @@
     "Loading": "プレビューを読み込み中...",
     "MessageCount": "コンテキストメッセージ",
     "ModelRequest": "モデルリクエスト",
+    "Sources": "プロンプトの参照元",
     "RequestSource": "リクエストの種類",
     "NextRequest": "次のリクエスト",
     "NextRequestDescription": "現在の会話履歴を使ったプレビューです。送信時にコンテキストが圧縮されると、実際のリクエストはプレビューと異なる場合があります。",

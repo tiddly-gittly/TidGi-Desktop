@@ -704,6 +704,7 @@
     "Loading": "Chargement de l'aperçu en cours...",
     "MessageCount": "Messages du contexte",
     "ModelRequest": "Requête au modèle",
+    "Sources": "Sources des instructions",
     "RequestSource": "Source de la requête",
     "NextRequest": "Prochaine requête",
     "NextRequestDescription": "Cet aperçu utilise l’historique actuel de la conversation. Si le contexte est condensé lors de l’envoi, la requête réelle peut différer de l’aperçu.",

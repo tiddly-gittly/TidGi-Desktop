@@ -159,6 +159,7 @@ export function PreviewTabsView({ isFullScreen, state, controller, historical = 
           error: errorMessage,
           empty: t('Prompt.NoMessages'),
           editSource: t('Prompt.Edit'),
+          sources: t('Prompt.Sources'),
           source: source => t(AUDIT_SOURCE_KEYS[source]),
           role: role => t(`Prompt.Role.${role}`, { defaultValue: role }),
         }}
