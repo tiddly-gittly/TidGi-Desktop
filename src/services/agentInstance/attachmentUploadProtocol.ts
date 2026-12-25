@@ -23,7 +23,15 @@ export interface DesktopAttachmentUploadScope {
 /** Scoped range read used only while forwarding an authorized attachment. */
 export interface ReadDesktopAgentAttachmentChunkInput {
   conversationId: string;
+  messageId?: string;
   reference: AttachmentReference;
   offset: number;
   maxBytes: number;
+}
+
+export interface SaveDesktopAgentAttachmentInput {
+  requestId: string;
+  conversationId: string;
+  messageId: string;
+  reference: AttachmentReference;
 }

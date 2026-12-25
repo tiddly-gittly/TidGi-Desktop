@@ -1,8 +1,10 @@
 import { useTabStore } from '../store/tabStore';
+import { tabsInDisplayOrder } from '../store/tabStore/tabOrder';
 import { TabState, TabType } from '../types/tab';
 import { consumeExplicitConversationNavigation } from './consumeExplicitConversationNavigation';
 let navigationRevision = 0;
 let explicitNavigationCount = 0;
+let openingTab: Promise<{ id: string }> | undefined;
 /** Call before routing to Agent for a specific chat; release after the target is active. */
 export function beginExplicitAgentNavigation(): () => void {
   navigationRevision++;
@@ -21,32 +23,40 @@ export async function activateAgentWorkspace(isCancelled: () => boolean = () => 
   if (cancelled()) return;
   if (await consumeExplicitConversationNavigation(cancelled)) return;
   if (cancelled()) return;
+  const store = useTabStore.getState();
+  const first = tabsInDisplayOrder(store.tabs)[0];
+  if (first) {
+    if (first.type === TabType.CHAT && first.agentId && first.startupDraft) {
+      const wiki = await window.service.workspaceView.getActiveWikiWorkspaceId();
+      // The host only follows a wiki change for an untouched, unpinned landing draft.
+      if (wiki && !cancelled()) {
+        await window.service.agentInstance.setConversationWorkspace(first.agentId, wiki, 'landing');
+      }
+    }
+    if (!cancelled() && first.id !== initialActiveTab) store.setActiveTab(first.id);
+    return;
+  }
+  const superseded = () => cancelled() || useTabStore.getState().tabs.length > 0;
   const conversationId = await window.service.preference.get('mainAgentConversationId');
   if (cancelled()) return;
   const configured = conversationId ? await window.service.agentInstance.getAgentMetadata(conversationId) : undefined;
   if (cancelled()) return;
   if (await consumeExplicitConversationNavigation(cancelled)) return;
-  if (cancelled()) return;
+  if (superseded()) return;
   const preferred = configured && !configured.closed ? configured : undefined;
   const sourceWikiId = preferred ? undefined : await window.service.workspaceView.getActiveWikiWorkspaceId();
-  if (cancelled()) return;
+  if (superseded()) return;
   const conversation = preferred ?? await window.service.agentInstance.getOrCreateStartupDraft(sourceWikiId);
-  if (cancelled()) return;
-  const store = useTabStore.getState();
-  const existing = store.tabs.find(tab =>
-    (tab.type === TabType.CHAT && tab.agentId === conversation.id) ||
-    (tab.type === TabType.SPLIT_VIEW && tab.childTabs.some(child => child.type === TabType.CHAT && child.agentId === conversation.id))
-  );
-  if (existing) {
-    store.setActiveTab(existing.id);
-    return;
-  }
-  const tab = await store.addTab(TabType.CHAT, {
+  if (superseded()) return;
+  openingTab ??= store.addTab(TabType.CHAT, {
     state: TabState.INACTIVE,
     agentId: conversation.id,
     agentDefId: conversation.agentDefId,
     title: conversation.name,
+  }).finally(() => {
+    openingTab = undefined;
   });
+  const tab = await openingTab;
   if (!cancelled()) useTabStore.getState().setActiveTab(tab.id);
 }
 

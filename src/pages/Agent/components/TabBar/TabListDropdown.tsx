@@ -14,6 +14,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useTabStore } from '../../store/tabStore';
+import { tabsInDisplayOrder } from '../../store/tabStore/tabOrder';
 import { TabItem, TabType } from '../../types/tab';
 import { ConversationHistory } from './ConversationHistory';
 import { formatScheduledTaskWakeTime, getScheduledTaskWakeAt, groupScheduledTasksByAgentInstanceId, sortScheduledTasksByNextRun } from './scheduledTaskPresentation';
@@ -120,12 +121,7 @@ export const TabListDropdown: React.FC = () => {
     handleClose();
   }, [addTab, handleClose]);
 
-  // Sort: pinned first, then by creation time (newest first)
-  const sortedTabs = [...tabs].sort((a, b) => {
-    if (a.isPinned && !b.isPinned) return -1;
-    if (!a.isPinned && b.isPinned) return 1;
-    return b.createdAt - a.createdAt;
-  });
+  const sortedTabs = tabsInDisplayOrder(tabs);
 
   const activeTab = tabs.find(tab => tab.id === activeTabId);
   const activeTabTasks = activeTab ? getTasksForTab(activeTab) : [];

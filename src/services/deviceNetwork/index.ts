@@ -28,6 +28,7 @@ import {
 } from '@memeloop/libp2p';
 import {
   AGENT_DEVICE_RPC_METHODS,
+  ARTIFACT_STREAM_PROTOCOL,
   assertDeviceRpcRequest,
   buildDeviceHeartbeatMessage,
   type CloudDeviceClient,
@@ -35,6 +36,7 @@ import {
   type CloudDeviceRecord,
   cloudRecordToDevice,
   CONVERSATION_TOOLS_RPC_REGISTRATIONS,
+  createConversationArtifactProvider,
   createDeviceModelStreamHandler,
   type Device,
   DEVICE_MODEL_PROTOCOL,
@@ -88,6 +90,12 @@ import { TrustedPeerRequests } from './trustedPeerRequests';
 import { DesktopWikiGitHost, wikiGitWorkspaceId } from './wikiGit';
 
 const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, ...CONVERSATION_TOOLS_RPC_REGISTRATIONS, deviceNamesMethod, profileMethod, settingsOfferMethod];
+const attachmentMethods = new Set<string>([
+  AGENT_DEVICE_RPC_METHODS.getAttachmentChunk,
+  AGENT_DEVICE_RPC_METHODS.beginAttachmentUpload,
+  AGENT_DEVICE_RPC_METHODS.uploadAttachmentChunk,
+  AGENT_DEVICE_RPC_METHODS.commitAttachmentUpload,
+]);
 
 interface DesktopCloudConfiguration {
   cloudUrl: string;
@@ -454,14 +462,19 @@ export class DeviceNetworkService implements IDeviceNetworkService {
       enableMdns: true,
       listen: { addresses: listenAddresses(listenPorts) },
       syncStorage: this.runtimeOptions.syncStorage,
+      artifactStream: this.runtimeOptions.syncStorage && createConversationArtifactProvider(
+        this.runtimeOptions.syncStorage,
+        async remotePeerId => this.isLocallyPaired(remotePeerId) && await this.authorizeAgentRpc({ remotePeerId }),
+      ),
       rpcHandler: async request => {
         if (request.method === settingsOfferMethod.method) {
-          if (request.presentedGrant || !this.canShareModels(request.remotePeerId) || !await this.authorizeAgentRpc(request)) throw new Error('device_not_trusted');
+          if (request.presentedGrant || !this.isLocallyPaired(request.remotePeerId) || !await this.authorizeAgentRpc(request)) throw new Error('device_not_trusted');
           const result = this.settingsInbox.receive(request.remotePeerId, request.parameters);
           this.pendingSettings$.next(this.settingsInbox.snapshot());
           return result;
         }
         if (request.method !== deviceNamesMethod.method) {
+          if (attachmentMethods.has(request.method)) this.requireAttachmentPeer(request.remotePeerId, request.presentedGrant);
           if (!this.runtimeOptions.rpcHandler) throw new Error('rpc_method_not_found');
           return this.runtimeOptions.rpcHandler(request);
         }
@@ -790,14 +803,14 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     return locallyPairedRecord(this.core?.getTrustedDevice(peerId));
   }
 
-  private canShareModels(peerId: string): boolean {
+  private isLocallyPaired(peerId: string): boolean {
     const record = this.getTrustedDevice(peerId);
     return !!record && !record.locallyUnpaired && record.revokedAt === undefined && peerId !== this.identity?.peerId;
   }
 
   public async listModelSharingPeers(): Promise<string[]> {
     const sharing = (await this.settingsStore.read()).modelSharingV1;
-    return sharing && sharing.ownerPeerId === this.identity?.peerId ? sharing.peers.filter(peer => this.canShareModels(peer)) : [];
+    return sharing && sharing.ownerPeerId === this.identity?.peerId ? sharing.peers.filter(peer => this.isLocallyPaired(peer)) : [];
   }
 
   public async listWikiGitSharing(peerId: string): Promise<string[]> {
@@ -833,7 +846,7 @@ export class DeviceNetworkService implements IDeviceNetworkService {
           return;
         }
         const ownerPeerId = this.identity?.peerId;
-        if (!ownerPeerId || !this.canShareModels(peerId)) throw new Error('model_sharing_requires_local_pairing');
+        if (!ownerPeerId || !this.isLocallyPaired(peerId)) throw new Error('model_sharing_requires_local_pairing');
         const previous = settings.modelSharingV1;
         const peers = previous?.ownerPeerId === ownerPeerId ? previous.peers : [];
         settings.modelSharingV1 = { ownerPeerId, peers: [...new Set([...peers, peerId])] };
@@ -943,12 +956,22 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     return this.core!.removeTrustedDevice(peerId);
   }
 
+  private requireAttachmentPeer(peerId: string, grant?: DeviceConnectionGrant): void {
+    if (grant || !this.isLocallyPaired(peerId)) throw new Error('device_not_locally_paired');
+  }
+
   public async openStream(
     peerId: string,
     protocol: MemeLoopProtocol,
     options: DesktopDeviceConnectionOptions = {},
   ): Promise<MemeLoopDuplexStream> {
-    if (protocol === DEVICE_MODEL_PROTOCOL && (options.presentedGrant || !this.canShareModels(peerId))) {
+    if (protocol === ARTIFACT_STREAM_PROTOCOL) {
+      this.requireAttachmentPeer(peerId, options.presentedGrant);
+      await this.ensureSshConnection(peerId, options.signal);
+      this.requireAttachmentPeer(peerId);
+      return this.core!.openStream(peerId, protocol, { signal: options.signal });
+    }
+    if (protocol === DEVICE_MODEL_PROTOCOL && (options.presentedGrant || !this.isLocallyPaired(peerId))) {
       throw new Error('model_sharing_requires_local_pairing');
     }
     const grant = options.presentedGrant ?? await this.resolveOutboundGrant(peerId, {
@@ -974,19 +997,23 @@ export class DeviceNetworkService implements IDeviceNetworkService {
     const signal = options.signal && operationController
       ? AbortSignal.any([options.signal, operationController.signal])
       : options.signal ?? operationController?.signal;
+    const attachment = attachmentMethods.has(method);
+    if (attachment) this.requireAttachmentPeer(peerId, options.presentedGrant);
     const isTrusted = () => {
+      if (attachment) return this.isLocallyPaired(peerId);
       const record = core.getTrustedDevice(peerId);
       return record !== undefined && record.revokedAt === undefined;
     };
     return await this.trustedPeerRequests.run(peerId, isTrusted, async () => {
       signal?.throwIfAborted();
-      if (method === AGENT_DEVICE_RPC_METHODS.listExecutionModels && (options.presentedGrant || !this.canShareModels(peerId))) {
+      if (method === AGENT_DEVICE_RPC_METHODS.listExecutionModels && (options.presentedGrant || !this.isLocallyPaired(peerId))) {
         throw new Error('model_sharing_requires_local_pairing');
       }
       const parameterRecord = parameters !== null && typeof parameters === 'object' && !Array.isArray(parameters)
         ? parameters as Record<string, unknown>
         : undefined;
-      const grant = options.presentedGrant ?? await this.resolveOutboundGrant(peerId, {
+      // File access is never authorized by account membership, including legacy RPC fallback.
+      const grant = attachment ? undefined : options.presentedGrant ?? await this.resolveOutboundGrant(peerId, {
         conversationScope: stringScope(parameterRecord?.conversationId),
         definitionScope: stringScope(parameterRecord?.definitionId),
         protocols: ['/memeloop/rpc/2.0.0'],

@@ -4,7 +4,7 @@ import { BehaviorSubject } from 'rxjs';
 import type { IDatabaseService } from '@services/database/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
 import { defaultPreferences } from './defaultPreferences';
-import { networkProxiesSchema } from './definitions/preferenceSchemas';
+import { attachmentCacheLimitGiBSchema, autoDownloadConversationAttachmentsSchema, networkProxiesSchema } from './definitions/preferenceSchemas';
 import type { IPreferenceReactionHandler, IPreferenceResetWithConfirmHandler, IPreferences, IPreferenceService } from './interface';
 import { getPreferenceDifferencesFromDefaults } from './utilities';
 
@@ -86,6 +86,12 @@ export class Preference implements IPreferenceService {
    * @param preferenceToSanitize User input preference or loaded preference, that may contains bad values
    */
   private sanitizePreference(preferenceToSanitize: Partial<IPreferences>): Partial<IPreferences> {
+    if (!autoDownloadConversationAttachmentsSchema.safeParse(preferenceToSanitize.autoDownloadConversationAttachments).success) {
+      preferenceToSanitize.autoDownloadConversationAttachments = defaultPreferences.autoDownloadConversationAttachments;
+    }
+    if (!attachmentCacheLimitGiBSchema.safeParse(preferenceToSanitize.attachmentCacheLimitGiB).success) {
+      preferenceToSanitize.attachmentCacheLimitGiB = defaultPreferences.attachmentCacheLimitGiB;
+    }
     const { syncDebounceInterval } = preferenceToSanitize;
     if (
       typeof syncDebounceInterval !== 'number' ||
@@ -112,7 +118,9 @@ export class Preference implements IPreferenceService {
   }
 
   public async set<K extends keyof IPreferences>(key: K, value: IPreferences[K]): Promise<void> {
-    const preferences = this.getPreferences();
+    if (key === 'autoDownloadConversationAttachments') autoDownloadConversationAttachmentsSchema.parse(value);
+    if (key === 'attachmentCacheLimitGiB') attachmentCacheLimitGiBSchema.parse(value);
+    const preferences = { ...this.getPreferences() };
     preferences[key] = value;
     await this.setPreferences({ ...preferences, ...this.sanitizePreference(preferences) });
     await this.reactWhenPreferencesChanged(key, value);

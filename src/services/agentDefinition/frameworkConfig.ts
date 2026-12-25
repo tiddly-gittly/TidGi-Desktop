@@ -45,6 +45,9 @@ export function mergeDesktopAgentToolsIntoFrameworkConfig(
 
   const disabled = new Set(conversationDisabledTools ?? frameworkConfig?.disabledTools);
   return {
+    // The generic tool adapter projects only prompts/plugins on older SDKs.
+    // Keep the Persona's settings and named trees outside of tool policy.
+    ...frameworkConfig,
     ...merged,
     ...(conversationDisabledTools !== undefined && { disabledTools: conversationDisabledTools }),
     plugins: merged.plugins.map(plugin => {

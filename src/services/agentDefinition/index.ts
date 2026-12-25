@@ -5,7 +5,7 @@
 import { inject, injectable } from 'inversify';
 import { isEqual, pick } from 'lodash';
 import type { AgentDefinition, AgentDefinitionToolConfig, AgentLoopScriptPolicy } from 'memeloop';
-import { AGENT_TOOL_LOOP_ID, digestNormalizedScript, getBuiltinLoopProfiles, normalizeScript, type TiddlerFieldsForAgent, tiddlerToAgentDefinition } from 'memeloop';
+import { digestNormalizedScript, normalizeScript, type TiddlerFieldsForAgent, tiddlerToAgentDefinition, toStoredPersona } from 'memeloop';
 
 import { nanoid } from 'nanoid';
 import { Subject } from 'rxjs';
@@ -20,8 +20,11 @@ import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
+import { builtinPersonaDefinitions, builtinPromptConfig } from './builtinPersonas';
+import { workflowHost } from './defaults';
 import { desktopToolDefaults } from './desktopToolDefaults';
-import type { AgentTemplateSource, IAgentDefinitionService, WikiWorkflowSelection } from './interface';
+import type { AgentLoopScriptInput, AgentTemplateSource, DefinitionWorkflowSelection, IAgentDefinitionService, WikiWorkflowSelection } from './interface';
+import { selectDefinitionWorkflow } from './selectWorkflow';
 import { assertProfileReference, WikiWorkflowBindings } from './wikiWorkflowBindings';
 import { confirmWikiWorkflow } from './wikiWorkflowConsent';
 import { readWorkflowScope, workflowChoice, workflowChoices } from './workflowChoices';
@@ -48,17 +51,12 @@ export function mergeDesktopPersonaTools(
 }
 
 function withDesktopTools(definition: AgentDefinition): AgentDefinition {
-  return defaultAgentsList.some(builtin => builtin.id === definition.id && builtin.loopId === (definition.loopId ?? AGENT_TOOL_LOOP_ID))
+  return defaultAgentsList.some(builtin => builtin.id === definition.id)
     ? { ...definition, agentTools: mergeDesktopPersonaTools(definition.agentTools, desktopToolDefaults()) }
     : definition;
 }
 
-const defaultAgentsList = getBuiltinLoopProfiles().map((profile): AgentDefinition => ({
-  systemPrompt: '',
-  tools: [],
-  version: '1',
-  ...profile,
-}));
+const defaultAgentsList = builtinPersonaDefinitions();
 
 function projectAgentDefinition(entity: AgentDefinitionEntity): AgentDefinition {
   assertProfileReference(entity.scriptReference ?? undefined);
@@ -69,7 +67,7 @@ function projectAgentDefinition(entity: AgentDefinitionEntity): AgentDefinition 
     systemPrompt: entity.systemPrompt,
     tools: [...entity.tools],
     version: entity.version,
-    ...(entity.loopId == null ? {} : { loopId: entity.loopId }),
+    ...(entity.loopId == null && !entity.scriptReference ? {} : { loopId: workflowHost(entity) }),
     ...(entity.scriptReference == null ? {} : { scriptReference: entity.scriptReference }),
     ...(entity.metadata == null ? {} : { metadata: entity.metadata }),
     ...(entity.avatarUrl == null ? {} : { avatarUrl: entity.avatarUrl }),
@@ -137,15 +135,22 @@ export class AgentDefinitionService implements IAgentDefinitionService {
 
       for (const definition of defaultAgentsList) {
         const existing = existingById.get(definition.id);
+        const agentFrameworkConfig = builtinPromptConfig(definition, existing);
         if (existing && !shouldRefreshBuiltinDefinition(existing)) {
+          let changed = false;
+          if (!isEqual(existing.agentFrameworkConfig, agentFrameworkConfig)) {
+            existing.agentFrameworkConfig = agentFrameworkConfig;
+            changed = true;
+          }
           if (
             definition.scriptReference &&
             existing.scriptReference == null &&
-            existing.loopId === definition.loopId
+            workflowHost(existing) === workflowHost(definition)
           ) {
             existing.scriptReference = definition.scriptReference;
-            entitiesToSave.push(existing);
+            changed = true;
           }
+          if (changed) entitiesToSave.push(existing);
           continue;
         }
 
@@ -154,18 +159,18 @@ export class AgentDefinitionService implements IAgentDefinitionService {
           id: definition.id,
           name: definition.name,
           description: definition.description,
-          systemPrompt: definition.systemPrompt,
+          systemPrompt: existing?.systemPrompt?.trim() ? existing.systemPrompt : definition.systemPrompt,
           tools: definition.tools,
           version: definition.version,
           loopId: definition.loopId,
           scriptReference: definition.scriptReference,
           metadata: definition.metadata,
           avatarUrl: definition.avatarUrl,
-          agentFrameworkConfig: definition.agentFrameworkConfig,
+          agentFrameworkConfig,
           modelConfig: definition.modelConfig,
           // TypeORM skips undefined on update. Clear the retired bundled catalog
           // explicitly without touching user-customized rows above.
-          agentTools: definition.agentTools ?? null,
+          agentTools: existing?.agentTools?.filter(tool => tool.enabled === false) ?? definition.agentTools ?? null,
           heartbeat: definition.heartbeat,
           isCustomized: false,
         });
@@ -196,7 +201,7 @@ export class AgentDefinitionService implements IAgentDefinitionService {
     assertProfileReference(agent.scriptReference);
     if (!agent.id) agent.id = nanoid();
     const entity = await this.agentDefRepository!.save(this.agentDefRepository!.create({
-      ...agent,
+      ...toStoredPersona(agent),
       isCustomized: true,
       approvedScriptDigest: null,
     }));
@@ -209,6 +214,23 @@ export class AgentDefinitionService implements IAgentDefinitionService {
     assertProfileReference(agent.scriptReference);
     const existing = await this.agentDefRepository!.findOne({ where: { id: agent.id } });
     if (!existing) throw new Error(`Agent definition not found: ${agent.id}`);
+    const saved = existing.agentFrameworkConfig;
+    if (agent.contributions !== undefined) {
+      const normalized = toStoredPersona(agent);
+      agent = {
+        ...normalized,
+        agentFrameworkConfig: {
+          ...saved,
+          ...normalized.agentFrameworkConfig,
+          prompts: agent.contributions.prompts ?? saved?.prompts ?? [],
+          plugins: saved?.plugins ?? [],
+        },
+      };
+    } else if (agent.agentFrameworkConfig && agent.agentFrameworkConfig.disabledTools === undefined && saved?.disabledTools !== undefined) {
+      // Older prompt-only clients omit tool exclusions. Only an explicit list
+      // (including []) changes that independent selection.
+      agent = { ...agent, agentFrameworkConfig: { ...agent.agentFrameworkConfig, disabledTools: saved.disabledTools } };
+    }
     const workflowChanged = (agent.loopId !== undefined && agent.loopId !== existing.loopId) ||
       (agent.scriptReference !== undefined && !isEqual(agent.scriptReference, existing.scriptReference)) ||
       (agent.metadata !== undefined && !isEqual(agent.metadata, existing.metadata)) ||
@@ -246,13 +268,14 @@ export class AgentDefinitionService implements IAgentDefinitionService {
   }
 
   /** Explicit local editor action: save executable source and its approval together. */
-  public async saveAgentLoopScript(input: { id: string; loopId: string; source: string; metadata?: Record<string, unknown> }): Promise<AgentDefinition> {
+  public async saveAgentLoopScript(input: AgentLoopScriptInput): Promise<AgentDefinition> {
     this.ensureRepositories();
     const entity = await this.agentDefRepository!.findOneByOrFail({ id: input.id });
-    if (input.loopId !== 'agent-tool-loop' && input.loopId !== 'agent-agent-loop') {
-      throw new Error(`Unknown agent loop: ${input.loopId}`);
+    const loopId = input.loopId ?? workflowHost(entity);
+    if (loopId !== 'agent-tool-loop' && loopId !== 'agent-agent-loop') {
+      throw new Error(`Unknown agent loop: ${loopId}`);
     }
-    entity.loopId = input.loopId;
+    entity.loopId = loopId;
     entity.scriptReference = { kind: 'source', source: input.source, name: `${input.id}.mjs` };
     assertProfileReference(entity.scriptReference);
     if (input.metadata !== undefined) entity.metadata = input.metadata;
@@ -315,6 +338,13 @@ export class AgentDefinitionService implements IAgentDefinitionService {
     const ordinary = await workflowChoices(profiles, expectedDefinitionId, scope);
     const current = profiles.find(profile => profile.id === expectedDefinitionId);
     return current && this.wikiWorkflows ? this.wikiWorkflows.choices(conversationId, current, scope, ordinary) : ordinary;
+  }
+
+  public async selectWorkflow(request: DefinitionWorkflowSelection): Promise<void> {
+    this.ensureRepositories();
+    const { peerId } = await this.deviceNetwork.getLocalIdentity();
+    await selectDefinitionWorkflow(this.dataSource!, request, peerId, this.workspaceService);
+    this.workflowChanged$.next(request.expectedDefinitionId);
   }
 
   public async selectWikiWorkflow(request: WikiWorkflowSelection): Promise<boolean> {

@@ -6,14 +6,21 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTabStore } from '../../store/tabStore';
 import { TabType } from '../../types/tab';
-import { useConversationDirectory } from './useConversationDirectory';
+import { type ConversationDirectoryView, useConversationDirectory } from './useConversationDirectory';
+
+const views = [
+  ['otherDevices', 'ConversationHistory.OtherDevices'],
+  ['all', 'ConversationHistory.Title'],
+  ['trash', 'ConversationHistory.Trash'],
+] as const;
 
 export function ConversationHistory({ open, onSelect }: { open: boolean; onSelect: () => void }) {
   const { t } = useTranslation('agent');
   const { tabs, setActiveTab, addTab } = useTabStore();
-  const [trash, setTrash] = useState(false);
+  const [view, setView] = useState<ConversationDirectoryView>('otherDevices');
+  const trash = view === 'trash';
   const [error, setError] = useState(false);
-  const directory = useConversationDirectory(open, undefined, trash);
+  const directory = useConversationDirectory(open, undefined, view);
   async function change(id: string, action: 'deleteAgent' | 'restoreConversation' | 'purgeConversation') {
     if (action === 'purgeConversation' && !window.confirm(t('ConversationHistory.ConfirmPurge'))) return;
     setError(false);
@@ -26,16 +33,23 @@ export function ConversationHistory({ open, onSelect }: { open: boolean; onSelec
   }
   return (
     <Box data-testid='conversation-history' sx={{ p: 1 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography variant='subtitle2'>{t(trash ? 'ConversationHistory.Trash' : 'ConversationHistory.Title')}</Typography>
-        <Button
-          size='small'
-          onClick={() => {
-            setTrash(!trash);
-          }}
-        >
-          {t(trash ? 'ConversationHistory.Title' : 'ConversationHistory.Trash')}
-        </Button>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 0.5 }}>
+        {views.map(([id, label]) => (
+          <Button
+            key={id}
+            size='small'
+            aria-pressed={view === id}
+            data-testid={`conversation-history-${id}`}
+            color={view === id ? 'primary' : 'inherit'}
+            sx={{ minWidth: 0, textTransform: 'none', bgcolor: view === id ? 'action.selected' : undefined }}
+            onClick={() => {
+              setError(false);
+              setView(id);
+            }}
+          >
+            {t(label)}
+          </Button>
+        ))}
       </Box>
       {error && <Alert severity='error'>{t('ConversationHistory.Retry')}</Alert>}
       {directory.failed && (
@@ -81,24 +95,26 @@ export function ConversationHistory({ open, onSelect }: { open: boolean; onSelec
           </ListItem>
         ))}
       </List>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-        <Button
-          disabled={directory.loading || !directory.page?.hasMoreAfter}
-          onClick={() => {
-            void directory.newer();
-          }}
-        >
-          {t('ConversationHistory.Newer')}
-        </Button>
-        <Button
-          disabled={directory.loading || !directory.page?.hasMoreBefore}
-          onClick={() => {
-            void directory.older();
-          }}
-        >
-          {t('ConversationHistory.Older')}
-        </Button>
-      </Box>
+      {(directory.page?.hasMoreAfter || directory.page?.hasMoreBefore) && (
+        <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+          <Button
+            disabled={directory.loading || !directory.page?.hasMoreAfter}
+            onClick={() => {
+              void directory.newer();
+            }}
+          >
+            {t('ConversationHistory.Newer')}
+          </Button>
+          <Button
+            disabled={directory.loading || !directory.page?.hasMoreBefore}
+            onClick={() => {
+              void directory.older();
+            }}
+          >
+            {t('ConversationHistory.Older')}
+          </Button>
+        </Box>
+      )}
     </Box>
   );
 }

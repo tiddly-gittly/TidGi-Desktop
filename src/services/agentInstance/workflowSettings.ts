@@ -17,6 +17,10 @@ export const defaultWorkflowId = 'builtin:agent-tool-loop/default';
 export const wikiWorkflowModulePrefix = 'tidgi-approved-wiki-';
 const wikiBindingName = /^([0-9a-f]{64})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.mjs$/u;
 
+// Reserved for runtime projections only. Core copies the module name but
+// discards extra reference fields. This is a settings key, never an approval.
+export const inlineWorkflowModulePrefix = 'tidgi-bound-profile:';
+
 export function writableKnowledgeWorkspace(workspace: IWorkspace | undefined): workspace is IWikiWorkspace {
   return !!workspace && 'wikiFolderLocation' in workspace && !workspace.readOnlyMode && !workspace.hibernated && !workspace.isSubWiki;
 }
@@ -43,13 +47,16 @@ export function desktopWorkflowId(profile: Pick<LoopProfile, 'id' | 'loopId' | '
       const hash = wikiBindingName.exec(reference.name.slice(wikiWorkflowModulePrefix.length))?.[1];
       if (hash) return `wiki:${hash}`;
     }
+    if (reference.name?.startsWith(inlineWorkflowModulePrefix)) {
+      return `profile:${reference.name.slice(inlineWorkflowModulePrefix.length)}`;
+    }
     return `profile:${profile.id}`;
   }
   if (reference.kind === 'specifier') return `specifier:${reference.specifier}`;
   return reference.id;
 }
 
-export function defaultWorkflowSendMode(capabilities: LoopScriptCapabilities, values?: WorkflowSettings): string | undefined {
-  const mode = resolveWorkflowSettings(capabilities, values).defaultSendMode;
+export function defaultWorkflowSendMode(capabilities: LoopScriptCapabilities, values?: WorkflowSettings, overrides?: WorkflowSettings): string | undefined {
+  const mode = resolveWorkflowSettings(capabilities, values, overrides).defaultSendMode;
   return capabilities.sendModes?.length && typeof mode === 'string' ? mode : undefined;
 }

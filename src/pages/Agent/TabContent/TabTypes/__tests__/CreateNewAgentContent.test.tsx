@@ -305,11 +305,14 @@ describe('CreateNewAgentContent', () => {
     expect(mockUpdateAgentDef).not.toHaveBeenCalled();
   });
 
-  it('loads the prompt schema using the restored definition’s loopId', async () => {
+  it.each([
+    ['test-handler', 'test-handler'],
+    [undefined, 'agent-tool-loop'],
+  ])('loads the prompt schema for a restored identity with loopId %s', async (loopId, expected) => {
     const mockAgentDefinition = {
       id: 'temp-123',
       name: 'Test Agent',
-      loopId: 'test-handler',
+      loopId,
       agentFrameworkConfig: { prompts: [{ text: 'Test prompt', role: 'system' }] },
     };
 
@@ -333,7 +336,7 @@ describe('CreateNewAgentContent', () => {
     }, { timeout: 1000 });
 
     await waitFor(() => {
-      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('test-handler');
+      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith(expected);
     }, { timeout: 2000 });
   });
 

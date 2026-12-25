@@ -17,7 +17,7 @@ describe('Agent workflow preferences', () => {
       agentInstance: {
         listAgentWorkflows: vi.fn().mockResolvedValue([{
           workflowId: 'profile:demo',
-          name: 'My workflow',
+          name: 'My workflow.mjs',
           agents: ['Fixture assistant'],
           sendModes: [{ id: 'queue', label: 'Custom queue' }, { id: 'alternative', label: 'Other' }],
           settings: {

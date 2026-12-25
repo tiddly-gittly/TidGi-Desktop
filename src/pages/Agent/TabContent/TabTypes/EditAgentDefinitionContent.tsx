@@ -1,6 +1,7 @@
 import { Box, Button, CircularProgress, Container, Divider, TextField, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import type { RJSFSchema } from '@rjsf/utils';
+import { workflowHost } from '@services/agentDefinition/defaults';
 import { type AgentDefinition, type AgentFrameworkConfig } from 'memeloop';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -71,7 +72,12 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
   const [tabTimestamp] = useState(() => Date.now());
   const [forceRecreatePreview, setForceRecreatePreview] = useState(0);
   const pendingSaveCountReference = useRef(0);
-  const [agentDefinitionSaveQueue] = useState(() => createAgentDefinitionSaveQueue(async definition => await window.service.agentDefinition.updateAgentDef(definition)));
+  // An autosave must never write an older workflow over an explicitly approved script.
+  const [agentDefinitionSaveQueue] = useState(() =>
+    createAgentDefinitionSaveQueue(async ({ id, name, description, agentFrameworkConfig }) =>
+      await window.service.agentDefinition.updateAgentDef({ id, name, description, agentFrameworkConfig })
+    )
+  );
   const saveAgentDefinition = useCallback(async (
     definition: AgentDefinition,
     persist?: (definition: AgentDefinition) => Promise<AgentDefinition>,
@@ -118,28 +124,25 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
     void loadAgentDefinition();
   }, [tab.agentDefId]);
 
-  // Load framework config schema
+  const schemaLoopId = agentDefinition ? workflowHost(agentDefinition) : undefined;
   useEffect(() => {
     const loadSchema = async () => {
-      const loopId = agentDefinition?.loopId;
-      if (!loopId) return;
+      if (!schemaLoopId) return;
 
       try {
-        // Loading framework config schema
-        const schema = await window.service.agentInstance.getFrameworkConfigSchema(loopId);
-        // Schema loaded successfully
+        const schema = await window.service.agentInstance.getFrameworkConfigSchema(schemaLoopId);
         setPromptSchema(schema);
       } catch (error) {
         void window.service.native.log('error', 'EditAgentDefinitionContent: Failed to load framework config schema', {
           error,
-          loopId,
+          loopId: schemaLoopId,
         });
         console.error('Failed to load framework config schema:', error);
       }
     };
 
     void loadSchema();
-  }, [agentDefinition?.loopId]);
+  }, [schemaLoopId]);
 
   // Auto-save after edits settle. Cleanup is essential: a stale save must not
   // overwrite a newer prompt configuration after the preview has been created.
@@ -423,15 +426,13 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
           <AgentLoopScriptEditor
             key={agentDefinition.id}
             definition={agentDefinition}
-            onSave={async (loopId, source, metadata) => {
-              const updated: AgentDefinition = {
-                ...agentDefinition,
-                loopId,
-                metadata,
-                scriptReference: { kind: 'source', source, name: `${agentDefinition.id}.mjs` },
-              };
-              setAgentDefinition(updated);
-              await saveAgentDefinition(updated, async () => await window.service.agentDefinition.saveAgentLoopScript({ id: updated.id, loopId, source, metadata }));
+            onSave={async (source, metadata) => {
+              const saved = await saveAgentDefinition(agentDefinition, async ({ id }) => await window.service.agentDefinition.saveAgentLoopScript({ id, source, metadata }));
+              setAgentDefinition(current =>
+                current?.id === saved.id
+                  ? { ...current, loopId: saved.loopId, scriptReference: saved.scriptReference, metadata: saved.metadata }
+                  : current
+              );
             }}
           />
         </SectionContainer>

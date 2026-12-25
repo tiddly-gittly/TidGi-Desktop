@@ -1,11 +1,12 @@
 /** Scoped conversation directory queries and revision-bound cursors. */
 import { logger } from '@services/libs/log';
-import type { ConversationListPage, ConversationListProjectionCursor, GetConversationListPageOptions } from 'memeloop';
+import type { ConversationListPage, ConversationListProjectionCursor } from 'memeloop';
 import type { ConversationMeta } from 'memeloop';
 import { decodeConversationProjectionCursor, encodeConversationProjectionCursor } from 'memeloop';
 import { createHash } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { canonicalJson, eventStoreError } from './conversationStorageUtilities';
+import type { DesktopConversationListOptions } from './interface';
 
 interface ConversationListRow {
   conversationId: string | null;
@@ -125,7 +126,7 @@ export async function getConversationMeta(
 export async function getConversationListPage(
   dataSource: DataSource,
   localNodeId: string,
-  options: GetConversationListPageOptions,
+  options: DesktopConversationListOptions,
 ): Promise<ConversationListPage> {
   if (
     !Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 100 ||
@@ -157,7 +158,8 @@ export async function getConversationListPage(
     return page;
   };
   if (options.expectedRevision !== undefined && options.expectedRevision !== revision) return reset();
-  const queryDigest = createHash('sha256').update(canonicalJson(query), 'utf8').digest('base64url');
+  const digestInput = query.createdOnOtherDevice ? { query, localNodeId } : query;
+  const queryDigest = createHash('sha256').update(canonicalJson(digestInput), 'utf8').digest('base64url');
   const encodedCursor = options.beforeCursor ?? options.afterCursor;
   let cursor: ConversationListProjectionCursor | undefined;
   if (encodedCursor !== undefined) {
@@ -180,6 +182,20 @@ export async function getConversationListPage(
       WHERE state.conversationId = instance.id AND state.field = 'lifecycle' AND json_extract(state.valueJson, '$.state') = 'purged')`);
   } else if (query.scope !== 'sync') filters.push('instance.closed = 0');
   const parameters: Array<string | number> = [];
+  if (query.createdOnOtherDevice) {
+    // The initial metadata has conversation clock 1 even on older mobile clients
+    // with different event IDs. Conflicting roots have no unambiguous creator.
+    // CROSS JOIN keeps SQLite on one indexed lookup per origin, not a scan of the chat.
+    filters.push(`(
+      SELECT CASE WHEN COUNT(*) = 1 THEN MIN(creation.originNodeId) END
+      FROM conversation_event_sequences AS origin
+      CROSS JOIN conversation_events AS creation ON creation.conversationId = origin.conversationId
+        AND creation.originNodeId = origin.originNodeId AND creation.originSequence = 1
+      WHERE origin.conversationId = instance.id
+        AND creation.lamportClock = 1 AND creation.kind = 'metadataPatch'
+    ) <> ?`);
+    parameters.push(localNodeId);
+  }
   if (query.conversationIds !== undefined) {
     filters.push('instance.id IN (SELECT value FROM json_each(?))');
     parameters.push(JSON.stringify(query.conversationIds));

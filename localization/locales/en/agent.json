@@ -7,22 +7,19 @@
     "ConfirmPurge": "Permanently delete this conversation on all synced devices?",
     "TrashTool": "List, read, restore or permanently delete conversations in the trash. Use purge only when the user requests permanent deletion.",
     "Title": "All conversations",
+    "OtherDevices": "From other devices",
     "Retry": "Could not load conversations. Retry",
     "Empty": "No conversations yet",
     "Newer": "Newer",
     "Older": "Older"
   },
   "LoopScript": {
-    "Title": "Execution script",
-    "Description": "Customize the agent loop with JavaScript (.mjs). Saving enables this source to run on this computer with your account's access.",
-    "Family": "Loop",
-    "ToolLoop": "Tools",
-    "AgentLoop": "Subagents",
+    "Description": "Customize this workflow with JavaScript. Once saved, the code can run on this computer with your account’s permissions. Only save code you trust.",
     "Source": "JavaScript source",
-    "Metadata": "Loop configuration (JSON)",
-    "InvalidMetadata": "Enter a JSON object for the loop configuration.",
-    "Save": "Save script",
-    "Saved": "Script saved and ready for the next run."
+    "Metadata": "Workflow settings (JSON)",
+    "InvalidMetadata": "Enter the workflow settings as a JSON object.",
+    "Save": "Save workflow",
+    "Saved": "Workflow saved. Changes take effect on the next run."
   },
   "agent": {
     "run": {
@@ -191,6 +188,10 @@
     "Message": {
       "AttachmentAlt": "Attachment",
       "AttachmentLoadFailed": "Attachment preview could not be loaded.",
+      "SaveAttachment": "Save attachment",
+      "SavingAttachment": "Saving…",
+      "RetryAttachment": "Retry",
+      "AttachmentSaveFailed": "Could not save the attachment.",
       "NoDetails": "No details available.",
       "LoadDetails": "Load details",
       "ReloadDetails": "Reload details",
@@ -547,9 +548,9 @@
     "FailedToClearAIConfig": "Failed to clear the selected AI model",
     "FailedToLoadProviderCatalog": "Failed to load the provider model catalog",
     "FailedToSaveModelParameters": "Failed to save model parameters",
-    "FailedToLoadFrameworkConfig": "Failed to load agent framework settings",
-    "FailedToUpdateFrameworkConfig": "Failed to save agent framework settings",
-    "FailedToClearFrameworkConfig": "Failed to clear agent framework settings",
+    "FailedToLoadFrameworkConfig": "Failed to load workflow settings",
+    "FailedToUpdateFrameworkConfig": "Failed to save workflow settings",
+    "FailedToClearFrameworkConfig": "Failed to clear workflow settings",
     "FailedToSaveSettings": "Failed to save settings",
     "FailedToUpdateModel": "Failed to update model",
     "FailedToUpdateProviderStatus": "Failed to update provider status",
@@ -643,7 +644,7 @@
     "AgentInboxPreviewChars": "Conversation reference preview length",
     "AgentInboxPreviewCharsDescription": "Maximum characters shown from each referenced message (1–1000). Changes apply after restarting.",
     "DefaultConversation": "Default conversation on this device",
-    "DefaultConversationDescription": "Search existing conversations by title. Open this conversation when entering the Agent workspace; clear to start a new conversation each time.",
+    "DefaultConversationDescription": "The Agent workspace opens the first tab in the list. With no tabs open, it opens this conversation or starts a new one if unset.",
     "DefaultConversationError": "Unable to load or save the conversation setting. Please try again.",
     "DefaultConversationClear": "Clear: open a new conversation"
   },
@@ -687,6 +688,7 @@
     "Loading": "Loading preview...",
     "MessageCount": "Context messages",
     "ModelRequest": "Model request",
+    "Sources": "Prompt sources",
     "RequestSource": "Request source",
     "NextRequest": "Next request",
     "NextRequestDescription": "This preview uses the current conversation history. If the context is compacted when you send, the actual request may differ.",
@@ -789,6 +791,7 @@
       "spawnAgent": "Start subagents",
       "summary": "Summarize the task",
       "toc": "View wiki contents",
+      "submitArtifact": "Attach a file to a reply",
       "updateAvatar": "Update avatar",
       "updateConversationIdentity": "Set conversation title and short name",
       "wiki_plugin_guide": "Read wiki plugin guides",
@@ -831,7 +834,7 @@
     "AlarmClock": {
       "ActiveHoursEndDescription": "HH:MM; skip runs after this time.",
       "ActiveHoursStartDescription": "HH:MM; skip runs before this time.",
-      "AlarmDescription": "Set a future one-shot wake-up and temporarily exit the conversation loop. Use a Cron schedule for recurring work.",
+      "AlarmDescription": "Pause the workflow until a one-time alarm fires. Use a Cron schedule for recurring work.",
       "EnabledDescription": "Enable or disable the task without deleting it.",
       "EnabledTitle": "Enabled",
       "KindDescription": "“at” runs once at an ISO datetime; “cron” defines a recurring schedule.",
@@ -1211,7 +1214,7 @@
   "Tool": {
     "AlarmClock": {
       "ActiveTasks": "Active scheduled tasks:\n{{summary}}",
-      "AlarmSet": "Alarm set for {{wakeAtISO}} (in {{delaySeconds}} seconds). Exiting the loop now and resuming when the alarm fires.",
+      "AlarmSet": "Alarm set for {{wakeAtISO}} (in {{delaySeconds}} seconds). The workflow will pause now and resume when the alarm fires.",
       "NoActiveTasks": "No active scheduled tasks.",
       "TaskCreated": "Scheduled task created (ID: {{taskId}}). Next run: {{nextRun}}.",
       "TaskRemoved": "Scheduled task {{taskId}} removed.",

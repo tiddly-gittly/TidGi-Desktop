@@ -21,13 +21,14 @@ describe('AgentLoopScriptEditor', () => {
   it('keeps source edits local until the explicit save action', async () => {
     const onSave = vi.fn(async () => {});
     render(<AgentLoopScriptEditor definition={definition} onSave={onSave} />);
+    expect(screen.getByRole('heading', { name: 'Workflow.Label' })).toBeVisible();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     const source = 'export default function run(ctx) { ctx.finish("edited"); }';
     fireEvent.change(screen.getByLabelText('LoopScript.Source'), { target: { value: source } });
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'LoopScript.Save' }));
     await waitFor(() => {
       expect(onSave).toHaveBeenCalledWith(
-        'agent-agent-loop',
         source,
         expect.objectContaining({
           workers: ['memeloop:general-assistant'],
@@ -36,6 +37,27 @@ describe('AgentLoopScriptEditor', () => {
       );
     });
     expect(await screen.findByText('LoopScript.Saved')).toBeVisible();
+  });
+
+  it('preserves existing workflow metadata and rejects non-object settings before saving', async () => {
+    const onSave = vi.fn(async () => {});
+    const metadata = { workers: ['writer'], reviewers: ['reviewer'], maxIterations: 2, custom: { enabled: true } };
+    render(<AgentLoopScriptEditor definition={{ ...definition, metadata }} onSave={onSave} />);
+    const field = screen.getByLabelText('LoopScript.Metadata');
+    expect(field).toHaveValue(JSON.stringify(metadata, null, 2));
+    const save = screen.getByRole('button', { name: 'LoopScript.Save' });
+    expect(screen.getByTestId('workflow-save')).toBe(save);
+    for (const value of ['{', 'null', '[]']) {
+      fireEvent.change(field, { target: { value } });
+      fireEvent.click(save);
+      expect(screen.getByRole('alert')).toHaveTextContent('LoopScript.InvalidMetadata');
+      expect(screen.queryByTestId('workflow-save-success')).toBeNull();
+      expect(onSave).not.toHaveBeenCalled();
+    }
+    fireEvent.change(field, { target: { value: JSON.stringify(metadata) } });
+    fireEvent.click(save);
+    expect(await screen.findByTestId('workflow-save-success')).toHaveTextContent('LoopScript.Saved');
+    expect(onSave).toHaveBeenCalledWith(expect.any(String), metadata);
   });
 
   it('shows a failed save and retains the source for another attempt', async () => {

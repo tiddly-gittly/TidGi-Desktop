@@ -70,6 +70,10 @@ describe('DesktopAgentChatTab lifecycle', () => {
 
     expect(labels).toMatchObject({
       attachmentLoadFailed: 'Chat.Message.AttachmentLoadFailed',
+      openAttachment: 'Chat.Message.SaveAttachment',
+      openingAttachment: 'Chat.Message.SavingAttachment',
+      retryAttachment: 'Chat.Message.RetryAttachment',
+      attachmentOpenFailed: 'Chat.Message.AttachmentSaveFailed',
       reloadDetails: 'Chat.Message.ReloadDetails',
       detailTruncated: 'Chat.Message.DetailTruncated',
       detailLoadFailed: 'Chat.Message.DetailLoadFailed',

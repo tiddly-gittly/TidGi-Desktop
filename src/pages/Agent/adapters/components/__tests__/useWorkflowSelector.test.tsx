@@ -29,7 +29,7 @@ it.each([true, false])('searches and restores Wiki workflows without switching p
   const { service, observables } = window;
   const workflowChanged$ = new Subject<string>();
   const base = { definitionId: 'profile', key: 'base', assistant: 'Assistant', scriptName: 'Standard' };
-  const wiki = { ...base, key: 'wiki:version', scriptName: 'Review', wiki: { workspaceName: 'Notes', version: '2' } };
+  const wiki = { ...base, key: 'wiki:version', scriptName: 'Review.mjs', wiki: { workspaceName: 'Notes', version: '2' } };
   let selected = false;
   const getWorkflowChoices = vi.fn(async () => [
     { ...base, current: !selected, restoreBase: selected },
@@ -102,6 +102,43 @@ it('lists a shared workflow once and keeps the current persona binding for selec
     });
     expect(result.current?.props.value).toMatchObject({ definitionId: 'profile', current: true });
     expect(result.current?.props.getOptionLabel(shared)).toBe('Write');
+    expect(result.current?.props.getOptionLabel({ ...shared, scriptName: 'Write.MJS' })).toBe('Write');
+  } finally {
+    Object.assign(window, { service, observables });
+  }
+});
+
+it('selects MJS using the conversation identity, independently of the current and target script owners', async () => {
+  const { service, observables } = window;
+  const current = { key: 'current', assistant: 'Writer', definitionId: 'writer', current: true };
+  const next = { key: 'next', assistant: 'Reviewer', definitionId: 'reviewer' };
+  const selectWorkflow = vi.fn(async () => {});
+  const switchChatAssistant = vi.fn();
+  Object.assign(window, {
+    service: { agentDefinition: { getWorkflowChoices: async () => [current, next], selectWorkflow }, agentBrowser: { switchChatAssistant } },
+    observables: { agentDefinition: { workflowChanged$: new Subject<string>() } },
+  });
+  try {
+    const { result } = renderHook(() =>
+      useWorkflowSelector({ tabId: 'tab', conversationId: 'chat', definitionId: 'persona', workspaceId: 'wiki', workspaceName: 'Notes', disabled: false })
+    );
+    await waitFor(() => {
+      expect(result.current?.props.value).toEqual(current);
+    });
+    await act(async () => {
+      result.current?.props.onChoose(next);
+    });
+    expect(selectWorkflow).toHaveBeenCalledWith({
+      tabId: 'tab',
+      conversationId: 'chat',
+      expectedDefinitionId: 'persona',
+      targetDefinitionId: 'reviewer',
+      workspaceId: 'wiki',
+      workspaceName: 'Notes',
+      currentKey: 'current',
+      targetKey: 'next',
+    });
+    expect(switchChatAssistant).not.toHaveBeenCalled();
   } finally {
     Object.assign(window, { service, observables });
   }

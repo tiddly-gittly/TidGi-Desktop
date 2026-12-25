@@ -15,6 +15,11 @@ export async function wikiBindingScope(manager: EntityManager, conversationId: s
 }
 
 export function matchesBindingScope(binding: WikiWorkflowBindingEntity, scope: Awaited<ReturnType<typeof wikiBindingScope>>) {
-  return binding.workspaceId === scope.workspaceId && binding.workspaceRevision === scope.workspaceRevision &&
+  return binding.workspaceId === (scope.workspaceId ?? '') && binding.workspaceRevision === scope.workspaceRevision &&
     binding.definitionEventId === scope.definitionEventId;
+}
+
+export async function localExecution(manager: EntityManager, conversationId: string, localPeerId: string) {
+  const peer = await manager.findOneBy(ConversationMetadataFieldEntity, { conversationId, field: 'executionPeerId' });
+  return !peer || JSON.parse(peer.valueJson) === localPeerId;
 }

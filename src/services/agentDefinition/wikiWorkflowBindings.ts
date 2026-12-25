@@ -1,28 +1,28 @@
-import { requireIdleChat } from '@services/agentBrowser/switchChatAssistant';
-import { wikiWorkflowModulePrefix } from '@services/agentInstance/workflowSettings';
+import { requireIdleChat } from '@services/agentBrowser/requireIdleChat';
+import { inlineWorkflowModulePrefix, wikiWorkflowModulePrefix } from '@services/agentInstance/workflowSettings';
 import { withAgentTransaction } from '@services/database/agentTransaction';
 import { AgentDefinitionEntity, AgentInstanceEntity } from '@services/database/schema/agent';
-import { AgentRunStateEntity, ConversationMetadataFieldEntity } from '@services/database/schema/conversationEvent';
+import { AgentRunStateEntity } from '@services/database/schema/conversationEvent';
 import { WikiWorkflowBindingEntity as Binding } from '@services/database/schema/wikiWorkflowBinding';
 import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
 import type { AgentDefinition } from 'memeloop';
 import { randomUUID } from 'node:crypto';
 import type { DataSource, EntityManager } from 'typeorm';
+import { workflowHost } from './defaults';
 import type { WikiWorkflowSelection, WorkflowChoice, WorkflowScope } from './interface';
-import { matchesBindingScope, wikiBindingScope } from './wikiWorkflowScope';
-import { readWikiOfferings, scanWikiOfferings, wikiDigest, type WikiOffering } from './wikiWorkflowSource';
+import { localExecution, matchesBindingScope, wikiBindingScope } from './wikiWorkflowScope';
+import { readWikiOfferings, scanWikiOfferings, wikiDigest, type WikiScriptOffering } from './wikiWorkflowSource';
 import { readWorkflowScope, workflowChoice } from './workflowChoices';
-import { matchesWorkflowScope } from './workflowScope';
 
 interface Host {
   wiki: Pick<IWikiService, 'wikiOperationInServer'>;
   workspaces: Pick<IWorkspaceService, 'get'>;
   localPeerId(): Promise<string>;
-  confirm(offer: WikiOffering): Promise<boolean>;
+  confirm(offer: WikiScriptOffering): Promise<boolean>;
 }
 
-function bindingModuleName({ info }: WikiOffering) {
+function bindingModuleName({ info }: WikiScriptOffering) {
   const hash = wikiDigest(JSON.stringify([info.workspaceId, info.plugin ?? null, info.title]));
   return `${wikiWorkflowModulePrefix}${hash}-${randomUUID()}.mjs`;
 }
@@ -30,10 +30,11 @@ function bindingModuleName({ info }: WikiOffering) {
 /** Core clones profiles before loading. Keep its opaque binding names out of persisted profiles. */
 export function assertProfileReference(reference: AgentDefinition['scriptReference']) {
   if (reference?.kind === 'source' && reference.name?.startsWith(wikiWorkflowModulePrefix)) throw new Error('Reserved Wiki workflow reference');
+  if (reference?.kind === 'source' && reference.name?.startsWith(inlineWorkflowModulePrefix)) throw new Error('Reserved inline workflow reference');
 }
 
 const stale = () => new Error('The Wiki workflow has changed; refresh the selector');
-type DirectoryEntry = Pick<WikiOffering, 'key' | 'identity' | 'label' | 'info'>;
+type DirectoryEntry = Pick<WikiScriptOffering, 'key' | 'identity' | 'label' | 'info'>;
 const asChoice = (offer: DirectoryEntry, definitionId: string, current = false): WorkflowChoice => ({
   key: offer.key,
   definitionId,
@@ -55,43 +56,46 @@ export class WikiWorkflowBindings {
 
   public async hasLocalBinding(conversationId: string, definitionId: string) {
     const manager = this.database.manager;
-    return !!await this.binding(manager, conversationId, definitionId) &&
+    const bound = await this.binding(manager, conversationId, definitionId);
+    return !!bound && !('profileId' in bound.snapshot) &&
       await manager.existsBy(AgentInstanceEntity, { id: conversationId, agentDefId: definitionId, closed: false });
   }
 
   private async local(manager: EntityManager, conversationId: string) {
-    const peer = await manager.findOneBy(ConversationMetadataFieldEntity, { conversationId, field: 'executionPeerId' });
-    return !peer || JSON.parse(peer.valueJson) === await this.host.localPeerId();
-  }
-
-  private async base(profile: AgentDefinitionEntity, scope: WorkflowScope) {
-    if (!matchesWorkflowScope(profile, scope)) return;
-    if (profile.scriptReference) return workflowChoice(profile, scope);
-    return { definitionId: profile.id, key: `legacy:${profile.loopId ?? 'agent-tool-loop'}`, assistant: profile.name };
+    return localExecution(manager, conversationId, await this.host.localPeerId());
   }
 
   public async choices(conversationId: string, profile: AgentDefinitionEntity, scope: WorkflowScope, ordinary: WorkflowChoice[]) {
     const manager = this.database.manager;
     const bound = await this.binding(manager, conversationId, profile.id);
-    if (!bound && !scope.workspaceId) return ordinary;
     if (!await this.local(manager, conversationId)) return [];
-    const base = await this.base(profile, scope);
+    if (!bound && !scope.workspaceId) return ordinary;
+    const base = await workflowChoice(profile, scope);
     if (!base) return ordinary;
     // Keep the picker metadata, not every plugin's potentially large source.
     const offers = await Array.fromAsync(scanWikiOfferings(this.host.wiki, scope), ({ key, identity, label, info }) => ({ key, identity, label, info }))
       .catch(() => []);
     if (!offers.length && !bound) return ordinary;
-    const selected = offers.find(offer => offer.key === bound?.snapshot.key);
+    const snapshot = bound?.snapshot;
+    const selected = offers.find(offer => offer.key === snapshot?.key);
     const choices: WorkflowChoice[] = [];
-    if (bound) {
-      choices.push(selected ? asChoice(selected, profile.id, true) : { ...asChoice(bound.snapshot, profile.id, true), unavailable: true });
+    if (snapshot) {
+      if ('profileId' in snapshot) {
+        const source = await manager.findOneBy(AgentDefinitionEntity, { id: snapshot.profileId });
+        const live = source && await workflowChoice(source, scope);
+        const active = live?.key === snapshot.key
+          ? live
+          : { key: snapshot.key, assistant: snapshot.label, unavailable: true };
+        choices.push({ ...active, definitionId: profile.id, current: true });
+      } else {
+        choices.push(selected ? asChoice(selected, profile.id, true) : { ...asChoice(snapshot, profile.id, true), unavailable: true });
+      }
       choices.push({ ...base, restoreBase: true });
     } else {
-      // When another profile contains the same script, prefer the Wiki offering:
-      // selecting it should not replace the current prompt or tools.
-      const offered = new Set(offers.map(offer => offer.identity));
-      choices.push({ ...base, current: true }, ...ordinary.filter(choice => choice.definitionId !== profile.id && !offered.has(choice.key)));
+      choices.push({ ...base, current: true });
     }
+    const offered = new Set(offers.map(offer => offer.identity));
+    choices.push(...ordinary.filter(choice => choice.key !== base.key && choice.key !== snapshot?.key && !offered.has(choice.key)));
     const seen = new Set(choices.map(choice => choice.key));
     if (selected) seen.add(selected.identity);
     for (const offer of offers) {
@@ -109,7 +113,7 @@ export class WikiWorkflowBindings {
     const scope = await readWorkflowScope(manager, conversationId, this.host.workspaces);
     if ((scope.workspaceId ?? '') !== workspaceId) throw stale();
     const profile = await manager.findOneByOrFail(AgentDefinitionEntity, { id: expectedDefinitionId });
-    const base = await this.base(profile, scope);
+    const base = await workflowChoice(profile, scope);
     const bound = await this.binding(manager, conversationId, expectedDefinitionId);
     if (!base || currentKey === targetKey || (bound?.snapshot.key ?? base.key) !== currentKey) throw stale();
     const saved = await wikiBindingScope(manager, conversationId);
@@ -124,10 +128,10 @@ export class WikiWorkflowBindings {
     ) throw stale();
     const initial = await this.check(this.database.manager, request);
     const restore = !!initial.bound && targetKey === initial.base.key;
-    let snapshot: WikiOffering | undefined;
+    let snapshot: WikiScriptOffering | undefined;
     if (!restore) {
       const seen = new Set([initial.base.key]);
-      let offer: WikiOffering | undefined;
+      let offer: WikiScriptOffering | undefined;
       for await (const item of scanWikiOfferings(this.host.wiki, initial.scope)) {
         if (item.key === targetKey) {
           if (seen.has(item.identity)) throw stale();
@@ -139,7 +143,7 @@ export class WikiWorkflowBindings {
       if (!offer) throw stale();
       // A still-current binding wins over a duplicate, even if it sorts after the target.
       const current = initial.bound?.snapshot;
-      if (current?.identity === offer.identity) {
+      if (current && !('profileId' in current) && current.identity === offer.identity) {
         const live = await readWikiOfferings(this.host.wiki, initial.scope, current.info.title);
         if (live.some(item => item.key === current.key)) throw stale();
       }
@@ -182,9 +186,10 @@ export class WikiWorkflowBindings {
       await manager.existsBy(AgentInstanceEntity, { id: conversationId, agentDefId: definitionId, closed: false });
   }
 
-  private async verifiedSnapshot(bound: Binding, forPreferences = false): Promise<WikiOffering | undefined> {
+  private async verifiedSnapshot(bound: Binding, forPreferences = false): Promise<WikiScriptOffering | undefined> {
     const manager = this.database.manager;
     const { conversationId, definitionId, snapshot, moduleName } = bound;
+    if ('profileId' in snapshot) return;
     if (bound.peerId !== await this.host.localPeerId()) return;
     if (wikiDigest(snapshot.source) !== snapshot.info.digest) throw stale();
     const running = forPreferences ? null : await manager.findOneBy(AgentRunStateEntity, { conversationId, state: 'running', definitionId });
@@ -212,12 +217,26 @@ export class WikiWorkflowBindings {
   public async resolve(base: AgentDefinition, conversationId: string): Promise<AgentDefinition> {
     const bound = await this.database.manager.findOneBy(Binding, { conversationId, definitionId: base.id });
     if (!bound) return base;
+    if ('profileId' in bound.snapshot) {
+      const manager = this.database.manager;
+      if (bound.peerId !== await this.host.localPeerId() || !await this.applicable(manager, bound)) return base;
+      const scope = await readWorkflowScope(manager, conversationId, this.host.workspaces);
+      const source = await manager.findOneBy(AgentDefinitionEntity, { id: bound.snapshot.profileId });
+      if (!source || (await workflowChoice(source, scope))?.key !== bound.snapshot.key) {
+        throw new Error('The workflow has changed; select it again');
+      }
+      assertProfileReference(source.scriptReference);
+      const scriptReference = source.scriptReference?.kind === 'source'
+        ? { ...source.scriptReference, name: `${inlineWorkflowModulePrefix}${source.id}` }
+        : source.scriptReference ?? undefined;
+      return { ...base, loopId: workflowHost(source), scriptReference };
+    }
     const snapshot = await this.verifiedSnapshot(bound);
     if (!snapshot) return base;
-    return this.overlay(base, bound);
+    return this.overlay(base, bound.moduleName, snapshot);
   }
 
-  private overlay(base: AgentDefinition, { moduleName, snapshot }: Binding): AgentDefinition {
+  private overlay(base: AgentDefinition, moduleName: string, snapshot: WikiScriptOffering): AgentDefinition {
     return {
       ...base,
       loopId: snapshot.info.loopId,
@@ -238,10 +257,10 @@ export class WikiWorkflowBindings {
         if (!bound) continue;
         // Preferences cannot borrow an old version pinned to a running turn.
         const live = await this.verifiedSnapshot(bound, true);
-        if (!live || !await this.base(profile, live.info)) continue;
+        if (!live || !await workflowChoice(profile, live.info)) continue;
         const { workspaceName, plugin, title } = live.info;
         const wikiName = [...new Set([live.label, workspaceName, plugin ?? title])].join(' · ');
-        result.push({ definition: this.overlay(project(profile), bound), wikiName });
+        result.push({ definition: this.overlay(project(profile), moduleName, live), wikiName });
       } catch {
         // A removed, changed or offline Wiki must not prevent configuring other workflows.
       }

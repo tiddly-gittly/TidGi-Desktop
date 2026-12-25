@@ -54,9 +54,9 @@ allowBuilds:
 blockExoticSubdeps: false
 
 minimumReleaseAgeExclude:
-  - 'memeloop@0.4.1'
-  - '@memeloop/libp2p@0.3.12'
-  - '@memeloop/react-ui@0.3.0'
+  - 'memeloop@0.5.0'
+  - '@memeloop/libp2p@0.4.0'
+  - '@memeloop/react-ui@0.4.1'
   - '@typescript-eslint/eslint-plugin@8.61.0'
   - '@typescript-eslint/parser@8.61.0'
   - '@typescript-eslint/project-service@8.61.0'

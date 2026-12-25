@@ -42,6 +42,7 @@ export type IEnumPreferenceItem = z.infer<typeof enumPreferenceItemSchema>;
 export const numberPreferenceItemSchema = definitionBaseSchema.extend({
   type: z.literal('preference-number'),
   key: z.string() as z.ZodType<keyof IPreferences>,
+  commitOnBlur: z.boolean().optional(),
   needsRestart: z.boolean().optional(),
   sideEffectId: z.string().optional(),
   zod: z.custom<z.ZodNumber>(),

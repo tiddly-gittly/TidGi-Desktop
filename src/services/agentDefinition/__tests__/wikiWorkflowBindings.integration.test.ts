@@ -120,7 +120,13 @@ beforeEach(async () => {
   }).initialize();
   const wikiWorkflows = bindings();
   definitions = new AgentDefinitionService();
-  Object.assign(definitions, { dataSource: database, agentDefRepository: database.getRepository(AgentDefinitionEntity), workspaceService: workspaces, wikiWorkflows });
+  Object.assign(definitions, {
+    dataSource: database,
+    agentDefRepository: database.getRepository(AgentDefinitionEntity),
+    workspaceService: workspaces,
+    deviceNetwork: { getLocalIdentity: async () => ({ peerId: 'local' }) },
+    wikiWorkflows,
+  });
   const base = await definitions.createAgentDef({
     id,
     name: 'My prompt',
@@ -141,6 +147,129 @@ afterEach(async () => {
 });
 
 describe('Wiki workflow bindings', () => {
+  it('looks up live settings by selected origin even for identical labels, file names and inline copies', async () => {
+    declarations = [];
+    const modes = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
+    const settings = {
+      [`profile:${id}`]: { defaultSendMode: 'a' },
+      'profile:one': { defaultSendMode: 'b' },
+      'profile:two': { defaultSendMode: 'a' },
+      'profile:copy': { defaultSendMode: 'a' },
+    };
+    const service = new AgentInstanceService();
+    Object.assign(service, {
+      agentDefinitionService: definitions,
+      getAgentMetadata: async () => ({ agentDefId: id }),
+      getMemeLoopRuntime: () => ({ getLoopCapabilities: async () => ({ sendModes: modes }) }),
+      preferenceService: { getPreferences: () => ({ agentWorkflowSettings: settings }) },
+    });
+    const capabilities = () => service.getConversationWorkflowCapabilities(conversationId, id);
+    const original = await definitions.saveAgentLoopScript({ id, source: 'export default () => "original"' });
+    for (const owner of ['one', 'two', 'copy']) {
+      const script = `export default () => "${owner === 'copy' ? 'one' : owner}"`;
+      await definitions.createAgentDef({ ...original, id: owner, name: 'Same label' });
+      await definitions.saveAgentLoopScript({ id: owner, source: script });
+      await definitions.updateAgentDef({ id: owner, scriptReference: { kind: 'source', source: script, name: 'same.mjs' } });
+    }
+    const choose = async (targetDefinitionId: string) => {
+      const options = await list();
+      const currentKey = (options.find(option => option.current) ?? options.find(option => option.definitionId === id))!.key;
+      const targetKey = options.find(option => targetDefinitionId === id ? option.restoreBase : option.definitionId === targetDefinitionId)!.key;
+      await definitions.selectWorkflow({ conversationId, expectedDefinitionId: id, targetDefinitionId, workspaceId: activeWiki, tabId: null, currentKey, targetKey });
+    };
+    expect(await capabilities()).toMatchObject({ workflowId: `profile:${id}`, defaultSendMode: 'a' });
+    await choose('two');
+    expect(await capabilities()).toMatchObject({ workflowId: 'profile:two', defaultSendMode: 'a' });
+    await choose('copy');
+    expect(await capabilities()).toMatchObject({ workflowId: 'profile:copy', defaultSendMode: 'a' });
+    settings['profile:copy'].defaultSendMode = 'b';
+    expect(await capabilities()).toMatchObject({ workflowId: 'profile:copy', defaultSendMode: 'b' });
+    await choose(id);
+    expect(await capabilities()).toMatchObject({ workflowId: `profile:${id}`, defaultSendMode: 'a' });
+    expect(await resolve()).toEqual(original);
+  });
+
+  it('switches local MJS → Wiki → local MJS → original without importing another Persona or losing tool policy', async () => {
+    const config = {
+      prompts: [{ id: 'custom', text: 'Keep these exact instructions' }],
+      settings: { mode: 'brief' },
+      promptTrees: { notes: [{ id: 'extra', text: 'My notes' }] },
+      plugins: [],
+      disabledTools: ['test'],
+    };
+    const base = await definitions.updateAgentDef({ id, agentFrameworkConfig: config, metadata: { persona: 'me' } });
+    await definitions.createAgentDef({
+      ...base,
+      id: 'other',
+      name: 'Another Persona',
+      systemPrompt: 'Other prompt',
+      agentFrameworkConfig: { prompts: [], plugins: [] },
+      agentTools: [{ toolId: 'other' }],
+    });
+    const other = await definitions.saveAgentLoopScript({
+      id: 'other',
+      source: 'export default function run(ctx) { ctx.finish("local"); }',
+      metadata: { workspaceName: 'Wiki a', persona: 'other' },
+    });
+    const options = await list();
+    const request = {
+      ...await selection(),
+      targetDefinitionId: other.id,
+      targetKey: options.find(option => option.definitionId === other.id)!.key,
+    };
+    const changed = vi.fn();
+    const subscription = definitions.workflowChanged$.subscribe(changed);
+    await definitions.selectWorkflow(request);
+    expect(changed).toHaveBeenCalledWith(id);
+    const selected = (await resolve())!;
+    expect(desktopWorkflowId(selected)).toBe('profile:other');
+    expect(selected).toEqual({ ...base, scriptReference: { ...other.scriptReference, name: expect.any(String) } });
+    await expect(definitions.updateAgentDef({ id, scriptReference: selected.scriptReference })).rejects.toThrow('Reserved');
+    expect(await definitions.getAgentDef(other.id)).toEqual(other);
+    expect(await definitions.hasLocalWikiWorkflow(conversationId, id)).toBe(false);
+    expect((await database.manager.findOneByOrFail(WikiWorkflowBindingEntity, { conversationId })).snapshot).not.toHaveProperty('source');
+    await definitions.selectWikiWorkflow(await selection());
+    expect(await resolve()).toMatchObject({ id, agentFrameworkConfig: config, scriptReference: { source } });
+    expect(confirm).toHaveBeenCalledOnce();
+    const fromWiki = (await list()).find(option => option.current)!;
+    await definitions.selectWorkflow({ ...request, currentKey: fromWiki.key });
+    expect(await resolve()).toEqual(selected);
+    expect(await definitions.getAgentDef(id)).toEqual(base);
+    await definitions.selectWikiWorkflow(await selection(true));
+    expect(await resolve()).toEqual(base);
+    expect(await database.manager.count(WikiWorkflowBindingEntity)).toBe(0);
+    subscription.unsubscribe();
+  });
+
+  it('does not borrow another copy’s approval after the chosen source is revoked', async () => {
+    declarations = [];
+    for (const other of ['first', 'second']) {
+      await definitions.createAgentDef({ id: other, name: other, description: '', version: '1', tools: [], systemPrompt: 'Different' });
+      await definitions.saveAgentLoopScript({ id: other, source });
+    }
+    const options = await list();
+    const target = options.find(option => option.definitionId !== id)!;
+    const request = {
+      tabId: null,
+      conversationId,
+      expectedDefinitionId: id,
+      targetDefinitionId: target.definitionId,
+      workspaceId: activeWiki,
+      currentKey: options.find(option => option.definitionId === id)!.key,
+      targetKey: target.key,
+    };
+    const runs = await startRun();
+    await expect(definitions.selectWorkflow(request)).rejects.toThrow('current response');
+    await runs.delete('run');
+    await definitions.selectWorkflow(request);
+    await database.manager.update(AgentDefinitionEntity, target.definitionId, { approvedScriptDigest: null });
+    await expect(resolve()).rejects.toThrow('workflow has changed');
+    expect((await list())[0]).toMatchObject({ current: true, unavailable: true });
+    await definitions.selectWikiWorkflow(await selection(true));
+    await expect(definitions.selectWorkflow(request)).rejects.toThrow('workflow has changed');
+    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+  });
+
   it('keeps a binding on page two, rejects earlier aliases and stops scanning at a distinct target', async () => {
     const request = await selection();
     await definitions.selectWikiWorkflow(request);

@@ -3,10 +3,12 @@ import 'reflect-metadata';
 import { TabState, TabType } from '@/pages/Agent/types/tab';
 import { AgentDefinitionService } from '@services/agentDefinition';
 import { getDefaultAgentDefinitionId } from '@services/agentDefinition/defaults';
+import { WikiWorkflowBindings } from '@services/agentDefinition/wikiWorkflowBindings';
 import { AgentInstanceService } from '@services/agentInstance';
 import { appendLocalConversationEvent } from '@services/agentInstance/conversationEventStore';
 import { getConversationMeta } from '@services/agentInstance/conversationListQueries';
 import { createDesktopAgentDefinitionResolver } from '@services/agentInstance/runtime/runtime';
+import { desktopWorkflowId } from '@services/agentInstance/workflowSettings';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
 import { AgentBrowserTabEntity } from '@services/database/schema/agentBrowser';
 import { ConversationWorkspaceChoiceEntity } from '@services/database/schema/conversationEditing';
@@ -53,6 +55,23 @@ const workspaces = { get: async (id: string) => ({ id, name: `Wiki ${id}`, wikiF
 describe('persisted prompt-editor assistant selection', () => {
   let dataSource: DataSource;
   let databasePath: string;
+  const localDefinitions = () => {
+    const service = new AgentDefinitionService();
+    const wikiWorkflows = new WikiWorkflowBindings(dataSource, {
+      workspaces,
+      localPeerId: async () => 'local-peer',
+      wiki: { wikiOperationInServer: vi.fn().mockResolvedValue([]) },
+      confirm: vi.fn(),
+    });
+    Object.assign(service, {
+      dataSource,
+      agentDefRepository: dataSource.getRepository(AgentDefinitionEntity),
+      workspaceService: workspaces,
+      deviceNetwork: { getLocalIdentity: async () => ({ peerId: 'local-peer' }) },
+      wikiWorkflows,
+    });
+    return service;
+  };
   beforeEach(async () => {
     databasePath = join(tmpdir(), `tidgi-assistant-switch-${crypto.randomUUID()}.sqlite`);
     dataSource = await new DataSource({
@@ -108,8 +127,11 @@ describe('persisted prompt-editor assistant selection', () => {
     await expect(switchChatAssistant(dataSource, wrongWorkspace, target, 'local-peer')).rejects.toThrow('workspace has changed');
     expect(await dataSource.getRepository(eventEntities.ConversationEventEntity).count()).toBe(0);
     const result = await switchChatAssistant(dataSource, { ...request, workflow: { scope: {}, currentKey, targetKey } }, target, 'local-peer');
-    expect(result).toEqual({ agentId: request.expectedConversationId, agentDefinitionId: target.id });
+    expect(result).toEqual({ agentId: request.expectedConversationId, agentDefinitionId: oldDefinition.id });
     expect(await dataSource.getRepository(AgentInstanceEntity).count()).toBe(1);
+    expect(await dataSource.getRepository(eventEntities.ConversationEventEntity).count()).toBe(0);
+    expect((await dataSource.getRepository(AgentBrowserTabEntity).findOneByOrFail({ id: request.tabId })).data?.agentDefId).toBe(oldDefinition.id);
+    await expect(switchChatAssistant(dataSource, { ...request, workflow: { scope: {}, currentKey, targetKey } }, target, 'local-peer')).rejects.toThrow('workflow has changed');
   });
 
   it('switches a Wiki workflow in place without opening a tab or bypassing stale-tab and workflow checks', async () => {
@@ -151,7 +173,7 @@ describe('persisted prompt-editor assistant selection', () => {
     expect(await tabs.count()).toBe(0);
     expect(await dataSource.getRepository(AgentInstanceEntity).find()).toMatchObject([{
       id: conversationId,
-      agentDefId: target.id,
+      agentDefId: oldDefinition.id,
       agentFrameworkConfig: { prompts: [{ id: 'system', text: 'private override' }] },
     }]);
     expect(await dataSource.getRepository(AgentInstanceMessageEntity).findBy({ conversationId })).toMatchObject([{ content: 'Keep this' }]);
@@ -205,8 +227,7 @@ describe('persisted prompt-editor assistant selection', () => {
 
   it('uses the saved Wiki for listing, switching and runtime resolution, then recovers in place', async () => {
     const conversationId = request.expectedConversationId;
-    const definitions = new AgentDefinitionService();
-    Object.assign(definitions, { dataSource, agentDefRepository: dataSource.getRepository(AgentDefinitionEntity), workspaceService: workspaces });
+    const definitions = localDefinitions();
     const storage = new AgentInstanceService();
     const instances = dataSource.getRepository(AgentInstanceEntity);
     Object.assign(storage, {
@@ -244,7 +265,15 @@ describe('persisted prompt-editor assistant selection', () => {
     await expect(switchChatAssistant(dataSource, { ...request, workflow: spoofed }, target, 'local-peer', workspaces)).rejects.toThrow('workspace has changed');
     await storage.setConversationWorkspace(conversationId, 'a');
     await switchChatAssistant(dataSource, { ...request, workflow }, target, 'local-peer', workspaces);
-    expect((await resolve(target.id))?.id).toBe(target.id);
+    const selected = (await resolve(oldDefinition.id))!;
+    expect(selected).toMatchObject({ id: oldDefinition.id, scriptReference: { kind: 'source', source: 'export default function run(ctx) { ctx.finish("A"); }' } });
+    expect(desktopWorkflowId(selected)).toBe(`profile:${target.id}`);
+    await storage.setConversationWorkspace(conversationId, 'b');
+    expect((await resolve(oldDefinition.id))?.scriptReference).toEqual(scriptReference);
+    await storage.setConversationWorkspace(conversationId, 'a');
+    expect((await resolve(oldDefinition.id))?.scriptReference).toEqual(scriptReference);
+    // Legacy clients stored the scoped definition as the identity. Keep their safe recovery path.
+    await instances.update(conversationId, { agentDefId: target.id });
     const runs = dataSource.getRepository(eventEntities.AgentRunStateEntity);
     await runs.save({
       conversationId,
@@ -320,12 +349,16 @@ describe('persisted prompt-editor assistant selection', () => {
   });
 
   it('reopens the same history and executes the newly selected persisted MJS on the next turn', async () => {
-    const definitions = new AgentDefinitionService();
-    Object.assign(definitions, { dataSource, agentDefRepository: dataSource.getRepository(AgentDefinitionEntity) });
+    let definitions = localDefinitions();
+    const config = { prompts: [{ id: 'system', text: 'private override' }], plugins: [], disabledTools: ['wikiSearch'] };
+    await dataSource.getRepository(AgentInstanceEntity).update(request.expectedConversationId, { agentFrameworkConfig: config });
+    await definitions.updateAgentDef({ id: oldDefinition.id, agentTools: [{ toolId: 'wikiSearch' }] });
+    await definitions.updateAgentDef({ id: nextDefinition.id, agentTools: [{ toolId: 'git' }] });
     await definitions.saveAgentLoopScript({
       id: nextDefinition.id,
       loopId: 'agent-tool-loop',
-      source: 'export default function run(ctx) { ctx.finish("new-script:" + ctx.input.message); }',
+      source: `export const capabilities = { sendModes: [{id: 'first', label: 'First'}, {id: 'second', label: 'Second'}] };
+        export default function run(ctx) { ctx.finish(ctx.input.workflowSettings.defaultSendMode + ":" + ctx.input.message); }`,
     });
     await appendLocalConversationEvent(dataSource, {
       kind: 'message',
@@ -335,12 +368,22 @@ describe('persisted prompt-editor assistant selection', () => {
       timestamp: 1,
       message: { messageId: 'old-message', turnId: 'old-message', role: 'user', content: 'Existing history', parts: [{ type: 'text', text: 'Existing history' }] },
     });
-    const savedDefinition = (await definitions.getAgentDef(nextDefinition.id))!;
-    await switchChatAssistant(dataSource, request, savedDefinition, 'local-peer');
+    const choices = await definitions.getWorkflowChoices(request.expectedConversationId, oldDefinition.id);
+    const selection = {
+      tabId: request.tabId,
+      conversationId: request.expectedConversationId,
+      expectedDefinitionId: oldDefinition.id,
+      workspaceId: '',
+      currentKey: choices.find(item => item.definitionId === oldDefinition.id)!.key,
+      targetKey: choices.find(item => item.definitionId === nextDefinition.id)!.key,
+      targetDefinitionId: nextDefinition.id,
+    };
+    await definitions.selectWorkflow(selection);
     await dataSource.destroy();
     await dataSource.initialize();
+    definitions = localDefinitions();
     const reopened = await getConversationMeta(dataSource, 'local-peer', request.expectedConversationId);
-    expect(reopened?.definitionId).toBe(nextDefinition.id);
+    expect(reopened?.definitionId).toBe(oldDefinition.id);
     const history = await dataSource.getRepository(AgentInstanceMessageEntity).findBy({ conversationId: request.expectedConversationId });
     expect(history).toHaveLength(1);
     expect(history[0].content).toBe('Existing history');
@@ -351,7 +394,12 @@ describe('persisted prompt-editor assistant selection', () => {
       getConversationMeta: async (id: string) => getConversationMeta(dataSource, 'local-peer', id),
     });
     const llmChat = vi.fn();
+    const preferences: Record<string, { defaultSendMode: string }> = {
+      [`profile:${oldDefinition.id}`]: { defaultSendMode: 'first' },
+      [`profile:${nextDefinition.id}`]: { defaultSendMode: 'second' },
+    };
     const context: AgentFrameworkContext = {
+      getWorkflowSettings: profile => preferences[desktopWorkflowId(profile)],
       storage,
       localNodeId: 'local-peer',
       llmProvider: { name: 'unused', chat: llmChat },
@@ -366,10 +414,27 @@ describe('persisted prompt-editor assistant selection', () => {
       }),
     };
     const runner = await createAgentLoopRunner(context, { conversationId: request.expectedConversationId, definitionId: reopened!.definitionId });
+    const resolved = await context.resolveAgentDefinition!(oldDefinition.id);
+    expect(resolved).toMatchObject({
+      id: oldDefinition.id,
+      name: oldDefinition.name,
+      agentFrameworkConfig: { prompts: config.prompts, disabledTools: ['wikiSearch'], plugins: [{ toolId: 'wikiSearch', enabled: false }] },
+      agentTools: [],
+    });
     const steps: AgentLoopStep[] = [];
     for await (const step of runner!({ conversationId: request.expectedConversationId, message: 'next turn' })) steps.push(step);
-    expect(steps).toContainEqual({ type: 'message', data: 'new-script:next turn' });
+    expect(steps).toContainEqual({ type: 'message', data: 'second:next turn' });
+    preferences[`profile:${nextDefinition.id}`].defaultSendMode = 'first';
+    for await (const step of runner!({ conversationId: request.expectedConversationId, message: 'updated preference' })) steps.push(step);
+    expect(steps).toContainEqual({ type: 'message', data: 'first:updated preference' });
     expect(llmChat).not.toHaveBeenCalled();
+    const restored = await definitions.getWorkflowChoices(selection.conversationId, oldDefinition.id);
+    expect(restored).toMatchObject([{ key: selection.targetKey, current: true }, { key: selection.currentKey, restoreBase: true }]);
+    await definitions.selectWorkflow({ ...selection, targetDefinitionId: oldDefinition.id, currentKey: selection.targetKey, targetKey: selection.currentKey });
+    expect(await dataSource.getRepository(WikiWorkflowBindingEntity).count()).toBe(0);
+    expect((await definitions.getAgentDef(oldDefinition.id, selection.conversationId))?.scriptReference).toBeUndefined();
+    expect((await dataSource.getRepository(AgentInstanceEntity).findOneByOrFail({ id: selection.conversationId })).agentFrameworkConfig).toEqual(config);
+    expect((await context.resolveAgentDefinition!(oldDefinition.id))?.agentTools).toEqual([]);
   });
 
   it('replaces an unchanged inherited template with the new defaults', async () => {

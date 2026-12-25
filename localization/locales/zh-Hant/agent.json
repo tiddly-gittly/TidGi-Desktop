@@ -7,22 +7,19 @@
     "ConfirmPurge": "確定在所有同步裝置上永久刪除此對話？",
     "TrashTool": "列出、讀取、還原或永久刪除資源回收筒中的對話。僅在使用者明確要求時使用 purge。",
     "Title": "全部對話",
+    "OtherDevices": "其他裝置的對話",
     "Retry": "無法載入對話，重試",
     "Empty": "尚無對話",
     "Newer": "較新",
     "Older": "較早"
   },
   "LoopScript": {
-    "Title": "執行腳本",
-    "Description": "使用 JavaScript（.mjs）自訂智能體循環。儲存後，這份原始碼會以你的帳戶權限在本機執行。",
-    "Family": "循環",
-    "ToolLoop": "工具呼叫",
-    "AgentLoop": "子智能體",
+    "Description": "使用 JavaScript 自訂工作流程。儲存後，程式碼可在本機以你的帳戶權限執行。請只儲存你信任的程式碼。",
     "Source": "JavaScript 原始碼",
-    "Metadata": "循環設定（JSON）",
-    "InvalidMetadata": "請使用 JSON 物件填寫循環設定。",
-    "Save": "儲存腳本",
-    "Saved": "腳本已儲存，將用於下一輪執行。"
+    "Metadata": "工作流程設定（JSON）",
+    "InvalidMetadata": "請使用 JSON 物件填寫工作流程設定。",
+    "Save": "儲存工作流程",
+    "Saved": "工作流程已儲存，下次執行時生效。"
   },
   "agent": {
     "run": {
@@ -191,6 +188,10 @@
     "Message": {
       "AttachmentAlt": "附件",
       "AttachmentLoadFailed": "無法載入附件預覽。",
+      "SaveAttachment": "儲存附件",
+      "SavingAttachment": "正在儲存…",
+      "RetryAttachment": "重試",
+      "AttachmentSaveFailed": "無法儲存附件。",
       "NoDetails": "沒有可用的詳細內容。",
       "LoadDetails": "載入詳細內容",
       "ReloadDetails": "重新載入詳細內容",
@@ -444,7 +445,7 @@
   },
   "Workflow": {
     "LocalOnly": "僅本機",
-    "RemoteSuspended": "本機的 Wiki 工作流已暫停，遠端裝置使用自己的工作流。切回本機後將重新驗證本機版本。",
+    "RemoteSuspended": "本機的 Wiki 工作流程已暫停，遠端裝置使用自己的工作流程。切回本機後將重新驗證本機版本。",
     "Label": "工作流程",
     "Help": "決定智慧助理如何處理訊息、使用工具及整理上下文。",
     "Unavailable": "Wiki 工作流程已變更或無法使用。請審查新版本或還原原本的工作流程。",
@@ -569,9 +570,9 @@
     "FailedToClearAIConfig": "清除所選 AI 模型失敗",
     "FailedToLoadProviderCatalog": "載入提供商模型目錄失敗",
     "FailedToSaveModelParameters": "儲存模型參數失敗",
-    "FailedToLoadFrameworkConfig": "載入智能體框架設定失敗",
-    "FailedToUpdateFrameworkConfig": "儲存智能體框架設定失敗",
-    "FailedToClearFrameworkConfig": "清除智能體框架設定失敗",
+    "FailedToLoadFrameworkConfig": "載入工作流程設定失敗",
+    "FailedToUpdateFrameworkConfig": "儲存工作流程設定失敗",
+    "FailedToClearFrameworkConfig": "清除工作流程設定失敗",
     "FailedToSaveSettings": "無法保存設置",
     "FailedToUpdateModel": "無法更新模型",
     "FailedToUpdateProviderStatus": "無法更新提供商狀態",
@@ -643,7 +644,7 @@
     "AgentInboxPreviewChars": "對話引用預覽長度",
     "AgentInboxPreviewCharsDescription": "每則引用訊息顯示的最多字元數（1–1000）。重新啟動後生效。",
     "DefaultConversation": "本裝置預設對話",
-    "DefaultConversationDescription": "依標題搜尋現有對話。進入智慧體工作區時開啟此對話；清空後每次開啟全新對話。",
+    "DefaultConversationDescription": "進入智慧體工作區時開啟清單中的第一個分頁。沒有分頁時開啟此對話；未設定則建立新對話。",
     "DefaultConversationError": "無法讀取或儲存對話設定，請重試。",
     "DefaultConversationClear": "清空：開啟全新對話"
   },
@@ -687,6 +688,7 @@
     "Loading": "載入預覽中...",
     "MessageCount": "上下文消息數",
     "ModelRequest": "模型請求",
+    "Sources": "提示詞來源",
     "RequestSource": "請求來源",
     "NextRequest": "下一次請求",
     "NextRequestDescription": "預覽使用目前的對話記錄。傳送時若壓縮了上下文，實際請求可能與預覽不同。",
@@ -789,6 +791,7 @@
       "spawnAgent": "啟動子智慧體",
       "summary": "總結任務",
       "toc": "查看 Wiki 目錄",
+      "submitArtifact": "傳送回覆附件",
       "updateAvatar": "更新頭像",
       "updateConversationIdentity": "設定對話標題和簡稱",
       "wiki_plugin_guide": "查閱 Wiki 外掛指南",
@@ -831,7 +834,7 @@
     "AlarmClock": {
       "ActiveHoursEndDescription": "HH:MM；略過此時間之後的執行。",
       "ActiveHoursStartDescription": "HH:MM；略過此時間之前的執行。",
-      "AlarmDescription": "設定一次性喚醒並暫時退出對話循環。重複任務請使用 Cron 排程。",
+      "AlarmDescription": "設定一次性喚醒，在此之前暫停工作流程。重複任務請使用 Cron 排程。",
       "EnabledDescription": "啟用或停用任務，而不刪除任務。",
       "EnabledTitle": "啟用",
       "KindDescription": "「at」在 ISO 日期時間執行一次；「cron」定義重複排程。",
@@ -1211,7 +1214,7 @@
   "Tool": {
     "AlarmClock": {
       "ActiveTasks": "活躍排程任務：\n{{summary}}",
-      "AlarmSet": "已設定在 {{wakeAtISO}}（{{delaySeconds}} 秒後）喚醒。現在退出循環，屆時繼續執行。",
+      "AlarmSet": "已設定在 {{wakeAtISO}}（{{delaySeconds}} 秒後）喚醒。工作流程現在暫停，屆時繼續執行。",
       "NoActiveTasks": "沒有活躍排程任務。",
       "TaskCreated": "已建立排程任務（ID：{{taskId}}）。下次執行：{{nextRun}}。",
       "TaskRemoved": "已刪除排程任務 {{taskId}}。",

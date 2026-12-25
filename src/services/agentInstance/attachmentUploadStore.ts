@@ -1,12 +1,16 @@
 import { ATTACHMENT_SYNC_CHUNK_BYTES, DESKTOP_ATTACHMENT_UPLOAD_LIMITS } from '@/constants/agentAttachments';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, type FileHandle, link, mkdir, open, opendir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, type FileHandle, link, lstat, mkdir, open, opendir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { AttachmentReference } from 'memeloop';
+import { CONVERSATION_EVENT_LIMITS } from 'memeloop/conversation';
+import { type AttachmentCacheCleanupResult, AttachmentDownloadCache } from './attachmentDownloadCache';
+import { attachmentFileSnapshot, openAttachmentFile } from './attachmentFile';
 import { type BeginDesktopAttachmentUploadInput, type DesktopAttachmentUploadScope, type WriteDesktopAttachmentChunkInput } from './attachmentUploadProtocol';
 
+export type { AttachmentCacheCleanupResult } from './attachmentDownloadCache';
 export { type BeginDesktopAttachmentUploadInput, type DesktopAttachmentUploadScope, type WriteDesktopAttachmentChunkInput } from './attachmentUploadProtocol';
 
 interface ActiveUpload {
@@ -30,6 +34,26 @@ interface AttachmentMetadata extends AttachmentReference {
 
 const SHA256 = /^(?:sha256:)?([0-9a-f]{64})$/u;
 const encoder = new TextEncoder();
+const artifactMimeTypes = new Map(Object.entries({
+  '.html': 'text/html',
+  '.htm': 'text/html',
+  '.md': 'text/markdown',
+  '.txt': 'text/plain',
+  '.csv': 'text/csv',
+  '.json': 'application/json',
+  '.pdf': 'application/pdf',
+  '.zip': 'application/zip',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+}));
 
 /** Main-process content-addressed attachment staging. */
 export class DesktopAttachmentUploadStore {
@@ -39,6 +63,7 @@ export class DesktopAttachmentUploadStore {
   private readonly temporaryDirectory: string;
   private readonly metadataDirectory: string;
   private readonly syncDirectory: string;
+  private readonly downloadCache: AttachmentDownloadCache;
   private readonly syncLocks = new Map<string, Promise<void>>();
   private initialization: Promise<void> | undefined;
 
@@ -48,6 +73,7 @@ export class DesktopAttachmentUploadStore {
     this.temporaryDirectory = path.join(rootDirectory, 'staging');
     this.metadataDirectory = path.join(rootDirectory, 'metadata');
     this.syncDirectory = path.join(rootDirectory, 'sync-staging');
+    this.downloadCache = new AttachmentDownloadCache(rootDirectory);
   }
 
   public async initialize(): Promise<void> {
@@ -58,9 +84,82 @@ export class DesktopAttachmentUploadStore {
         mkdir(this.metadataDirectory, { recursive: true, mode: 0o700 }),
         mkdir(this.syncDirectory, { recursive: true, mode: 0o700 }),
       ]);
+      await this.downloadCache.initialize();
       await this.cleanupStaleTemporaryFiles();
     })();
     return this.initialization;
+  }
+
+  public async clearDownloadedCache(avatarHashes: ReadonlySet<string>): Promise<AttachmentCacheCleanupResult> {
+    return this.pruneDownloadedCache(undefined, avatarHashes);
+  }
+
+  public async trimDownloadedCache(limitBytes: number, avatarHashes: ReadonlySet<string>): Promise<AttachmentCacheCleanupResult> {
+    if (!Number.isSafeInteger(limitBytes) || limitBytes < 0) throw new RangeError('invalid attachment cache limit');
+    return this.pruneDownloadedCache(limitBytes, avatarHashes);
+  }
+
+  private async pruneDownloadedCache(limitBytes: number | undefined, avatarHashes: ReadonlySet<string>): Promise<AttachmentCacheCleanupResult> {
+    const avatarDigests = new Set([...avatarHashes].map(normalizeSha256));
+    await this.initialize();
+    return this.withSyncLock('cache-cleanup', () => this.downloadCache.prune(limitBytes, avatarDigests, (digest, operation) => this.withSyncLock(digest, operation)));
+  }
+
+  /** Executor only. Never expose path-based import to renderer IPC. */
+  public async importArtifact(root: string, input: string, signal?: AbortSignal): Promise<AttachmentReference> {
+    signal?.throwIfAborted();
+    if (!path.isAbsolute(root) || !input.trim()) throw new Error('invalid_artifact_path');
+    const relative = path.relative(root, path.resolve(root, input));
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || relative.includes(':')) {
+      throw new Error('artifact_outside_workspace');
+    }
+    const base = await realpath(root);
+    const source = path.join(base, relative);
+    let parent = base;
+    for (const segment of relative.split(path.sep).slice(0, -1)) {
+      parent = path.join(parent, segment);
+      if (!(await lstat(parent)).isDirectory()) throw new Error('artifact_symlink_forbidden');
+    }
+    const filename = path.basename(source);
+    assertText(filename, 'filename', DESKTOP_ATTACHMENT_UPLOAD_LIMITS.filenameBytes);
+    const mimeType = artifactMimeTypes.get(path.extname(filename).toLowerCase()) ?? 'application/octet-stream';
+    await this.initialize();
+    const temporary = path.join(this.temporaryDirectory, `${randomUUID()}.part`);
+    const handle = await openAttachmentFile(source, 'read');
+    if (!handle) throw new Error('invalid_artifact_file');
+    try {
+      const initial = await attachmentFileSnapshot(handle, source);
+      if (!initial || initial.size < 1n || initial.size > BigInt(CONVERSATION_EVENT_LIMITS.attachmentBytes)) throw new Error('invalid_artifact_file');
+      if (path.relative(base, await realpath(source)) !== relative) throw new Error('artifact_source_changed');
+      const hash = createHash('sha256');
+      const size = Number(initial.size);
+      const output = await open(temporary, 'wx', 0o600);
+      try {
+        const buffer = Buffer.allocUnsafe(DESKTOP_ATTACHMENT_UPLOAD_LIMITS.chunkBytes);
+        for (let offset = 0; offset < size;) {
+          signal?.throwIfAborted();
+          const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, size - offset), offset);
+          if (!bytesRead) throw new Error('artifact_source_changed');
+          const chunk = buffer.subarray(0, bytesRead);
+          hash.update(chunk);
+          await output.writeFile(chunk);
+          offset += bytesRead;
+        }
+      } finally {
+        await output.close();
+      }
+      if (!await attachmentFileSnapshot(handle, source, initial) || path.relative(base, await realpath(source)) !== relative) {
+        throw new Error('artifact_source_changed');
+      }
+      signal?.throwIfAborted();
+      const digest = hash.digest('hex');
+      const reference = { filename, mimeType, size, contentHash: `sha256:${digest}` };
+      await this.withSyncLock(digest, () => this.publishAttachment(temporary, reference, false));
+      return reference;
+    } finally {
+      await handle.close();
+      await unlink(temporary).catch(() => undefined);
+    }
   }
 
   public async begin(input: BeginDesktopAttachmentUploadInput, options?: { signal?: AbortSignal }): Promise<{ uploadId: string }> {
@@ -146,9 +245,7 @@ export class DesktopAttachmentUploadStore {
           mimeType: upload.mimeType,
           size: upload.totalBytes,
         });
-        await this.publishTemporaryBlob(upload.temporaryPath, digest, upload.totalBytes);
-        options?.signal?.throwIfAborted();
-        await this.writeMetadata(reference);
+        await this.withSyncLock(digest, () => this.publishAttachment(upload.temporaryPath, reference, false));
         options?.signal?.throwIfAborted();
         this.committedUploads.set(upload.uploadId, {
           conversationId: upload.conversationId,
@@ -238,6 +335,16 @@ export class DesktopAttachmentUploadStore {
 
   /** Host-only readable path; never place this machine-local value in attachment metadata. */
   public async getLocalPath(contentHash: string, options?: { signal?: AbortSignal }): Promise<string | null> {
+    const digest = normalizeSha256(contentHash);
+    await this.initialize();
+    return this.withSyncLock(digest, async () => {
+      const localPath = await this.resolveLocalPath(contentHash, options);
+      if (localPath) await this.downloadCache.touch(digest);
+      return localPath;
+    });
+  }
+
+  private async resolveLocalPath(contentHash: string, options?: { signal?: AbortSignal }): Promise<string | null> {
     const reference = await this.getReference(contentHash, options);
     if (!reference) return null;
     const candidate = this.blobPath(normalizeSha256(contentHash));
@@ -275,6 +382,23 @@ export class DesktopAttachmentUploadStore {
     options?: { signal?: AbortSignal },
   ): Promise<Uint8Array | null> {
     options?.signal?.throwIfAborted();
+    const digest = normalizeSha256(contentHash);
+    await this.initialize();
+    return this.withSyncLock(digest, async () => {
+      const data = await this.readBlobRange(contentHash, offset, maxBytes, limit, emptyAtEnd, options);
+      if (data) await this.downloadCache.touch(digest);
+      return data;
+    });
+  }
+
+  private async readBlobRange(
+    contentHash: string,
+    offset: number,
+    maxBytes: number,
+    limit: number,
+    emptyAtEnd: boolean,
+    options?: { signal?: AbortSignal },
+  ): Promise<Uint8Array | null> {
     const reference = await this.getReference(contentHash, options);
     if (!reference) return null;
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > limit) {
@@ -302,7 +426,7 @@ export class DesktopAttachmentUploadStore {
     const digest = normalizeSha256(reference.contentHash);
     parseMetadata({ ...reference, contentHash: `sha256:${digest}`, version: 1 }, digest);
     if (
-      reference.size > DESKTOP_ATTACHMENT_UPLOAD_LIMITS.totalBytes ||
+      reference.size > CONVERSATION_EVENT_LIMITS.attachmentBytes ||
       !Number.isSafeInteger(offset) || offset < 0 || !(data instanceof Uint8Array) ||
       data.byteLength > ATTACHMENT_SYNC_CHUNK_BYTES || offset + data.byteLength > reference.size ||
       (data.byteLength === 0 && reference.size !== 0)
@@ -363,13 +487,14 @@ export class DesktopAttachmentUploadStore {
     });
   }
 
-  public async commitSyncAttachment(contentHash: string, options?: { signal?: AbortSignal }): Promise<void> {
+  public async commitSyncAttachment(contentHash: string, options?: { signal?: AbortSignal; deviceDownload?: boolean }): Promise<void> {
     const digest = normalizeSha256(contentHash);
     await this.initialize();
     await this.withSyncLock(digest, async () => {
       options?.signal?.throwIfAborted();
       if (await this.getReference(contentHash, options)) {
         if (!await this.verifyAttachment(contentHash, options)) throw new Error('attachment_hash_mismatch');
+        if (options?.deviceDownload !== true) await this.downloadCache.forget(digest);
         return;
       }
       const stagedPath = path.join(this.syncDirectory, `${digest}.part`);
@@ -382,9 +507,7 @@ export class DesktopAttachmentUploadStore {
         throw new Error('attachment_hash_mismatch');
       }
       options?.signal?.throwIfAborted();
-      await this.publishTemporaryBlob(stagedPath, digest, reference.size);
-      await this.writeMetadata(reference);
-      await unlink(stagedPath);
+      await this.publishAttachment(stagedPath, reference, options?.deviceDownload === true);
       await unlink(metadataPath);
     });
   }
@@ -423,7 +546,7 @@ export class DesktopAttachmentUploadStore {
     }
   }
 
-  public async save(reference: AttachmentReference, data: Uint8Array, options?: { signal?: AbortSignal }): Promise<void> {
+  public async save(reference: AttachmentReference, data: Uint8Array, options?: { signal?: AbortSignal; deviceDownload?: boolean }): Promise<void> {
     options?.signal?.throwIfAborted();
     if (!(data instanceof Uint8Array) || data.byteLength !== reference.size || data.byteLength > DESKTOP_ATTACHMENT_UPLOAD_LIMITS.totalBytes) {
       throw new RangeError('attachment blob size mismatch');
@@ -436,8 +559,7 @@ export class DesktopAttachmentUploadStore {
     await writeFile(temporaryPath, data, { flag: 'wx', mode: 0o600 });
     try {
       options?.signal?.throwIfAborted();
-      await this.publishTemporaryBlob(temporaryPath, digest, data.byteLength);
-      await this.writeMetadata(reference);
+      await this.withSyncLock(digest, () => this.publishAttachment(temporaryPath, reference, options?.deviceDownload === true));
       options?.signal?.throwIfAborted();
     } finally {
       await unlink(temporaryPath).catch(() => undefined);
@@ -491,24 +613,33 @@ export class DesktopAttachmentUploadStore {
     this.committedUploads.delete(scope.uploadId);
   }
 
-  private async publishTemporaryBlob(temporaryPath: string, digest: string, expectedSize: number): Promise<void> {
+  /** Caller holds the digest lock. Never classify existing or partially known content as a download. */
+  private async publishAttachment(temporaryPath: string, reference: AttachmentReference, deviceDownload: boolean): Promise<void> {
+    const digest = normalizeSha256(reference.contentHash);
+    const canonical = parseMetadata({ ...reference, version: 1, contentHash: `sha256:${digest}` }, digest);
     const finalPath = this.blobPath(digest);
+    let newBlob = false;
     try {
       await link(temporaryPath, finalPath);
+      newBlob = true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      if ((await stat(finalPath)).size !== expectedSize) throw new Error('attachment content-address collision');
+      if ((await stat(finalPath)).size !== canonical.size) throw new Error('attachment content-address collision');
     }
+    if (newBlob || !deviceDownload) await this.downloadCache.forget(digest);
+    const newMetadata = await this.writeMetadata(canonical);
+    await unlink(temporaryPath);
+    if (newBlob && newMetadata && deviceDownload) await this.downloadCache.record(digest);
   }
 
-  private async writeMetadata(reference: AttachmentReference): Promise<AttachmentReference> {
+  private async writeMetadata(reference: AttachmentReference): Promise<boolean> {
     const digest = normalizeSha256(reference.contentHash);
     const finalPath = this.metadataPath(digest);
     try {
       await access(finalPath, constants.F_OK);
       const existing = await this.getReference(reference.contentHash);
       if (!existing || existing.size !== reference.size) throw new Error('attachment metadata collision');
-      return existing;
+      return false;
     } catch (error) {
       if (error instanceof Error && error.message === 'attachment metadata collision') throw error;
     }
@@ -518,12 +649,12 @@ export class DesktopAttachmentUploadStore {
     try {
       try {
         await link(temporaryPath, finalPath);
-        return reference;
+        return true;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
         const existing = await this.getReference(reference.contentHash);
         if (!existing || existing.size !== reference.size) throw new Error('attachment metadata collision');
-        return existing;
+        return false;
       }
     } finally {
       await unlink(temporaryPath).catch(() => undefined);

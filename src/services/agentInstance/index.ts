@@ -1,8 +1,8 @@
 import { inject, injectable } from 'inversify';
 import type { MessageDetailPageRequest, MessageDetailTextPage } from 'memeloop/conversation';
-import { createAgentDeviceRpcClient } from 'memeloop/device-network';
+import { createAgentDeviceRpcClient, ensureLocalAttachment } from 'memeloop/device-network';
 import path from 'node:path';
-import { BehaviorSubject, from, Observable, Subject, switchMap } from 'rxjs';
+import { BehaviorSubject, from, Observable, Subject, type Subscription, switchMap } from 'rxjs';
 import { DataSource, type EntityManager, In, Repository } from 'typeorm';
 import { createDesktopConversationInbox, searchMentionableConversations } from './conversationInboxHost';
 import { conversationToolSelection, publishLegacyToolSelections, saveConversationToolSelection } from './conversationToolSelection';
@@ -132,7 +132,8 @@ import {
   storageWindowToAgentConversationWindow,
   type ToolApprovalResolution,
 } from 'memeloop';
-import type { ReadDesktopAgentAttachmentChunkInput } from './attachmentUploadProtocol';
+import { AttachmentPrefetch } from './attachmentPrefetch';
+import type { ReadDesktopAgentAttachmentChunkInput, SaveDesktopAgentAttachmentInput } from './attachmentUploadProtocol';
 import {
   type BeginDesktopAttachmentUploadInput,
   type DesktopAttachmentUploadScope,
@@ -146,6 +147,7 @@ import { localLifecycle } from './conversationLifecycle';
 import { DesktopAgentRunStateStore } from './runtime/agentRunStateStore';
 import { DesktopGoalStore } from './runtime/goalStore';
 import { observeRun, waitForTerminalRun } from './runtime/observeRun';
+import { saveArtifactToDisk } from './saveArtifactToDisk';
 import * as wikiBranches from './wikiBranchSubmission';
 import { createWikiToolRuntime } from './wikiExtensions/runtime';
 
@@ -158,7 +160,7 @@ import * as conversationMessageQueries from './conversationMessageQueries';
 import * as conversationMessageWindowQueries from './conversationMessageWindowQueries';
 import * as conversationTimelineQueries from './conversationTimelineQueries';
 import { generateConversationTitle, writeConversationTitle } from './conversationTitle';
-import type { IAgentInstanceService, RendererAgentRunResult } from './interface';
+import type { DesktopConversationListOptions, IAgentInstanceService, RendererAgentRunResult } from './interface';
 import { MemeLoopDesktopRuntime, resolveDesktopAgentDefinition } from './runtime/runtime';
 import { createAgentDeviceRpcPendingUserMessage } from './runtime/userMessage';
 import { createWorkflowKnowledge } from './runtime/workflowKnowledge';
@@ -247,6 +249,17 @@ export class AgentInstanceService implements IAgentInstanceService {
   private agentMessageRepository: Repository<AgentInstanceMessageEntity> | null = null;
   private scheduledTaskRepositoryReady = false;
   private attachmentUploadStore: DesktopAttachmentUploadStore | null = null;
+  private attachmentPreferences?: Subscription;
+  private readonly prefetch = new AttachmentPrefetch(
+    () => {
+      const preferences = this.preferenceService.getPreferences();
+      return preferences.autoDownloadConversationAttachments ? preferences.attachmentCacheLimitGiB * 1024 ** 3 : 0;
+    },
+    async (input, signal) => {
+      if (!await this.getAttachment(input.reference.contentHash, { signal })) await this.fetchMessageAttachment(input, signal);
+    },
+    error => logger.debug('Attachment remains available on demand', { error }),
+  );
 
   private agentInstanceSubjects: Map<string, BehaviorSubject<AgentRuntimeView | undefined>> = new Map();
   private statusSubjects: Map<string, BehaviorSubject<AgentInstanceLatestStatus | undefined>> = new Map();
@@ -294,6 +307,14 @@ export class AgentInstanceService implements IAgentInstanceService {
       this.agentMessageRepository = this.dataSource.getRepository(AgentInstanceMessageEntity);
       this.attachmentUploadStore = new DesktopAttachmentUploadStore(path.join(USER_DATA_FOLDER, 'meme-loop-attachments'));
       await this.attachmentUploadStore.initialize();
+      let previousLimit: number | undefined;
+      this.attachmentPreferences = this.preferenceService.preference$?.subscribe(preferences => {
+        if (!preferences) return;
+        if (!preferences.autoDownloadConversationAttachments) void this.prefetch.stop();
+        if (previousLimit === preferences.attachmentCacheLimitGiB) return;
+        previousLimit = preferences.attachmentCacheLimitGiB;
+        void this.trimAttachmentCache();
+      });
 
       // Initialize the unified ScheduledTaskManager
       const stmRepo = this.dataSource.getRepository(ScheduledTaskEntity);
@@ -474,8 +495,113 @@ export class AgentInstanceService implements IAgentInstanceService {
   }
 
   public async readAgentAttachmentChunk(input: ReadDesktopAgentAttachmentChunkInput): Promise<Uint8Array | null> {
+    if (input.offset === 0 && input.messageId && !await this.getAttachment(input.reference.contentHash)) {
+      await this.fetchMessageAttachment({ ...input, messageId: input.messageId });
+    }
     await this.assertAgentAttachmentAuthorized(input.conversationId, input.reference, false);
     return this.getAttachmentUploadStore().readRange(input.reference.contentHash, input.offset, input.maxBytes);
+  }
+
+  private readonly attachmentSaves = new Map<string, AbortController>();
+
+  private async avatarHashes(): Promise<Set<string>> {
+    this.ensureRepositories();
+    const fields = await this.dataSource!.getRepository(ConversationMetadataFieldEntity).find({ where: { field: 'avatar' } });
+    const hashes = new Set<string>();
+    for (const field of fields) {
+      const hash = (JSON.parse(field.valueJson) as AttachmentReference | null)?.contentHash;
+      if (hash) hashes.add(hash);
+    }
+    return hashes;
+  }
+
+  public async clearAgentAttachmentCache() {
+    await this.prefetch.stop();
+    return this.getAttachmentUploadStore().clearDownloadedCache(await this.avatarHashes());
+  }
+
+  private async trimAttachmentCache(): Promise<void> {
+    try {
+      const limit = this.preferenceService.getPreferences().attachmentCacheLimitGiB * 1024 ** 3;
+      await this.getAttachmentUploadStore().trimDownloadedCache(limit, await this.avatarHashes());
+    } catch (error) {
+      logger.warn('Could not trim attachment cache', { error });
+    }
+  }
+
+  public async cancelAgentAttachmentSave(requestId: string): Promise<void> {
+    this.attachmentSaves.get(requestId)?.abort();
+  }
+
+  public async saveAgentAttachmentAs(input: SaveDesktopAgentAttachmentInput): Promise<void> {
+    const { requestId, conversationId, reference } = input;
+    if (!requestId || this.attachmentSaves.has(requestId)) throw new Error('invalid_attachment_request');
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.attachmentSaves.set(requestId, controller);
+    try {
+      await this.attachmentMessageOrigin(input, signal);
+      const { dialog } = await import('electron');
+      signal.throwIfAborted();
+      const result = await dialog.showSaveDialog({ defaultPath: path.basename(reference.filename).replace(/[<>:"/\\|?*]/gu, '_') });
+      if (result.canceled || !result.filePath) return;
+      signal.throwIfAborted();
+      if (!await this.getAttachment(reference.contentHash, { signal })) await this.fetchMessageAttachment(input, signal);
+      await this.assertAgentAttachmentAuthorized(conversationId, reference, false);
+      const source = await this.getAttachmentUploadStore().getLocalPath(reference.contentHash, { signal });
+      if (!source) throw new Error('attachment_unavailable');
+      await saveArtifactToDisk(source, result.filePath, reference, signal);
+    } finally {
+      this.attachmentSaves.delete(requestId);
+      if (reference.size > this.preferenceService.getPreferences().attachmentCacheLimitGiB * 1024 ** 3) await this.trimAttachmentCache();
+    }
+  }
+
+  private async attachmentMessageOrigin(
+    { conversationId, messageId, reference }: Omit<SaveDesktopAgentAttachmentInput, 'requestId'>,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const message = await this.getMessageById(conversationId, messageId, { signal });
+    if (
+      !message?.parts.some(part =>
+        part.type === 'attachment' && part.attachment.contentHash === reference.contentHash &&
+        part.attachment.size === reference.size && part.attachment.filename === reference.filename && part.attachment.mimeType === reference.mimeType
+      )
+    ) {
+      throw new Error('attachment_not_in_message');
+    }
+    return message.originNodeId;
+  }
+
+  private async fetchMessageAttachment(input: Omit<SaveDesktopAgentAttachmentInput, 'requestId'>, signal?: AbortSignal): Promise<void> {
+    const { conversationId, reference } = input;
+    const origin = await this.attachmentMessageOrigin(input, signal);
+    const conversation = await this.getAgentMetadata(conversationId);
+    const paired = new Set(
+      (await this.deviceNetworkService.listDevices())
+        .filter(device => device.trusted && device.trustMode === 'local-pairing')
+        .map(device => device.peerId),
+    );
+    paired.delete(await this.getLocalNodeId());
+    const sources = new Set([origin, conversation?.executionPeerId, ...paired]);
+    for (const peerId of sources) {
+      if (!peerId || !paired.has(peerId)) continue;
+      signal?.throwIfAborted();
+      const client = createAgentDeviceRpcClient({
+        peerId,
+        createRequestId: () => crypto.randomUUID(),
+        sendRpc: (target, method, parameters) => this.deviceNetworkService.sendRpc(target, method, parameters),
+      });
+      try {
+        const stream = { network: this.deviceNetworkService, peerId };
+        await ensureLocalAttachment({ storage: this, client, conversationId, reference, signal, stream });
+        if (reference.size <= this.preferenceService.getPreferences().attachmentCacheLimitGiB * 1024 ** 3) await this.trimAttachmentCache();
+        return;
+      } catch {
+        signal?.throwIfAborted();
+      }
+    }
+    throw new Error('attachment_unavailable');
   }
 
   public preparePromptPreviewExecutionModelRequest(
@@ -699,7 +825,7 @@ export class AgentInstanceService implements IAgentInstanceService {
   }
 
   public async commitStagedAttachment(contentHash: string, options?: { signal?: AbortSignal }): Promise<void> {
-    await this.getAttachmentUploadStore().commitSyncAttachment(contentHash, options);
+    await this.getAttachmentUploadStore().commitSyncAttachment(contentHash, { ...options, deviceDownload: true });
     await this.publishAvatarAttachmentArrival(contentHash);
   }
 
@@ -834,6 +960,12 @@ export class AgentInstanceService implements IAgentInstanceService {
     if (!this.memeLoopRuntime) {
       this.memeLoopRuntime = new MemeLoopDesktopRuntime({
         accountChanges: this.authentication.userInfo$,
+        importArtifact: async ({ conversationId, path: input, signal }) => {
+          const workspaceId = await this.getConversationWorkspace(conversationId);
+          const workspace = workspaceId && await this.workspaceService.get(workspaceId);
+          if (!workspace || !isWikiWorkspace(workspace) || workspace.isSubWiki) throw new Error('artifact_workspace_required');
+          return this.getAttachmentUploadStore().importArtifact(workspace.wikiFolderLocation, input, signal);
+        },
         resolveConversationTools: (conversationId, runId) => this.getWikiTools().resolve(conversationId, runId),
         resolveWorkflowHookHandlers: scope => this.getWikiTools().resolveHooks(scope),
         agentInstanceService: this,
@@ -905,7 +1037,11 @@ export class AgentInstanceService implements IAgentInstanceService {
     if (!definition) return {};
     const workflowId = desktopWorkflowId(definition);
     const capabilities = await this.getMemeLoopRuntime().getLoopCapabilities(conversationId, conversation.agentDefId);
-    const defaultSendMode = defaultWorkflowSendMode(capabilities, this.preferenceService.getPreferences().agentWorkflowSettings[workflowId]);
+    const defaultSendMode = defaultWorkflowSendMode(
+      capabilities,
+      this.preferenceService.getPreferences().agentWorkflowSettings[workflowId],
+      (definition.contributions ?? definition.agentFrameworkConfig)?.settings,
+    );
     return { ...capabilities, workflowId, ...(defaultSendMode && { defaultSendMode }) };
   }
 
@@ -1074,7 +1210,7 @@ export class AgentInstanceService implements IAgentInstanceService {
       this.openingDraft = undefined;
     });
     const draft = await this.openingDraft;
-    if (sourceWikiId) await this.saveConversationWorkspace(draft.id, sourceWikiId, 'landing');
+    if (sourceWikiId) await this.setConversationWorkspace(draft.id, sourceWikiId, 'landing');
     return draft;
   }
 
@@ -1231,7 +1367,7 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async getAgentConversationListPage(
     localNodeId: string,
-    options: GetConversationListPageOptions,
+    options: DesktopConversationListOptions,
   ): Promise<ConversationListPage> {
     this.ensureRepositories();
     return conversationListQueries.getConversationListPage(this.dataSource!, localNodeId, options);
@@ -1438,6 +1574,7 @@ export class AgentInstanceService implements IAgentInstanceService {
       );
     }));
     await this.refreshConversationMetadata(changedConversationIdentities(events));
+    this.prefetch.receive(events);
   }
 
   public async getConversationEventPage(
@@ -1665,11 +1802,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     return (await this.dataSource!.getRepository(ConversationWorkspaceChoiceEntity).findOne({ where: { conversationId } }))?.workspaceId;
   }
 
-  public setConversationWorkspace(conversationId: string, workspaceId: string | null, source: 'manual' | 'initial' = 'manual'): Promise<string | null> {
-    return this.saveConversationWorkspace(conversationId, workspaceId, source);
-  }
-
-  private async saveConversationWorkspace(conversationId: string, workspaceId: string | null, source: 'manual' | 'initial' | 'landing'): Promise<string | null> {
+  public async setConversationWorkspace(conversationId: string, workspaceId: string | null, source: 'manual' | 'initial' | 'landing' = 'manual'): Promise<string | null> {
     this.ensureRepositories();
     if (workspaceId !== null) {
       const workspace = await this.workspaceService.get(workspaceId);
@@ -2662,9 +2795,12 @@ export class AgentInstanceService implements IAgentInstanceService {
   }
 
   public async dispose(): Promise<void> {
+    this.attachmentPreferences?.unsubscribe();
     this.conversationInbox?.dispose();
     this.conversationInbox = undefined;
-    await this.goalCoordinator?.suspend();
+    for (const save of this.attachmentSaves.values()) save.abort();
+    // Stop scheduling turns immediately, even if a network download is still unwinding.
+    await Promise.all([this.goalCoordinator?.suspend(), this.prefetch.dispose()]);
     this.goalCoordinator = undefined;
     await this.memeLoopRuntime?.dispose();
     this.memeLoopRuntime = null;

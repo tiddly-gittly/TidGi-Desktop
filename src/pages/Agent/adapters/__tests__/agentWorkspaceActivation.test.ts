@@ -17,7 +17,7 @@ beforeEach(() => {
   Object.assign(window.service, {
     preference: { get },
     workspaceView: { getActiveWikiWorkspaceId: vi.fn().mockResolvedValue('reference') },
-    agentInstance: { getAgentMetadata: metadata, getOrCreateStartupDraft: draft },
+    agentInstance: { getAgentMetadata: metadata, getOrCreateStartupDraft: draft, setConversationWorkspace: vi.fn() },
   });
 });
 describe('Agent workspace default activation', () => {
@@ -40,11 +40,31 @@ describe('Agent workspace default activation', () => {
   });
   it('reuses a restored landing tab without opening a second one', async () => {
     get.mockResolvedValue('');
-    state.tabs = [{ id: 'restored', type: TabType.CHAT, agentId: 'draft' }];
+    state.tabs = [{ id: 'restored', type: TabType.CHAT, agentId: 'draft', startupDraft: true }];
     await activateAgentWorkspace();
-    expect(draft).toHaveBeenCalledWith('reference');
+    expect(draft).not.toHaveBeenCalled();
+    expect(window.service.agentInstance.setConversationWorkspace).toHaveBeenCalledWith('draft', 'reference', 'landing');
     expect(state.addTab).not.toHaveBeenCalled();
     expect(state.setActiveTab).toHaveBeenCalledWith('restored');
+  });
+  it('uses the first displayed tab before consulting the default or creating a draft', async () => {
+    state.tabs = [
+      { id: 'old', type: TabType.CHAT, createdAt: 1, isPinned: false },
+      { id: 'new', type: TabType.CHAT, createdAt: 3, isPinned: false },
+      { id: 'pinned', type: TabType.SPLIT_VIEW, createdAt: 2, isPinned: true },
+    ];
+    await activateAgentWorkspace();
+    expect(state.setActiveTab).toHaveBeenCalledWith('pinned');
+    state.tabs.pop();
+    await activateAgentWorkspace();
+    expect(state.setActiveTab).toHaveBeenLastCalledWith('new');
+    expect(get).not.toHaveBeenCalled();
+    expect(draft).not.toHaveBeenCalled();
+    expect(state.addTab).not.toHaveBeenCalled();
+  });
+  it('opens only one tab on concurrent empty workspace activations', async () => {
+    await Promise.all([activateAgentWorkspace(), activateAgentWorkspace()]);
+    expect(state.addTab).toHaveBeenCalledTimes(1);
   });
   it('respects a specific chat navigation already in progress', async () => {
     const finish = beginExplicitAgentNavigation();

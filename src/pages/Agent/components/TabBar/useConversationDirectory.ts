@@ -1,8 +1,9 @@
-import type { ConversationListPage, ConversationListPageSuccess, GetConversationListPageOptions } from 'memeloop';
+import type { DesktopConversationListOptions } from '@services/agentInstance/interface';
+import type { ConversationListPage, ConversationListPageSuccess } from 'memeloop';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface DesktopConversationDirectoryClient {
-  list(options: GetConversationListPageOptions): Promise<ConversationListPage>;
+  list(options: DesktopConversationListOptions): Promise<ConversationListPage>;
   observe(listener: () => void): { unsubscribe(): void };
 }
 
@@ -16,7 +17,9 @@ const desktopClient: DesktopConversationDirectoryClient = {
   },
 };
 
-export function useConversationDirectory(open: boolean, client = desktopClient, trash = false) {
+export type ConversationDirectoryView = 'otherDevices' | 'all' | 'trash';
+
+export function useConversationDirectory(open: boolean, client = desktopClient, view: ConversationDirectoryView = 'all') {
   const [page, setPage] = useState<ConversationListPageSuccess>();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -26,7 +29,9 @@ export function useConversationDirectory(open: boolean, client = desktopClient, 
     setLoading(true);
     setFailed(false);
     try {
-      const options = { limit: 20, maxBytes: 256 * 1024, ...(trash && { query: { scope: 'trash' as const } }) };
+      const options: DesktopConversationListOptions = { limit: 20, maxBytes: 256 * 1024 };
+      if (view === 'trash') options.query = { scope: 'trash' };
+      if (view === 'otherDevices') options.query = { createdOnOtherDevice: true };
       let result = await client.list({ ...options, ...cursor });
       if (current !== generation.current) return;
       if (result.reset) result = await client.list(options);
@@ -38,7 +43,7 @@ export function useConversationDirectory(open: boolean, client = desktopClient, 
     } finally {
       if (current === generation.current) setLoading(false);
     }
-  }, [client, trash]);
+  }, [client, view]);
 
   useEffect(() => {
     if (!open) return;
