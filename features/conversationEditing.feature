@@ -4,6 +4,39 @@ Feature: Shared conversation editing, status and wiki rendering
     And I have started the mock OpenAI server without rules
     Then I launch the TidGi application
     And I wait for the page to load completely
+
+  @agent @mockOpenAI @conversationEditing
+  Scenario: Selected running wiki renders wikitext and preserves its selection
+    # Use the automatic landing draft, not the separate chat created by the + button.
+    When I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
+    Then the "new draft wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
+    When I create a new wiki workspace with name "reference"
+    And I click on a "reference wiki" element with selector "div[data-testid^='workspace-']:has-text('reference')"
+    Then I should see an "active reference wiki" element with selector "div[data-testid^='workspace-'][data-active='true']:has-text('reference')"
+    When I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
+    Then the "previous wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "reference"
+    Given I add mock OpenAI responses:
+      | response | stream |
+      | ''WIKI_RENDERED_BOLD'' | false |
+    When I type "wik" in "workspace search" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
+    And I capture the current window as "conversation-workspace-search.png"
+    And I click on a "wiki option" element with selector "[role='option']:text-is('wiki')"
+    Then the "manually selected wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
+    # A manual selection must survive the same navigation even before the first message.
+    When I click on a "reference wiki" element with selector "div[data-testid^='workspace-']:has-text('reference')"
+    Then I should see an "active reference wiki" element with selector "div[data-testid^='workspace-'][data-active='true']:has-text('reference')"
+    When I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
+    Then the "restored draft wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
+    When I type "Render a wiki response" in "chat input" element with selector "[data-testid='agent-message-input']"
+    And I press "Enter" key
+    Then I should see 2 messages in chat history
+    And I should see a "rendered bold response" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:text-is('WIKI_RENDERED_BOLD')"
+    When I reload the current window
+    Then the "selected wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
+    And I should see a "restored bold response" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:text-is('WIKI_RENDERED_BOLD')"
+
+Rule: Editing an explicitly opened conversation
+  Background:
     When I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
     And I click on a "new conversation" element with selector "[data-tab-id='new-tab-button']"
     Then I should see a "message input" element with selector "[data-testid='agent-message-input']"
@@ -113,26 +146,6 @@ Feature: Shared conversation editing, status and wiki rendering
     Then I should see 2 messages in chat history
     And I should see a "rendered HTML marker" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:has-text('HTML_RENDERED')"
     And the window property "chatScriptExecuted" should be unset in the host and frame "[data-testid='assistant-message'] iframe[data-testid='rendered-message']" after rendering "strong"
-
-  @agent @mockOpenAI @conversationEditing
-  Scenario: Selected running wiki renders wikitext and preserves its selection
-    When I create a new wiki workspace with name "reference"
-    And I click on a "reference wiki" element with selector "div[data-testid^='workspace-']:has-text('reference')"
-    And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
-    Then the "previous wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "reference"
-    Given I add mock OpenAI responses:
-      | response | stream |
-      | ''WIKI_RENDERED_BOLD'' | false |
-    When I type "wik" in "workspace search" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
-    And I capture the current window as "conversation-workspace-search.png"
-    And I click on a "wiki option" element with selector "[role='option']:text-is('wiki')"
-    And I type "Render a wiki response" in "chat input" element with selector "[data-testid='agent-message-input']"
-    And I press "Enter" key
-    Then I should see 2 messages in chat history
-    And I should see a "rendered bold response" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:text-is('WIKI_RENDERED_BOLD')"
-    When I reload the current window
-    Then the "selected wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
-    And I should see a "restored bold response" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> strong:text-is('WIKI_RENDERED_BOLD')"
 
   @agent @mockOpenAI @conversationEditing @messageAppearance
   Scenario Outline: Message surfaces and shared tools work in both themes
