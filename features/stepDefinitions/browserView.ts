@@ -31,9 +31,11 @@ Then('the Wiki chat selectors should fit inside the narrow sidebar', async funct
   const layout = await executeTiddlyWikiCode<{ sidebar: number; full: number; clipped: string[] }>(
     this.app,
     `(() => {
-      const sidebar = document.querySelector('[data-testid="memeloop-wiki-agent-sidebar"]');
+      // TW moves the sidebar into a full-width row on smaller screens. The
+      // chat inside that row, not the plugin host, owns the 30rem limit.
+      const sidebar = document.querySelector('[data-testid="memeloop-wiki-agent-sidebar"] .memeloop-tw-chat--sidebar');
       const bounds = sidebar.getBoundingClientRect();
-      const full = document.querySelector('[data-testid="memeloop-wiki-agent-full"]').getBoundingClientRect();
+      const full = document.querySelector('[data-testid="memeloop-wiki-agent-full"] .memeloop-tw-chat--full').getBoundingClientRect();
       const clipped = ['model-selector-button', 'conversation-workspace-select', 'execution-target-select'].filter(id => {
         const picker = sidebar.querySelector('[data-testid="' + id + '"]');
         const box = picker?.getBoundingClientRect();
@@ -43,7 +45,7 @@ Then('the Wiki chat selectors should fit inside the narrow sidebar', async funct
     })()`,
     this.currentWindow,
   );
-  assert(layout && layout.sidebar > 0 && layout.sidebar <= 480 && layout.sidebar < layout.full, 'Expected a narrow sidebar next to the full Wiki chat');
+  assert(layout && layout.sidebar > 0 && layout.sidebar <= 480 && layout.sidebar < layout.full, `Expected a narrow Wiki chat: ${JSON.stringify(layout)}`);
   assert.deepEqual(layout.clipped, [], 'Wiki selectors should fit without horizontal clipping');
 });
 

@@ -42,6 +42,8 @@ Feature: MemeLoop shared Agent UI inside a packaged TiddlyWiki renderer
     And the last AI request user message should contain "MemeLoop E2E Attachment"
     And the last AI request user message should contain "MEMELOOP_REAL_TIDDLER_CONTENT_8f4d2b"
 
+    When I resize the "main" window to 1024x768
+    Then the Wiki chat selectors should fit inside the narrow sidebar
     When I drag tiddler "MemeLoop E2E Attachment" from ".memeloop-e2e-drag-source" to "[data-testid='memeloop-wiki-agent-sidebar'] [data-testid='memeloop-agent-chat']" in browser view
     Then I should see a "sidebar attachment" element in browser view with selector "[data-testid='memeloop-wiki-agent-sidebar'] [data-testid='wiki-tiddler-chip-0']:has-text('MemeLoop E2E Attachment')"
     When I type "Send from narrow MemeLoop sidebar" in "sidebar composer" element in browser view with selector "[data-testid='memeloop-wiki-agent-sidebar'] [data-testid='agent-message-input']"
