@@ -3,12 +3,13 @@
  * Verifies filesystem side effects for wikiOperation.
  */
 import { WikiChannel } from '@/constants/channels';
-import { desktopToolDefaults } from '@services/agentDefinition/desktopToolDefaults';
+import { Client } from '@modelcontextprotocol/sdk/client';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { AgentDefinition, AgentRuntimeView, PortableLlmJsonValue, PortableLlmStreamPart } from 'memeloop';
 import path from 'node:path';
 
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
+import { cleanupMCPClient } from '@services/agentInstance/tools/modelContextProtocol';
 import { container } from '@services/container';
 import type { IDatabaseService } from '@services/database/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
@@ -16,18 +17,9 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import { SupportedStorageServices } from '@services/types';
 import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
-import { getBuiltinLoopProfiles } from 'memeloop';
+import { getBuiltinPersona } from 'memeloop';
 import { nanoid } from 'nanoid';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-
-function toAgentDefinition(profile: ReturnType<typeof getBuiltinLoopProfiles>[number]): AgentDefinition {
-  return {
-    systemPrompt: '',
-    tools: [],
-    version: '1',
-    ...profile,
-  };
-}
 
 function testWorkspace() {
   return {
@@ -77,18 +69,16 @@ describe('all tools integration', () => {
     await definition.initialize();
     await agentInstanceService.initialize();
 
-    const defaultProfile = getBuiltinLoopProfiles().find(a => a.id === 'memeloop:general-assistant');
+    const defaultProfile = getBuiltinPersona('memeloop:general-assistant');
     if (!defaultProfile) throw new Error('Missing built-in general assistant profile');
-    const defaultAgent = {
-      ...toAgentDefinition(defaultProfile),
-      tools: [],
-      plugins: [],
+    const defaultAgent: AgentDefinition = {
+      ...defaultProfile,
       modelConfig: {
         providerId: 'mock',
         modelId: 'mock-model',
         parameters: { temperature: 0.7 },
       },
-      agentTools: desktopToolDefaults().filter(tool => ['workspacesList', 'wikiSearch', 'wikiOperation', 'ask-question', 'webFetch'].includes(tool.toolId)),
+      toolPolicy: { allowedTools: ['workspacesList', 'wikiSearch', 'wikiOperation', 'ask-question', 'webFetch'] },
     };
 
     vi.spyOn(definition, 'getAgentDef').mockResolvedValue(defaultAgent);
@@ -152,19 +142,71 @@ describe('all tools integration', () => {
     return page.items;
   }
 
-  it('executes Core registry tools alongside prompt plugins and includes failures in the next request', async () => {
+  it.each(['native', 'script'])('offers and executes discovered MCP tools without offering the group ID (%s)', async mode => {
     const definitions = container.get<IAgentDefinitionService>(serviceIdentifier.AgentDefinition);
     const definition = await definitions.getAgentDef(testAgentInstance.agentDefId);
     if (!definition) throw new Error('Missing test definition');
-    vi.mocked(definitions.getAgentDef).mockResolvedValue({ ...definition, tools: ['mcpClient'] });
-    const generatePortableLlm = vi.fn()
+    vi.mocked(definitions.getAgentDef).mockResolvedValue({
+      ...definition,
+      toolPolicy: {
+        allowedTools: ['mcpClient'],
+        disabledTools: mode === 'native' ? ['runToolScript'] : [],
+        options: { mcpClient: { useHostServer: false, command: 'test-mcp' } },
+      },
+    });
+    vi.spyOn(Client.prototype, 'connect').mockResolvedValue(undefined);
+    const list = vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [{ name: 'lookup', inputSchema: { type: 'object' } }] });
+    const call = vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({ content: [{ type: 'text', text: 'Found note' }] });
+    const runtime = await agentInstanceService.getDurableAgentRuntime();
+    const id = testAgentInstance.id;
+    const catalog = async () => {
+      const { prepared } = await runtime.preparePromptPreview({ conversationId: id, signal: new AbortController().signal });
+      return prepared.executionTools.map(tool => tool.name).filter(name => name === 'mcpClient' || name.startsWith('mcp-'));
+    };
+    try {
+      await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: ['mcpClient'] } });
+      expect(await runtime.getConversationToolGroups(id)).toContain('mcpClient');
+      expect(await catalog()).toEqual([]);
+      expect(list).not.toHaveBeenCalled();
+      await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: [] } });
+      const available = await catalog();
+
+      const source = `export default async function({ tools }) { return await tools.call('mcp-lookup', { topic: 'notes' }); }`;
+      const generate = vi.fn<IExternalAPIService['generatePortableLlm']>()
+        .mockReturnValueOnce(mode === 'script' ? mockToolCall('runToolScript', { source }) : mockToolCall('mcp-lookup', { topic: 'notes' }))
+        .mockReturnValueOnce(mockChunk('Done'));
+      mockExternalAPIService.generatePortableLlm = generate;
+      await executeMessage('Look up notes');
+      const names = generate.mock.calls[0][0].tools?.map(tool => tool.name);
+      expect(names).not.toContain('mcpClient');
+      expect(names).toContain(mode === 'script' ? 'runToolScript' : 'mcp-lookup');
+      expect(call).toHaveBeenCalledOnce();
+      expect(call.mock.calls[0][0]).toMatchObject({ name: 'lookup', arguments: { topic: 'notes' } });
+      expect(JSON.stringify(generate.mock.calls[1][0].messages)).toContain('Found note');
+      expect(available).toEqual(['mcp-lookup']);
+    } finally {
+      await cleanupMCPClient(id);
+    }
+  });
+
+  it('omits the unconfigured MCP proxy from discovery and rejects a direct call even when the group is selected', async () => {
+    const definitions = container.get<IAgentDefinitionService>(serviceIdentifier.AgentDefinition);
+    const definition = await definitions.getAgentDef(testAgentInstance.agentDefId);
+    if (!definition) throw new Error('Missing test definition');
+    vi.mocked(definitions.getAgentDef).mockResolvedValue({ ...definition, toolPolicy: { allowedTools: ['mcpClient'] } });
+    const runtime = await agentInstanceService.getDurableAgentRuntime();
+    const { prepared } = await runtime.preparePromptPreview({ conversationId: testAgentInstance.id, signal: new AbortController().signal });
+    expect(prepared.executionTools.map(tool => tool.name)).not.toContain('mcpClient');
+    expect(prepared.acceptsCall('mcpClient')).toBe(false);
+
+    const generatePortableLlm = vi.fn<IExternalAPIService['generatePortableLlm']>()
       .mockReturnValueOnce(mockToolCall('mcpClient', {
         nodeId: 'unavailable-test-peer',
         serverName: 'test-server',
         toolName: 'test-tool',
         args: {},
       }, 'call-registry-mcp'))
-      .mockReturnValueOnce(mockChunk('MCP 参数不完整，请补充目标设备。'));
+      .mockReturnValueOnce(mockChunk('MCP 远程代理不可用。'));
     mockExternalAPIService.generatePortableLlm = generatePortableLlm;
 
     await executeMessage('调用 MCP 工具');
@@ -174,9 +216,10 @@ describe('all tools integration', () => {
     const result = persisted.find(message => message.role === 'tool');
     if (!result) throw new Error('Missing persisted MCP tool result');
     const fullResult = await agentInstanceService.getAgentMessage(result.messageId);
-    expect(fullResult?.content).toContain('MCP proxy not configured');
+    expect(fullResult?.content).toBe('Tool is not available for this turn: mcpClient');
     expect(generatePortableLlm).toHaveBeenCalledTimes(2);
-    expect(generatePortableLlm.mock.calls[1]?.[0].messages).toContainEqual({
+    expect(generatePortableLlm.mock.calls[0][0].tools?.map(tool => tool.name)).not.toContain('mcpClient');
+    expect(generatePortableLlm.mock.calls[1][0].messages).toContainEqual({
       role: 'tool',
       content: [expect.objectContaining({
         type: 'tool-result',
@@ -185,7 +228,7 @@ describe('all tools integration', () => {
         output: expect.objectContaining({ type: 'error-text' }),
       })],
     });
-    expect(persisted.at(-1)?.content).toBe('MCP 参数不完整，请补充目标设备。');
+    expect(persisted.at(-1)?.content).toBe('MCP 远程代理不可用。');
   });
 
   // ── wiki-search ────────────────────────────────────────────

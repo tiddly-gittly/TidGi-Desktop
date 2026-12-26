@@ -1,12 +1,12 @@
 import { WikiChannel } from '@/constants/channels';
 import { extensionPages, isWikiExtensionTitle as validTitle } from '@services/wiki/extensionDeclarations';
 import type { IWikiService } from '@services/wiki/interface';
-import { digestNormalizedScript, normalizeScript } from 'memeloop';
+import { digestNormalizedScript, normalizeScript, workflowHostId } from 'memeloop';
 import { createHash } from 'node:crypto';
 import type { WikiWorkflowInfo, WorkflowScope } from './interface';
+import { wikiWorkflowProtocol } from './wikiWorkflowProtocol';
 
-/** The existing local binding table stores either Wiki consent (legacy shape)
- * or an exact reference to an independently approved local definition. */
+/** A local binding stores either Wiki consent or a reference to an independently approved definition. */
 export type WikiOffering = WikiScriptOffering | DefinitionScriptBinding;
 
 export interface DefinitionScriptBinding {
@@ -16,6 +16,7 @@ export interface DefinitionScriptBinding {
 }
 
 export interface WikiScriptOffering {
+  protocol: typeof wikiWorkflowProtocol;
   key: string;
   identity: string;
   label: string;
@@ -39,7 +40,7 @@ function parseMetadata(value: unknown): Fields {
 async function* declarations(wiki: WikiReader, workspaceId: string, onlyTitle?: string): AsyncGenerator<Fields> {
   for await (const page of extensionPages(wiki, workspaceId, 'Workflow', { title: onlyTitle })) {
     for (const item of page) {
-      if (validTitle(item.title) && item.title === item.title.trim()) yield item;
+      if (item['ai-workflow'] === wikiWorkflowProtocol && validTitle(item.title) && item.title === item.title.trim()) yield item;
     }
   }
 }
@@ -74,8 +75,6 @@ export async function* scanWikiOfferings(wiki: WikiReader, scope: WorkflowScope,
       const script = entry === title ? declaration : await fields(entry);
       const source = script.text;
       if (typeof source !== 'string' || !source.trim() || Buffer.byteLength(source) > 512 * 1024 || script.type === 'application/json') continue;
-      const loopId = details['loop-id'] ?? details.loopId ?? 'agent-tool-loop';
-      if (loopId !== 'agent-tool-loop' && loopId !== 'agent-agent-loop') continue;
       const titles = [...new Set([entry, title, metadataTitle].filter(Boolean))];
       const origins = await Promise.all(titles.map(origin));
       const label = text(details.caption) || text(details.name) || title;
@@ -84,7 +83,6 @@ export async function* scanWikiOfferings(wiki: WikiReader, scope: WorkflowScope,
         workspaceName,
         title,
         entry,
-        loopId,
         metadataTitle: metadataTitle || undefined,
         plugin: origins[0] === 'local' ? undefined : origins[0].slice(origins[0].indexOf(':') + 1),
         override: origins[0].startsWith('override:'),
@@ -95,9 +93,10 @@ export async function* scanWikiOfferings(wiki: WikiReader, scope: WorkflowScope,
         approved: false,
       };
       // Core deduplicates normalized scripts. Consent additionally covers exact bytes and provenance.
-      const identity = `${loopId}:${await digestNormalizedScript(normalizeScript(source))}`;
-      const key = `wiki:${wikiDigest(JSON.stringify([info, label, origins, metadata, manifest]))}`;
-      yield { key, identity, label, info, source, origins };
+      const host = workflowHostId({ workflow: { kind: 'source', source } });
+      const identity = `${host}:${await digestNormalizedScript(normalizeScript(source))}`;
+      const key = `wiki:${wikiDigest(JSON.stringify([wikiWorkflowProtocol, info, label, origins, metadata, manifest]))}`;
+      yield { protocol: wikiWorkflowProtocol, key, identity, label, info, source, origins };
     } catch {
       // One broken declaration must not hide other workflows or prevent unbinding a missing entry.
     }

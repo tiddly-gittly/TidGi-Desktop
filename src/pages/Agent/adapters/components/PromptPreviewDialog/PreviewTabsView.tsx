@@ -1,7 +1,7 @@
 import { PromptExecutionInspector, type PromptExecutionInspectorProps } from '@memeloop/react-ui/agent/prompts';
 import { Alert, Box, LinearProgress, Typography } from '@mui/material';
 import type { TFunction } from 'i18next';
-import type { AgentFrameworkConfig, PromptPreviewAuditPage, PromptPreviewController, PromptPreviewDialogState, PromptPreviewPromptPathNode } from 'memeloop';
+import type { PersonaContributions, PromptPreviewAuditPage, PromptPreviewController, PromptPreviewDialogState, PromptPreviewPromptPathNode } from 'memeloop';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createDesktopPromptPreviewController } from '../../DesktopPromptPreviewController';
@@ -58,7 +58,7 @@ function localizedReader(controller: PromptPreviewController, t: TFunction<'agen
 
 interface ComparisonContext {
   conversationId: string;
-  config?: AgentFrameworkConfig;
+  config?: PersonaContributions;
   inputText?: string;
 }
 
@@ -76,7 +76,7 @@ function requestComparison({ conversationId, config, inputText }: ComparisonCont
       signal.addEventListener('abort', release, { once: true });
       try {
         const result = await other.generate(
-          config ?? { prompts: [], plugins: [] },
+          config,
           conversationId,
           historical && inputText?.trim() ? inputText : undefined,
           historical ? undefined : 'last-request',

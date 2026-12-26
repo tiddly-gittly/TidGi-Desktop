@@ -1,6 +1,6 @@
 /**
  * Wiki Search Tool
- * Handles wiki search tool list injection, tool calling detection and response processing
+ * Handles Wiki search and embedding calls and their results.
  */
 import { WikiChannel } from '@/constants/channels';
 import { container } from '@services/container';
@@ -17,7 +17,6 @@ import type { ModelAssignments, ToolExecutionResult } from 'memeloop';
 import type { ITiddlerFields } from 'tiddlywiki';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
-import { createNativeModelToolDefinitions } from './nativeModelTools';
 
 /**
  * Wiki Search Config Schema (user-configurable in UI)
@@ -26,19 +25,6 @@ export const WikiSearchParameterSchema = z.object({
   sourceType: z.enum(['wiki']).meta({
     title: t('Schema.WikiSearch.SourceTypeTitle'),
     description: t('Schema.WikiSearch.SourceType'),
-  }),
-  toolListPosition: z.object({
-    targetId: z.string().meta({
-      title: t('Schema.Common.ToolListPosition.TargetIdTitle'),
-      description: t('Schema.Common.ToolListPosition.TargetId'),
-    }),
-    position: z.enum(['before', 'after']).meta({
-      title: t('Schema.Common.ToolListPosition.PositionTitle'),
-      description: t('Schema.Common.ToolListPosition.Position'),
-    }),
-  }).optional().meta({
-    title: t('Schema.Common.ToolListPositionTitle'),
-    description: t('Schema.Common.ToolListPosition.Description'),
   }),
   toolResultDuration: z.number().optional().default(1).meta({
     title: t('Schema.WikiSearch.ToolResultDurationTitle'),
@@ -358,44 +344,20 @@ export const wikiSearchDefinition = defineDesktopTool({
     'wiki-update-embeddings': WikiUpdateEmbeddingsToolSchema,
   },
 
-  onProcessPrompts({ config, toolConfig, injectToolList, registerModelTool }) {
-    for (
-      const tool of createNativeModelToolDefinitions({
-        'wiki-search': WikiSearchToolSchema,
-        'wiki-update-embeddings': WikiUpdateEmbeddingsToolSchema,
-      })
-    ) registerModelTool(tool);
-
-    const toolListPosition = config.toolListPosition;
-    if (!toolListPosition?.targetId) return;
-
-    injectToolList({
-      targetId: toolListPosition.targetId,
-      position: toolListPosition.position || 'child',
-      caption: 'Wiki search tool',
-    });
-
-    logger.debug('Wiki search tool list injected', {
-      targetId: toolListPosition.targetId,
-      position: toolListPosition.position,
-      toolId: toolConfig.id,
-    });
-  },
-
-  async onResponseComplete({ toolCall, executeToolCall, agentFrameworkContext }) {
+  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
     if (!toolCall) return;
     if (!toolCall.found) return;
 
     // Check cancellation
-    if (agentFrameworkContext.operationSignal?.aborted) {
-      logger.debug('Wiki search cancelled', { agentId: agentFrameworkContext.agent.id });
+    if (workflowContext.operationSignal?.aborted) {
+      logger.debug('Wiki search cancelled', { agentId: workflowContext.agent.id });
       return;
     }
 
     const aiConfig = await container.get<IExternalAPIService>(serviceIdentifier.ExternalAPI).getAIConfig();
 
     if (toolCall.toolId === 'wiki-search') {
-      await executeToolCall('wiki-search', (parameters) => executeWikiSearch(parameters, aiConfig, agentFrameworkContext.operationSignal));
+      await executeToolCall('wiki-search', (parameters) => executeWikiSearch(parameters, aiConfig, workflowContext.operationSignal));
     } else if (toolCall.toolId === 'wiki-update-embeddings') {
       await executeToolCall('wiki-update-embeddings', (parameters) => executeWikiUpdateEmbeddings(parameters, aiConfig));
     }

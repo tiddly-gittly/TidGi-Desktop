@@ -29,7 +29,7 @@ pnpm test:e2e --name "Wiki-search tool usage" # Not `-- --name` , and not `name`
 pnpm test:unit -- --coverage
 
 # Run a single test file to reduce execution time when fixing an issue.
-pnpm test:unit src/services/agentDefinition/__tests__/responsePatternUtility.test.ts
+pnpm test:unit src/services/agentDefinition/__tests__/promptConfigComparison.test.ts
 # Don't directly concat filename after pnpm test:e2e, only unit test can do that, e2e test can't.
 
 # Start packed e2e electron app manually to see what's going on as a human (AI agent is not allowed to run this, can only run commands above)
@@ -74,11 +74,11 @@ wiki-dev/           # containing wiki folders created during `start:dev`
 
 ## Writing Unit Tests
 
-See [docs/TestingUnit.md](../../docs/TestingUnit.md)
+See [docs/TestingUnit.md](./TestingUnit.md)
 
 ## Writing E2E Tests
 
-See [docs/TestingE2E.md](../../docs/TestingE2E.md)
+See [docs/TestingE2E.md](./TestingE2E.md)
 
 ### Key E2E Testing Patterns
 
@@ -107,7 +107,7 @@ We check `isTest` when `xxxWindow.show()`, so it won't popup while testing. You 
 
 ### Log
 
-When AI is fixing issues, you can let it add more logs for troubleshooting, and then show the latest test log files (in test-artifacts/xxx-some-scenario-name/userData-test/ ) or [dev log files](../userData-dev/logs) to the AI. Of course, it's best to run tests using `pnpm test:unit`, as it's fast and can be automated by AI without manual intervention. The logs should also be visible in the test, just change the mock of [logger](../src/__tests__/__mocks__/services-log.ts) to use console log, and run a single test to get minimal logs.
+When AI is fixing issues, you can let it add more logs for troubleshooting, and then show the latest test log files (in `test-artifacts/xxx-some-scenario-name/userData-test/`) or dev log files (in `userData-dev/logs/`) to the AI. Of course, it's best to run tests using `pnpm test:unit`, as it's fast and can be automated by AI without manual intervention. The logs should also be visible in the test, just change the mock of [logger](../src/__tests__/__mocks__/services-log.ts) to use console log, and run a single test to get minimal logs.
 
 If you want to send frontend log to the log file, you can't directly use `import { logger } from '@services/libs/log';` you need to use `void window.service.native.log('error', 'Renderer: xxx', { ...additionalMetadata });`.
 Otherwise you will get [Can't resolve 'os' error](./ErrorDuringStart.md)

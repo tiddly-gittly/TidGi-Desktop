@@ -34,7 +34,7 @@ const mockDiscardVolatileAgentPreview = vi.fn();
 const mockGetAgentDef = vi.fn();
 const mockUpdateAgentDef = vi.fn();
 const mockSaveAgentLoopScript = vi.fn();
-const mockGetFrameworkConfigSchema = vi.fn();
+const mockGetPersonaContributionsSchema = vi.fn();
 const mockLog = vi.fn();
 const mockListScheduledTasksForAgent = vi.fn();
 const mockGetCronPreviewDates = vi.fn();
@@ -53,7 +53,7 @@ Object.defineProperty(window, 'service', {
       createAgent: mockCreateAgent,
       deleteAgent: mockDeleteAgent,
       discardVolatileAgentPreview: mockDiscardVolatileAgentPreview,
-      getFrameworkConfigSchema: mockGetFrameworkConfigSchema,
+      getPersonaContributionsSchema: mockGetPersonaContributionsSchema,
       listScheduledTasksForAgent: mockListScheduledTasksForAgent,
       getCronPreviewDates: mockGetCronPreviewDates,
     },
@@ -72,15 +72,15 @@ const mockAgentDefinition = {
   id: 'test-agent-def-id',
   name: 'Test Agent',
   description: 'A test agent for editing',
-  loopId: 'agent-tool-loop',
-  config: {},
+  workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+  contributions: { prompts: [] },
 };
 
 const mockSchema = {
   type: 'object',
   properties: {
-    systemPrompt: {
-      type: 'string',
+    prompts: {
+      type: 'array',
       title: 'System Prompt',
     },
   },
@@ -92,7 +92,7 @@ describe('EditAgentDefinitionContent', () => {
     mockGetAllTabs.mockResolvedValue([]);
     mockGetActiveTabId.mockResolvedValue(null);
     mockGetAgentDef.mockResolvedValue(mockAgentDefinition);
-    mockGetFrameworkConfigSchema.mockResolvedValue(mockSchema);
+    mockGetPersonaContributionsSchema.mockResolvedValue(mockSchema);
     mockCreateAgent.mockResolvedValue({
       id: 'test-agent-id',
       name: 'Test Agent',
@@ -265,7 +265,7 @@ describe('EditAgentDefinitionContent', () => {
     await renderComponent();
 
     await waitFor(() => {
-      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('agent-tool-loop');
+      expect(mockGetPersonaContributionsSchema).toHaveBeenCalledWith();
     });
 
     await waitFor(() => {
@@ -308,7 +308,7 @@ describe('EditAgentDefinitionContent', () => {
     await renderComponent();
 
     await waitFor(() => {
-      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('agent-tool-loop');
+      expect(mockGetPersonaContributionsSchema).toHaveBeenCalledWith();
     });
   });
 
@@ -358,11 +358,11 @@ describe('EditAgentDefinitionContent', () => {
     });
   });
 
-  it.each(['agent-tool-loop', undefined])('loads and explicitly saves a workflow for an identity with loopId %s', async loopId => {
-    mockGetAgentDef.mockResolvedValue({ ...mockAgentDefinition, loopId });
+  it.each([mockAgentDefinition.workflow, undefined])('loads and explicitly saves a workflow for an identity with workflow %j', async workflow => {
+    mockGetAgentDef.mockResolvedValue({ ...mockAgentDefinition, workflow });
     await renderComponent();
     await waitFor(() => {
-      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith('agent-tool-loop');
+      expect(mockGetPersonaContributionsSchema).toHaveBeenCalledWith();
     });
     const source = 'export default function run(ctx) { ctx.finish("scripted"); }';
     fireEvent.change(screen.getByLabelText('LoopScript.Source'), { target: { value: source } });
@@ -378,8 +378,8 @@ describe('EditAgentDefinitionContent', () => {
     await waitFor(() => {
       expect(mockUpdateAgentDef).toHaveBeenCalled();
       for (const [patch] of mockUpdateAgentDef.mock.calls) {
-        expect(patch).not.toHaveProperty('loopId');
-        expect(patch).not.toHaveProperty('scriptReference');
+        expect(patch).not.toHaveProperty('workflow');
+        expect(patch.contributions).toEqual(mockAgentDefinition.contributions);
         expect(patch).not.toHaveProperty('metadata');
       }
     });

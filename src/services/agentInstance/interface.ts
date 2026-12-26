@@ -13,7 +13,6 @@ import type {
   AgentDeviceRpcRetryTurnRequest,
   AgentDeviceRpcRetryTurnResponse,
   AgentDeviceRpcRunTurnRequest,
-  AgentFrameworkConfig,
   AgentHeartbeatConfig,
   AgentInstanceLatestStatus,
   AgentInstanceMetadata,
@@ -87,6 +86,8 @@ export type DesktopConversationListOptions = GetConversationListPageOptions & {
   query?: { createdOnOtherDevice?: boolean };
 };
 
+export type DesktopAgentConfig = Pick<AgentInstanceMetadataUpdate, 'contributions' | 'toolPolicy' | 'workflowInputs'>;
+
 /** Clone-safe renderer IPC outcome for a typed agent submission failure. */
 export type RendererAgentRunResult<T> =
   | { kind: 'success'; value: T }
@@ -119,10 +120,6 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
    * Initialize the service on application startup
    */
   initialize(): Promise<void>;
-  /**
-   * For testing purposes, only initialize the built-in handlers without database
-   */
-  initializeFrameworks(): Promise<void>;
 
   /**
    * Create a new agent instance from a definition
@@ -307,7 +304,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
    * @param data Updated data
    */
   updateAgent(agentId: string, data: AgentInstanceMetadataUpdate): Promise<AgentRuntimeView>;
-  compactAndUpdateAgentConfig(id: string, expectedDefinitionId: string, config: AgentFrameworkConfig): Promise<void>;
+  compactAndUpdateAgentConfig(id: string, expectedDefinitionId: string, config: DesktopAgentConfig): Promise<void>;
   /** Main-process tool only; the current conversation comes from the running agent. */
   updateConversationIdentity(conversationId: string, input: ConversationIdentityPatch, signal: AbortSignal): Promise<ConversationIdentityResult>;
   regenerateConversationTitle(conversationId: string): Promise<void>;
@@ -352,13 +349,8 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
    */
   closeAgent(agentId: string): Promise<void>;
 
-  /**
-   * Get JSON Schema for handler configuration
-   * This allows frontend to generate a form based on the schema for a specific handler
-   * @param loopId Loop ID to get schema for
-   * @returns JSON Schema for handler configuration
-   */
-  getFrameworkConfigSchema(loopId: string): Record<string, unknown>;
+  /** Schema for portable prompt trees and settings, independent of the workflow host. */
+  getPersonaContributionsSchema(): Record<string, unknown>;
 
   /**
    * Resolve a pending tool approval request from the UI
@@ -444,6 +436,8 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
 export interface DesktopToolCatalog {
   remote: boolean;
   groups: string[];
+  /** Model-facing call IDs for grouped handlers. No schemas or handler settings cross IPC. */
+  callsByGroup?: Record<string, string[]>;
 }
 
 /** Main-process-only lifecycle; deliberately absent from the renderer IPC descriptor. */
@@ -503,7 +497,7 @@ export const AgentInstanceServiceIPCDescriptor = {
     continueAgentConversation: ProxyPropertyType.Function,
     getLatestContextCompactionSummary: ProxyPropertyType.Function,
     getAgents: ProxyPropertyType.Function,
-    getFrameworkConfigSchema: ProxyPropertyType.Function,
+    getPersonaContributionsSchema: ProxyPropertyType.Function,
     getPromptPreviewAuditDetail: ProxyPropertyType.Function,
     getPromptPreviewAuditPage: ProxyPropertyType.Function,
     getPromptPreviewSessionConversationId: ProxyPropertyType.Function,

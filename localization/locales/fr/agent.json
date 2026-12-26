@@ -572,9 +572,8 @@
     "FailedToClearAIConfig": "Échec de la suppression du modèle IA sélectionné",
     "FailedToLoadProviderCatalog": "Échec du chargement du catalogue des modèles des fournisseurs",
     "FailedToSaveModelParameters": "Échec de l’enregistrement des paramètres du modèle",
-    "FailedToLoadFrameworkConfig": "Impossible de charger les paramètres du flux de travail",
-    "FailedToUpdateFrameworkConfig": "Impossible d’enregistrer les paramètres du flux de travail",
-    "FailedToClearFrameworkConfig": "Impossible d’effacer les paramètres du flux de travail",
+    "FailedToLoadPersonaConfig": "Impossible de charger les paramètres du persona",
+    "FailedToUpdatePersonaConfig": "Impossible d’enregistrer les paramètres du persona",
     "FailedToSaveSettings": "Échec de l'enregistrement des paramètres",
     "FailedToUpdateModel": "Impossible de mettre à jour le modèle",
     "FailedToUpdateProviderStatus": "Échec de la mise à jour du statut du fournisseur",
@@ -721,7 +720,7 @@
       "Finalizing": "Finalisation des invites…",
       "Flattening": "Aplatissement de l’arborescence des invites…",
       "LivePreview": "⚡ Aperçu en direct — chargement en cours, résultat non définitif",
-      "ProcessingTool": "Traitement de l’outil : {{plugin}}",
+      "ProcessingTool": "Traitement de l’outil : {{tool}}",
       "Starting": "Démarrage…",
       "Timeout": "Le délai de l’aperçu a expiré",
       "UnknownTool": "inconnu"
@@ -827,6 +826,20 @@
     "InvalidJson": "Saisissez un tableau JSON d’invites valide avec un id non vide pour chaque élément."
   },
   "PromptConfig": {
+    "Slot": "Emplacement : {{slot}}",
+    "Role": "Rôle",
+    "AddPrompt": "Ajouter une invite",
+    "AddGroup": "Ajouter un groupe",
+    "Group": "Groupe",
+    "InsertAfter": "Insérer après",
+    "MoveUp": "Monter",
+    "MoveDown": "Descendre",
+    "Enable": "Activer",
+    "Disable": "Désactiver",
+    "DeleteSubtree": "Supprimer la branche",
+    "Caption": "Titre",
+    "Text": "Texte",
+    "Inline": "En ligne",
     "AddItem": "ajouter un projet",
     "Collapse": "plier",
     "EmptyArray": "Aucun élément n'a encore été ajouté. Cliquez sur le bouton ci-dessous pour ajouter votre premier élément.",
@@ -834,7 +847,6 @@
     "ItemCount": "{{count}} éléments",
     "ItemIndex": "Article {{index}}",
     "Tabs": {
-      "Plugins": "plugin",
       "Prompts": "mot-clé",
       "Response": "réponse"
     },
@@ -887,7 +899,6 @@
       "IdTitle": "ID de l'agent intelligent",
       "PromptConfig": {
         "Description": "configuration des mots-clés",
-        "Plugins": "Liste de configuration des plugins",
         "Prompts": "Liste de configuration des mots-clés",
         "Response": "Liste de configuration des réponses",
         "Title": "configuration des mots-clés"
@@ -898,27 +909,9 @@
       "ModelParameters": "Configuration des paramètres du modèle",
       "ModelParametersTitle": "paramètres du modèle"
     },
-    "Common": {
-      "ToolListPosition": {
-        "Description": "Configuration de la position d'insertion de la liste des outils dans les invites",
-        "Position": "Position d'insertion par rapport à la cible",
-        "PositionTitle": "position",
-        "TargetId": "ID de l'élément cible",
-        "TargetIdTitle": "ID cible"
-      },
-      "ToolListPositionTitle": "position de la liste des outils"
-    },
     "DefaultAgents": {
       "Description": "Liste de configuration des agents intelligents par défaut",
       "Title": "agent intelligent par défaut"
-    },
-    "FullReplacement": {
-      "Description": "remplacement complet de la configuration des paramètres",
-      "SourceType": "type source",
-      "SourceTypeTitle": "type source",
-      "TargetId": "ID de l'élément cible",
-      "TargetIdTitle": "ID cible",
-      "Title": "paramètre de remplacement complet"
     },
     "Git": {
       "Description": "Rechercher les journaux de validation Git et lire le contenu de fichiers spécifiques",
@@ -1008,15 +1001,6 @@
       "ProviderTitle": "fournisseur",
       "Title": "sélection de modèle"
     },
-    "Plugin": {},
-    "Position": {
-      "Description": "configuration des paramètres de position",
-      "TargetId": "ID de l'élément cible",
-      "TargetIdTitle": "ID cible",
-      "Title": "paramètre positionnel",
-      "Type": "type d'emplacement",
-      "TypeTitle": "type d'emplacement"
-    },
     "Prompt": {
       "Caption": "brève description",
       "CaptionTitle": "décrire",
@@ -1050,20 +1034,6 @@
       "Id": "Identifiant unique de configuration de réponse pour faciliter la référence",
       "IdTitle": "ID",
       "Title": "réponse"
-    },
-    "Tool": {
-      "Caption": "Brève description (pour l'affichage dans l'interface utilisateur)",
-      "CaptionTitle": "titre",
-      "Content": "Contenu ou description du plugin",
-      "ContentTitle": "contenu",
-      "Enabled": "déterminer si ce texte est intégré dans l'invite finale",
-      "EnabledTitle": "activer",
-      "ForbidOverrides": "Est-il interdit de remplacer les paramètres de ce plugin pendant l'exécution ?",
-      "ForbidOverridesTitle": "Interdiction de couvrir",
-      "Id": "ID d'instance du plugin (unique dans le même gestionnaire)",
-      "IdTitle": "ID d'instance du plugin",
-      "ToolId": "Choisissez le type d'outil à utiliser",
-      "ToolIdTitle": "type d'outil"
     },
     "WikiOperation": {
       "Description": "Effectuer des opérations sur les Tiddlers (ajout, suppression ou définition de texte) dans l'espace de travail Wiki",
@@ -1152,11 +1122,7 @@
       "ToolResultDurationTitle": "nombre de tours consécutifs avec résultat d'outil"
     },
     "WorkspacesList": {
-      "Description": "Injecter la liste des espaces de travail Wiki disponibles dans l'invite",
-      "Position": "Position d'insertion : before pour avant, after pour après",
-      "PositionTitle": "position d'insertion",
-      "TargetId": "ID du mot-clé cible, la liste sera insérée par rapport à ce mot-clé",
-      "TargetIdTitle": "ID cible",
+      "Description": "Lister à la demande les espaces de travail wiki disponibles avec leur identifiant (id) et leur nom (name). Utilisez le nom comme valeur de workspaceName dans les outils wiki.",
       "Title": "Liste des espaces de travail"
     }
   },

@@ -1,14 +1,14 @@
 /** @vitest-environment node */
 import { SQLITE_BINARY_PATH } from '@/constants/paths';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DataSource, TableForeignKey } from 'typeorm';
 import { expect, it } from 'vitest';
-import { memeLoopMigrations } from '../migrations';
+import { initializePersonaDatabase } from '../personaSchema';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from '../schema/agent';
 
-it('reopens a populated legacy database without requiring remote definitions or losing message foreign keys', async () => {
+it('reopens native Persona tables without requiring remote definitions or losing message foreign keys', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'tidgi-remote-definition-'));
   const open = () =>
     new DataSource({
@@ -16,13 +16,10 @@ it('reopens a populated legacy database without requiring remote definitions or 
       database: join(directory, 'agents.db'),
       nativeBinding: SQLITE_BINARY_PATH,
       entities: [AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity],
-      migrations: memeLoopMigrations,
-      migrationsRun: true,
-      synchronize: true,
     });
   let database = open();
   try {
-    await database.initialize();
+    await initializePersonaDatabase(database);
     const runner = database.createQueryRunner();
     await runner.createForeignKey(
       'agent_instances',
@@ -33,7 +30,7 @@ it('reopens a populated legacy database without requiring remote definitions or 
       }),
     );
     await runner.release();
-    await database.getRepository(AgentDefinitionEntity).save({ id: 'local', name: 'Local', description: '', systemPrompt: '', tools: [], version: '1' });
+    await database.getRepository(AgentDefinitionEntity).save({ id: 'local', name: 'Local', description: '', contributions: { prompts: [] } });
     const status = { state: 'completed' as const, modified: new Date(0) };
     await database.getRepository(AgentInstanceEntity).save({ id: 'old', agentDefId: 'local', name: 'Keep me', status });
     await database.getRepository(AgentInstanceMessageEntity).save({
@@ -52,7 +49,7 @@ it('reopens a populated legacy database without requiring remote definitions or 
 
     for (const firstOpen of [true, false]) {
       database = open();
-      await database.initialize();
+      await initializePersonaDatabase(database);
       const instances = database.getRepository(AgentInstanceEntity);
       if (firstOpen) await instances.save({ id: 'remote', agentDefId: 'personal-mjs', status });
       expect(await instances.findOneOrFail({ where: { id: 'old' }, relations: { agentDefinition: true, messages: true } })).toMatchObject({
@@ -72,50 +69,48 @@ it('reopens a populated legacy database without requiring remote definitions or 
   }
 });
 
-it('opens a database from before the agent definition fields were required and keeps custom definitions', async () => {
+it.each([
+  ['old definitions', 'ALTER TABLE agent_definitions RENAME COLUMN workflow TO scriptReference'],
+  ['old instances', 'ALTER TABLE agent_instances RENAME COLUMN contributions TO agentFrameworkConfig'],
+  ['hybrid definitions', 'ALTER TABLE agent_definitions ADD COLUMN agentTools text'],
+  ['hybrid instances', 'ALTER TABLE agent_instances ADD COLUMN agentFrameworkConfig text'],
+  ['missing instances', 'DROP TABLE agent_instances'],
+  ['missing definitions', 'DROP TABLE agent_definitions'],
+])('blocks %s before synchronization and leaves the file byte-identical', async (_, change) => {
   const directory = await mkdtemp(join(tmpdir(), 'tidgi-agent-schema-'));
-  const options = { type: 'better-sqlite3', database: join(directory, 'agents.db'), nativeBinding: SQLITE_BINARY_PATH } as const;
-  const legacy = new DataSource(options);
-  const upgraded = new DataSource({
-    ...options,
-    entities: [AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity],
-    migrations: memeLoopMigrations,
-    migrationsRun: true,
-    synchronize: true,
-  });
-  try {
-    await legacy.initialize();
-    await legacy.query(`
-      CREATE TABLE agent_definitions (
-        id varchar PRIMARY KEY NOT NULL, name varchar, description text, agentFrameworkConfig text, agentFrameworkID varchar,
-        builtinVersion varchar, isCustomized boolean,
-        createdAt datetime NOT NULL DEFAULT (datetime('now')),
-        updatedAt datetime NOT NULL DEFAULT (datetime('now'))
-      )
-    `);
-    const agentFrameworkConfig = { prompts: [{ text: 'Keep this instruction' }] };
-    await legacy.query(
-      'INSERT INTO agent_definitions (id, agentFrameworkConfig, agentFrameworkID, builtinVersion, isCustomized) VALUES (?, ?, ?, ?, ?)',
-      ['custom-agent', JSON.stringify(agentFrameworkConfig), 'agent-tool-loop', '7', 1],
-    );
-    await legacy.destroy();
-
-    await upgraded.initialize();
-    await expect(upgraded.getRepository(AgentDefinitionEntity).findOneByOrFail({ id: 'custom-agent' })).resolves.toMatchObject({
-      name: 'custom-agent',
-      description: '',
-      systemPrompt: '',
-      tools: [],
-      version: '7',
-      isCustomized: true,
-      loopId: 'agent-tool-loop',
-      agentFrameworkConfig,
+  const path = join(directory, 'agents.db');
+  const open = () =>
+    new DataSource({
+      type: 'better-sqlite3',
+      database: path,
+      nativeBinding: SQLITE_BINARY_PATH,
+      entities: [AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity],
     });
-    const columns: Array<{ name: string }> = await upgraded.query('PRAGMA table_info(agent_definitions)');
-    expect(columns.map(column => column.name)).not.toContain('agentFrameworkID');
+  const original = open();
+  const reopened = open();
+  try {
+    await initializePersonaDatabase(original);
+    await original.getRepository(AgentDefinitionEntity).save({
+      id: 'custom',
+      name: 'Mine',
+      description: '',
+      workflow: { kind: 'source', source: 'private' },
+    });
+    await original.getRepository(AgentInstanceEntity).save({
+      id: 'chat',
+      agentDefId: 'custom',
+      status: { state: 'idle' },
+      contributions: { prompts: [{ id: 'private', text: 'keep' }] },
+    });
+    await original.query(change);
+    await original.destroy();
+    const before = await readFile(path);
+    await expect(initializePersonaDatabase(reopened)).rejects.toMatchObject({ code: 'PERSONA_SCHEMA_MIGRATION_REQUIRED' });
+    expect(reopened.isInitialized).toBe(false);
+    expect(before.equals(await readFile(path))).toBe(true);
   } finally {
-    if (upgraded.isInitialized) await upgraded.destroy();
-    if (legacy.isInitialized) await legacy.destroy();
+    if (reopened.isInitialized) await reopened.destroy();
+    if (original.isInitialized) await original.destroy();
     await rm(directory, { recursive: true, force: true });
   }
 });

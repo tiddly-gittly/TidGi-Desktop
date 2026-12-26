@@ -6,11 +6,11 @@ import { AgentRunStateEntity } from '@services/database/schema/conversationEvent
 import { WikiWorkflowBindingEntity as Binding } from '@services/database/schema/wikiWorkflowBinding';
 import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
-import type { AgentDefinition } from 'memeloop';
+import { type AgentDefinition, assertWorkflowReference } from 'memeloop';
 import { randomUUID } from 'node:crypto';
 import type { DataSource, EntityManager } from 'typeorm';
-import { workflowHost } from './defaults';
 import type { WikiWorkflowSelection, WorkflowChoice, WorkflowScope } from './interface';
+import { wikiWorkflowProtocol } from './wikiWorkflowProtocol';
 import { localExecution, matchesBindingScope, wikiBindingScope } from './wikiWorkflowScope';
 import { readWikiOfferings, scanWikiOfferings, wikiDigest, type WikiScriptOffering } from './wikiWorkflowSource';
 import { readWorkflowScope, workflowChoice } from './workflowChoices';
@@ -28,7 +28,8 @@ function bindingModuleName({ info }: WikiScriptOffering) {
 }
 
 /** Core clones profiles before loading. Keep its opaque binding names out of persisted profiles. */
-export function assertProfileReference(reference: AgentDefinition['scriptReference']) {
+export function assertProfileReference(reference: AgentDefinition['workflow']) {
+  if (reference !== undefined) assertWorkflowReference(reference);
   if (reference?.kind === 'source' && reference.name?.startsWith(wikiWorkflowModulePrefix)) throw new Error('Reserved Wiki workflow reference');
   if (reference?.kind === 'source' && reference.name?.startsWith(inlineWorkflowModulePrefix)) throw new Error('Reserved inline workflow reference');
 }
@@ -77,7 +78,9 @@ export class WikiWorkflowBindings {
       .catch(() => []);
     if (!offers.length && !bound) return ordinary;
     const snapshot = bound?.snapshot;
-    const selected = offers.find(offer => offer.key === snapshot?.key);
+    const selected = snapshot && !('profileId' in snapshot) && snapshot.protocol === wikiWorkflowProtocol
+      ? offers.find(offer => offer.key === snapshot.key)
+      : undefined;
     const choices: WorkflowChoice[] = [];
     if (snapshot) {
       if ('profileId' in snapshot) {
@@ -88,7 +91,7 @@ export class WikiWorkflowBindings {
           : { key: snapshot.key, assistant: snapshot.label, unavailable: true };
         choices.push({ ...active, definitionId: profile.id, current: true });
       } else {
-        choices.push(selected ? asChoice(selected, profile.id, true) : { ...asChoice(snapshot, profile.id, true), unavailable: true });
+        choices.push(selected ? asChoice(selected, profile.id, true) : { ...asChoice(snapshot, profile.id), current: true, unavailable: true });
       }
       choices.push({ ...base, restoreBase: true });
     } else {
@@ -191,7 +194,7 @@ export class WikiWorkflowBindings {
     const { conversationId, definitionId, snapshot, moduleName } = bound;
     if ('profileId' in snapshot) return;
     if (bound.peerId !== await this.host.localPeerId()) return;
-    if (wikiDigest(snapshot.source) !== snapshot.info.digest) throw stale();
+    if (snapshot.protocol !== wikiWorkflowProtocol || wikiDigest(snapshot.source) !== snapshot.info.digest) throw stale();
     const running = forPreferences ? null : await manager.findOneBy(AgentRunStateEntity, { conversationId, state: 'running', definitionId });
     // Synced peer/definition changes and Wiki edits may land while a turn is in flight.
     // They must neither abort those writes nor replace the already admitted turn's source.
@@ -225,11 +228,11 @@ export class WikiWorkflowBindings {
       if (!source || (await workflowChoice(source, scope))?.key !== bound.snapshot.key) {
         throw new Error('The workflow has changed; select it again');
       }
-      assertProfileReference(source.scriptReference);
-      const scriptReference = source.scriptReference?.kind === 'source'
-        ? { ...source.scriptReference, name: `${inlineWorkflowModulePrefix}${source.id}` }
-        : source.scriptReference ?? undefined;
-      return { ...base, loopId: workflowHost(source), scriptReference };
+      assertProfileReference(source.workflow);
+      const workflow = source.workflow?.kind === 'source'
+        ? { ...source.workflow, name: `${inlineWorkflowModulePrefix}${source.id}` }
+        : source.workflow;
+      return { ...base, workflow };
     }
     const snapshot = await this.verifiedSnapshot(bound);
     if (!snapshot) return base;
@@ -239,8 +242,7 @@ export class WikiWorkflowBindings {
   private overlay(base: AgentDefinition, moduleName: string, snapshot: WikiScriptOffering): AgentDefinition {
     return {
       ...base,
-      loopId: snapshot.info.loopId,
-      scriptReference: { kind: 'source', name: moduleName, source: snapshot.source },
+      workflow: { kind: 'source', name: moduleName, source: snapshot.source },
     };
   }
 
@@ -269,7 +271,7 @@ export class WikiWorkflowBindings {
   }
 
   /** Wiki consent is never a global digest approval for an unrelated imported definition. */
-  public async admit(reference: AgentDefinition['scriptReference'], forPreferences = false): Promise<boolean | undefined> {
+  public async admit(reference: AgentDefinition['workflow'], forPreferences = false): Promise<boolean | undefined> {
     if (reference?.kind !== 'source' || !reference.name?.startsWith(wikiWorkflowModulePrefix)) return;
     const manager = this.database.manager;
     const row = await manager.findOneBy(Binding, { moduleName: reference.name });

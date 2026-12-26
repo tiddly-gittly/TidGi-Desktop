@@ -1,4 +1,4 @@
-import { useAgentFrameworkConfigManagement } from '@/windows/Preferences/sections/ExternalAPI/useAgentFrameworkConfigManagement';
+import { usePersonaConfigManagement } from '@/windows/Preferences/sections/ExternalAPI/usePersonaConfigManagement';
 import CloseIcon from '@mui/icons-material/Close';
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
@@ -17,8 +17,7 @@ import Tooltip from '@mui/material/Tooltip';
 import type { PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { disabledPromptTools, withToolSelection } from '../../../promptEditorConfig';
-import { createEditableAgentFrameworkConfig } from '../../../TabContent/TabTypes/agentDefinitionFrameworkConfig';
+import { appliedPromptChanges } from '../../../personaConfig';
 import { useConversationToolGroups } from '../../hooks/useConversationToolGroups';
 import { EditView } from './EditView';
 import { PreviewProgressBar } from './PreviewProgressBar';
@@ -86,40 +85,32 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
   const wasOpen = useRef(open);
 
   const {
-    loading: agentFrameworkConfigLoading,
-    config: agentFrameworkConfig,
+    loading: personaConfigLoading,
+    config: personaConfig,
     definition,
-    setConfig: setAgentFrameworkConfig,
+    setConfig: setDesktopAgentConfig,
     schema: handlerSchema,
-    persistConfig: persistAgentFrameworkConfig,
+    persistConfig: persistDesktopAgentConfig,
     compactAndPersistConfig,
-  } = useAgentFrameworkConfigManagement({
+  } = usePersonaConfigManagement({
     agentDefId: agentDefinitionId,
     agentId,
   });
 
   // Copy only the applied prompts and tool choices, never conversation workflow inputs or approvals.
   const handleSaveToDefinition = useCallback(async () => {
-    if (historical || editor.dirty || editor.busy || !agentFrameworkConfig) return;
+    if (historical || editor.dirty || editor.busy || !personaConfig) return;
     try {
       const agentDefinition = await window.service.agentDefinition.getAgentDef(agentDefinitionId);
       if (!agentDefinition) throw new Error('Persona not found');
-      const config = withToolSelection(
-        {
-          ...createEditableAgentFrameworkConfig(agentDefinition),
-          prompts: agentFrameworkConfig.prompts,
-        },
-        disabledPromptTools(agentFrameworkConfig),
-        agentDefinition,
-      );
-      await window.service.agentDefinition.updateAgentDef({ id: agentDefinitionId, agentFrameworkConfig: config });
+      await window.service.agentDefinition.updateAgentDef({ id: agentDefinitionId, ...appliedPromptChanges(agentDefinition, personaConfig) });
       setDefinitionError(false);
     } catch (error) {
       setDefinitionError(true);
       void window.service.native.log('error', 'Failed to save config to definition', { error });
     }
     setSavedSnackbarOpen(true);
-  }, [agentDefinitionId, agentFrameworkConfig, historical, editor]);
+  }, [agentDefinitionId, personaConfig, historical, editor]);
 
   useEffect(() => {
     if (!open) {
@@ -131,19 +122,19 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
       const key = `last-request\u0000${agentId}`;
       if (initialGenerationKey.current === key) return;
       initialGenerationKey.current = key;
-      void controller.generate(agentFrameworkConfig ?? { prompts: [], plugins: [] }, agentId, undefined, 'last-request');
+      void controller.generate(personaConfig?.contributions, agentId, undefined, 'last-request');
       return;
     }
-    if (agentFrameworkConfigLoading || !agentFrameworkConfig) return;
+    if (personaConfigLoading || !personaConfig) return;
     const generationKey = `${agentId}\u0000${agentDefinitionId}\u0000${inputText}`;
     if (initialGenerationKey.current === generationKey) return;
     initialGenerationKey.current = generationKey;
     void controller.generate(
-      agentFrameworkConfig,
+      personaConfig.contributions,
       agentId,
       inputText.trim().length === 0 ? undefined : inputText,
     );
-  }, [agentDefinitionId, agentFrameworkConfig, agentFrameworkConfigLoading, agentId, controller, historical, inputText, open]);
+  }, [agentDefinitionId, personaConfig, personaConfigLoading, agentId, controller, historical, inputText, open]);
 
   const handleToggleFullScreen = useCallback((): void => {
     setIsFullScreen(previous => !previous);
@@ -252,7 +243,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
                 <span>
                   <IconButton
                     aria-label={t('Preference.SaveToDefinition')}
-                    disabled={editor.busy || editor.dirty || !agentFrameworkConfig}
+                    disabled={editor.busy || editor.dirty || !personaConfig}
                     onClick={() => {
                       void handleSaveToDefinition();
                     }}
@@ -319,7 +310,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
                 state={state}
                 controller={controller}
                 historical={historical}
-                comparisonContext={{ conversationId: agentId, config: agentFrameworkConfig, inputText }}
+                comparisonContext={{ conversationId: agentId, config: personaConfig?.contributions, inputText }}
               />
             </Box>
           )}
@@ -345,11 +336,11 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
                 agentId={agentId}
                 state={state}
                 controller={controller}
-                agentFrameworkConfigLoading={agentFrameworkConfigLoading}
-                agentFrameworkConfig={agentFrameworkConfig}
-                setAgentFrameworkConfig={setAgentFrameworkConfig}
+                personaConfigLoading={personaConfigLoading}
+                personaConfig={personaConfig}
+                setDesktopAgentConfig={setDesktopAgentConfig}
                 handlerSchema={handlerSchema}
-                persistAgentFrameworkConfig={persistAgentFrameworkConfig}
+                persistDesktopAgentConfig={persistDesktopAgentConfig}
                 agentDefinitionId={agentDefinitionId}
                 onSwitchAssistant={onSwitchAssistant}
                 assistantSwitchDisabled={assistantSwitchDisabled}
@@ -364,7 +355,7 @@ export const PromptPreviewDialog: React.FC<PromptPreviewDialogProps> = ({
         onClose={() => {
           setSavedSnackbarOpen(false);
         }}
-        message={definitionError ? t('Preference.FailedToUpdateFrameworkConfig') : t('Preference.SaveToDefinitionDescription')}
+        message={definitionError ? t('Preference.FailedToUpdatePersonaConfig') : t('Preference.SaveToDefinitionDescription')}
       />
     </Dialog>
   );

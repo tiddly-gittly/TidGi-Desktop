@@ -2,17 +2,11 @@
  * Ask Question Tool — pauses the agent loop to ask the user a clarifying question.
  * Renders inline UI with options for the user to respond.
  */
-import { t } from '@services/libs/i18n/placeholder';
 import { logger } from '@services/libs/log';
 import { z } from 'zod/v4';
-import { defineDesktopTool } from './defineToolDefinition';
+import { approveDirectToolCall, defineDesktopTool } from './defineToolDefinition';
 
-export const AskQuestionParameterSchema = z.object({
-  toolListPosition: z.object({
-    targetId: z.string().meta({ title: t('Schema.Common.ToolListPosition.TargetIdTitle'), description: t('Schema.Common.ToolListPosition.TargetId') }),
-    position: z.enum(['before', 'after']).meta({ title: t('Schema.Common.ToolListPosition.PositionTitle'), description: t('Schema.Common.ToolListPosition.Position') }),
-  }).optional().meta({ title: t('Schema.Common.ToolListPositionTitle'), description: t('Schema.Common.ToolListPosition.Description') }),
-}).meta({ title: 'Ask Question Config', description: 'Configuration for the ask-question tool' });
+export const AskQuestionParameterSchema = z.object({}).meta({ title: 'Ask Question Config', description: 'Configuration for the ask-question tool' });
 
 export type AskQuestionParameter = z.infer<typeof AskQuestionParameterSchema>;
 
@@ -54,16 +48,12 @@ export const askQuestionDefinition = defineDesktopTool({
   configSchema: AskQuestionParameterSchema,
   llmToolSchemas: { 'ask-question': AskQuestionToolSchema },
 
-  onProcessPrompts({ config, injectToolList }) {
-    const pos = config.toolListPosition;
-    if (!pos?.targetId) return;
-    injectToolList({ targetId: pos.targetId, position: pos.position || 'after' });
-  },
-
-  async onResponseComplete({ toolCall, addToolResult, yieldToHuman }) {
+  async onResponseComplete(context) {
+    const { toolCall, addToolResult, yieldToHuman } = context;
     if (!toolCall || !toolCall.found || toolCall.toolId !== 'ask-question') return;
 
-    const parameters = toolCall.parameters as z.infer<typeof AskQuestionToolSchema>;
+    const parameters = AskQuestionToolSchema.parse(toolCall.parameters);
+    if (context.toolConfig?.approval && !await approveDirectToolCall(context, parameters)) return;
     const questionId = `ask-q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     logger.debug('Ask question tool called', { questionId, question: parameters.question, optionCount: parameters.options?.length });
 

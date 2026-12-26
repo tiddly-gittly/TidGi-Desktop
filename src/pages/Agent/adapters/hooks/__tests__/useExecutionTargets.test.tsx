@@ -140,14 +140,18 @@ describe('useExecutionTargets', () => {
     expect(result.current.activeExecutionTarget).toEqual({ kind: 'local' });
   });
 
-  it('resolves the conversation loop from its bound persona, not the persona ID', async () => {
+  it('loads the same contribution schema for builtin and inline workflows without querying an executor or persona ID', async () => {
     const originalDefinition = mutableService.agentDefinition;
-    const getAgentDef = vi.fn().mockResolvedValue({ loopId: 'agent-agent-loop' });
-    mutableService.agentInstance = { getAgentMetadata: async () => ({ agentDefId: 'reviewer' }) };
+    const getAgentDef = vi.fn();
+    const getPersonaContributionsSchema = vi.fn().mockResolvedValue({ type: 'object' });
+    mutableService.agentInstance = { getPersonaContributionsSchema };
     mutableService.agentDefinition = { getAgentDef };
     try {
-      await expect(createDesktopAgentInstanceClient().getAgentFrameworkId('chat')).resolves.toBe('agent-agent-loop');
-      expect(getAgentDef).toHaveBeenCalledWith('reviewer', 'chat');
+      const client = createDesktopAgentInstanceClient();
+      await expect(client.getWorkflowSchema({ kind: 'builtin', id: 'builtin:agent-agent-loop/quality-gate' })).resolves.toEqual({ type: 'object' });
+      await expect(client.getWorkflowSchema({ kind: 'source', source: 'export default function run() {}' })).resolves.toEqual({ type: 'object' });
+      expect(getPersonaContributionsSchema.mock.calls).toEqual([[], []]);
+      expect(getAgentDef).not.toHaveBeenCalled();
     } finally {
       mutableService.agentDefinition = originalDefinition;
     }

@@ -40,6 +40,7 @@ function owner() {
     database,
     confirm,
     execute,
+    getToolPolicy: vi.fn(async (): Promise<import('memeloop').ToolPolicy> => ({})),
     instances: {
       getAgentMetadata: async () => ({ executionPeerId: state.binding }),
       getConversationWorkspace: async () => state.wiki,
@@ -79,6 +80,21 @@ function owner() {
 }
 
 describe('paired Wiki tool calls', () => {
+  it('rechecks a cached catalog and receipt against the current allowlist and exclusions', async () => {
+    const { connect, host, confirm, execute } = owner();
+    const client = connect();
+    expect(await client.list(scope)).toHaveLength(1);
+    await client.execute(call);
+    for (const policy of [{ allowedTools: [] }, { allowedTools: [tool.name], disabledTools: [tool.name] }]) {
+      host.getToolPolicy.mockResolvedValue(policy);
+      expect(await client.list(scope)).toEqual([]);
+      await expect(client.execute(call)).rejects.toThrow('rpc_permission_denied');
+      await expect(client.execute({ ...call, callId: 'new' })).rejects.toThrow('rpc_permission_denied');
+    }
+    expect(execute).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
   it('keeps hooks private to the workflow and replays a value or pass through the existing receipt store', async () => {
     const { connect, host, state } = owner();
     const client = connect();

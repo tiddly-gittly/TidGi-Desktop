@@ -13,7 +13,7 @@ export async function confirmWikiWorkflow({ info, label, origins }: WikiScriptOf
     message: i18n.t('agent:Workflow.TrustWarning'),
     detail: [
       `Wiki: ${display(info.workspaceName)} (${display(info.workspaceId)})`,
-      `${i18n.t('agent:Workflow.Label')}: ${display(label)} · ${info.loopId}`,
+      `${i18n.t('agent:Workflow.Label')}: ${display(label)}`,
       `SHA-256: ${info.digest}`,
       ...titles.map((title, index) => `${display(title)} — ${display(origins[index])}`),
       info.version && `${i18n.t('agent:Workflow.CodeVersion')}: ${display(info.version)}`,

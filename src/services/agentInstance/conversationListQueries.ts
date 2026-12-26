@@ -22,7 +22,6 @@ interface ConversationListRow {
   originClock: number | null;
   definitionId: string | null;
   instanceDeltaJson: string | null;
-  frameworkJson: string | null;
   modelConfigJson: string | null;
   isUserInitiated: number;
   sourceChannelJson: string | null;
@@ -39,10 +38,15 @@ type ConversationListConcreteRow = ConversationListRow & {
   definitionId: string;
 };
 
+/** Local overrides are read from the instance, never from a peer's metadata. */
+export function syncedInstanceDelta(delta: Record<string, unknown>): Record<string, unknown> {
+  const { contributions: _contributions, toolPolicy: _toolPolicy, workflowInputs: _workflowInputs, ...portable } = delta;
+  return portable;
+}
+
 function conversationMetaFromRow(row: ConversationListConcreteRow, localNodeId: string): ConversationMeta {
   const instanceDelta = {
-    ...(row.instanceDeltaJson ? JSON.parse(row.instanceDeltaJson) as Record<string, unknown> : {}),
-    ...(row.frameworkJson && { agentFrameworkConfig: JSON.parse(row.frameworkJson) as unknown }),
+    ...(row.instanceDeltaJson ? syncedInstanceDelta(JSON.parse(row.instanceDeltaJson) as Record<string, unknown>) : {}),
     ...(row.modelConfigJson && { modelConfig: JSON.parse(row.modelConfigJson) as unknown }),
   };
   return {
@@ -101,7 +105,7 @@ export async function getConversationMeta(
        instance.agentDefId AS definitionId,
        (SELECT delta.valueJson FROM conversation_metadata_fields AS delta
          WHERE delta.conversationId = instance.id AND delta.field = 'instanceDelta') AS instanceDeltaJson,
-       instance.agentFrameworkConfig AS frameworkJson, instance.modelConfig AS modelConfigJson,
+       instance.modelConfig AS modelConfigJson,
        COALESCE((
          SELECT CAST(json_extract(initiated.valueJson, '$') AS INTEGER)
          FROM conversation_metadata_fields AS initiated
@@ -234,7 +238,7 @@ export async function getConversationListPage(
   const rows = await dataSource.query<ConversationListRow[]>(
     `WITH filtered AS (
        SELECT instance.id, instance.agentDefId, instance.name,
-         instance.agentFrameworkConfig, instance.modelConfig,
+         instance.modelConfig,
          COALESCE(timeline.lastMessagePreview, '') AS lastMessagePreview,
          COALESCE(timeline.lastMessageTimestamp, 0) AS lastMessageTimestamp,
          COALESCE(timeline.totalMessages, 0) AS messageCount
@@ -270,7 +274,7 @@ export async function getConversationListPage(
        filtered.agentDefId AS definitionId,
        (SELECT delta.valueJson FROM conversation_metadata_fields AS delta
          WHERE delta.conversationId = filtered.id AND delta.field = 'instanceDelta') AS instanceDeltaJson,
-       filtered.agentFrameworkConfig AS frameworkJson, filtered.modelConfig AS modelConfigJson,
+       filtered.modelConfig AS modelConfigJson,
        COALESCE((
          SELECT CAST(json_extract(initiated.valueJson, '$') AS INTEGER)
          FROM conversation_metadata_fields AS initiated

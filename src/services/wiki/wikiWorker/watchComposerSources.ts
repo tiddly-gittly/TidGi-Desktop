@@ -1,3 +1,4 @@
+import { wikiWorkflowProtocol } from '@services/agentDefinition/wikiWorkflowProtocol';
 import type { Wiki } from 'tiddlywiki';
 
 const workflow = '$:/tags/AI/Workflow';
@@ -25,7 +26,7 @@ export function watchComposerSources(wiki: Wiki) {
     for (const title of wiki.getTiddlersWithTag(workflow)) {
       titles.add(title);
       const fields = wiki.getTiddler(title)?.fields;
-      if (!fields || fields['draft.of'] || !validTitle(title) || title !== title.trim()) continue;
+      if (fields?.['ai-workflow'] !== wikiWorkflowProtocol || fields['draft.of'] || !validTitle(title) || title !== title.trim()) continue;
       const manifest = fields.type === 'application/json' ? parseMetadata(fields.text) : {};
       if (!manifest) continue;
       const metadataTitle = text(fields.metadata ?? manifest.metadata);

@@ -4,7 +4,6 @@
  */
 import { WikiChannel } from '@/constants/channels';
 import { container } from '@services/container';
-import { t } from '@services/libs/i18n/placeholder';
 import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWikiService } from '@services/wiki/interface';
@@ -14,10 +13,6 @@ import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
 
 export const BacklinksParameterSchema = z.object({
-  toolListPosition: z.object({
-    targetId: z.string().meta({ title: t('Schema.Common.ToolListPosition.TargetIdTitle'), description: t('Schema.Common.ToolListPosition.TargetId') }),
-    position: z.enum(['before', 'after']).meta({ title: t('Schema.Common.ToolListPosition.PositionTitle'), description: t('Schema.Common.ToolListPosition.Position') }),
-  }).optional().meta({ title: t('Schema.Common.ToolListPositionTitle'), description: t('Schema.Common.ToolListPosition.Description') }),
   toolResultDuration: z.number().optional().default(1).meta({ title: 'Tool result duration', description: 'Rounds this result stays in context' }),
 }).meta({ title: 'Backlinks Tool Config', description: 'Configuration for wiki backlinks tool' });
 
@@ -66,15 +61,9 @@ export const backlinksDefinition = defineDesktopTool({
   configSchema: BacklinksParameterSchema,
   llmToolSchemas: { 'wiki-backlinks': BacklinksToolSchema },
 
-  onProcessPrompts({ config, injectToolList }) {
-    const pos = config.toolListPosition;
-    if (!pos?.targetId) return;
-    injectToolList({ targetId: pos.targetId, position: pos.position || 'after' });
-  },
-
-  async onResponseComplete({ toolCall, executeToolCall, agentFrameworkContext }) {
+  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
     if (!toolCall || !toolCall.found || toolCall.toolId !== 'wiki-backlinks') return;
-    if (agentFrameworkContext.operationSignal?.aborted) return;
+    if (workflowContext.operationSignal?.aborted) return;
     await executeToolCall('wiki-backlinks', executeBacklinks);
   },
 });

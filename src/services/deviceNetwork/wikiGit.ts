@@ -18,6 +18,7 @@ interface Grant {
   pairedAt: number;
   publicKey: string;
   repository?: string;
+  checking?: AbortController;
 }
 
 // Keep Dugite's packaged Git and exec path, but never inherit the invoking
@@ -84,7 +85,10 @@ export function wikiGitWorkspaceSource(workspaces: Pick<IWorkspaceService, 'get'
 }
 
 async function repository(getWorkspace: IWorkspaceService['get'], workspaceId: string, signal?: AbortSignal) {
-  const { root, git, identity } = await repositoryDirectory(await getWorkspace(workspaceId), workspaceId);
+  const workspace = await getWorkspace(workspaceId);
+  signal?.throwIfAborted();
+  const { root, git, identity } = await repositoryDirectory(workspace, workspaceId);
+  signal?.throwIfAborted();
   const { gitLocation, env } = gitEnvironment();
   const { stdout } = await promisify(execFile)(gitLocation, [
     'rev-parse',
@@ -141,6 +145,7 @@ export class DesktopWikiGitHost implements WikiGitHost {
     for (const grant of this.grants) {
       if ((peerId === undefined || peerId === grant.peerId) && (workspaceId === undefined || workspaceId === grant.workspaceId)) {
         this.grants.delete(grant);
+        grant.checking?.abort(new Error('wiki_git_grant_cancelled'));
       }
     }
   }
@@ -151,14 +156,19 @@ export class DesktopWikiGitHost implements WikiGitHost {
     const grant: Grant = { peerId, workspaceId, pairedAt: record.createdAt, publicKey: record.publicKeyMultibase };
     if (!this.current(grant)) throw new Error('wiki_git_local_pairing_required');
     this.revoke(peerId, workspaceId);
+    const checking = new AbortController();
+    grant.checking = checking;
     this.grants.add(grant);
     try {
-      const repo = await repository(this.getWorkspace, workspaceId);
+      const repo = await repository(this.getWorkspace, workspaceId, checking.signal);
       if (!this.grants.has(grant) || !this.current(grant)) throw new Error('wiki_git_grant_cancelled');
       grant.repository = repo.identity;
     } catch (error) {
       this.grants.delete(grant);
+      checking.signal.throwIfAborted();
       throw error;
+    } finally {
+      delete grant.checking;
     }
   }
 

@@ -1,11 +1,10 @@
 import { Autocomplete, Box, TextField, Typography } from '@mui/material';
-import { builtinPersonaDefinitions } from '@services/agentDefinition/builtinPersonas';
 import { isScopedWorkflow } from '@services/agentDefinition/workflowScope';
-import type { AgentDefinition } from 'memeloop';
+import { type AgentDefinition, getBuiltinPersonas } from 'memeloop';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-const builtinAgentDefinitions = builtinPersonaDefinitions();
+const builtinAgentDefinitions = getBuiltinPersonas();
 
 interface AgentSwitcherProps {
   currentAgentDefId?: string;

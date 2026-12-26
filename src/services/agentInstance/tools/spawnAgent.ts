@@ -3,7 +3,6 @@
  * The child runs independently and returns its final result to the parent.
  */
 import { container } from '@services/container';
-import { t } from '@services/libs/i18n/placeholder';
 import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
 import type { ToolExecutionResult } from 'memeloop';
@@ -11,13 +10,8 @@ import { z } from 'zod/v4';
 import { initialConversationTitle } from '../conversationTitle';
 import type { IAgentInstanceService } from '../interface';
 import { defineDesktopTool } from './defineToolDefinition';
-import { createNativeModelToolDefinitions } from './nativeModelTools';
 
 export const SpawnAgentParameterSchema = z.object({
-  toolListPosition: z.object({
-    targetId: z.string().meta({ title: t('Schema.Common.ToolListPosition.TargetIdTitle'), description: t('Schema.Common.ToolListPosition.TargetId') }),
-    position: z.enum(['before', 'after']).meta({ title: t('Schema.Common.ToolListPosition.PositionTitle'), description: t('Schema.Common.ToolListPosition.Position') }),
-  }).optional().meta({ title: t('Schema.Common.ToolListPositionTitle'), description: t('Schema.Common.ToolListPosition.Description') }),
   toolResultDuration: z.number().optional().default(2).meta({ title: 'Tool result duration', description: 'Rounds sub-agent result stays in context' }),
   defaultTimeoutMs: z.number().int().positive().optional().meta({ title: 'Timeout (ms)', description: 'Optional time limit for this sub-agent' }),
 }).meta({ title: 'Spawn Agent Config', description: 'Configuration for sub-agent spawning tool' });
@@ -117,20 +111,13 @@ export const spawnAgentDefinition = defineDesktopTool({
   configSchema: SpawnAgentParameterSchema,
   llmToolSchemas: { 'spawn-agent': SpawnAgentToolSchema },
 
-  onProcessPrompts({ config, injectToolList, registerModelTool }) {
-    for (const tool of createNativeModelToolDefinitions({ 'spawn-agent': SpawnAgentToolSchema })) registerModelTool(tool);
-    const pos = config.toolListPosition;
-    if (!pos?.targetId) return;
-    injectToolList({ targetId: pos.targetId, position: pos.position || 'after' });
-  },
-
-  async onResponseComplete({ toolCall, executeToolCall, agentFrameworkContext, config }) {
+  async onResponseComplete({ toolCall, executeToolCall, workflowContext, config }) {
     if (!toolCall || !toolCall.found || toolCall.toolId !== 'spawn-agent') return;
-    if (agentFrameworkContext.operationSignal?.aborted) return;
+    if (workflowContext.operationSignal?.aborted) return;
 
     await executeToolCall(
       'spawn-agent',
-      (parameters, signal) => executeSpawnAgent(parameters, agentFrameworkContext.agent.id, config?.defaultTimeoutMs, signal),
+      (parameters, signal) => executeSpawnAgent(parameters, workflowContext.agent.id, config?.defaultTimeoutMs, signal),
     );
   },
 });

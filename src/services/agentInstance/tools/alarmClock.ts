@@ -8,15 +8,9 @@ import { i18n } from '@services/libs/i18n';
 import { t } from '@services/libs/i18n/placeholder';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
-import { createNativeModelToolDefinitions } from './nativeModelTools';
 import { addTask, getActiveTasksForAgent, removeTaskScoped, updateTaskScoped } from './scheduledTaskManager';
 
-export const AlarmClockParameterSchema = z.object({
-  toolListPosition: z.object({
-    targetId: z.string().meta({ title: t('Schema.Common.ToolListPosition.TargetIdTitle'), description: t('Schema.Common.ToolListPosition.TargetId') }),
-    position: z.enum(['before', 'after']).meta({ title: t('Schema.Common.ToolListPosition.PositionTitle'), description: t('Schema.Common.ToolListPosition.Position') }),
-  }).optional().meta({ title: t('Schema.Common.ToolListPositionTitle'), description: t('Schema.Common.ToolListPosition.Description') }),
-}).meta({ title: t('EditAgent.ScheduledWakeup'), description: t('EditAgent.ScheduledWakeupDescription') });
+export const AlarmClockParameterSchema = z.object({}).meta({ title: t('EditAgent.ScheduledWakeup'), description: t('EditAgent.ScheduledWakeupDescription') });
 
 export type AlarmClockParameter = z.infer<typeof AlarmClockParameterSchema>;
 
@@ -111,19 +105,12 @@ export const alarmClockDefinition = defineDesktopTool({
   configSchema: AlarmClockParameterSchema,
   llmToolSchemas: scheduleTools,
 
-  onProcessPrompts({ config, injectToolList, registerModelTool }) {
-    for (const tool of createNativeModelToolDefinitions(scheduleTools)) registerModelTool(tool);
-    const pos = config.toolListPosition;
-    if (!pos?.targetId) return;
-    injectToolList({ targetId: pos.targetId, position: pos.position || 'after' });
-  },
-
-  async onResponseComplete({ toolCall, executeToolCall, agentFrameworkContext }) {
+  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
     if (!toolCall) return;
     if (!toolCall.found) return;
-    const agentId = agentFrameworkContext.agent.id;
-    const agentDefinitionId = agentFrameworkContext.agent.agentDefId;
-    const localNodeId = agentFrameworkContext.localNodeId;
+    const agentId = workflowContext.agent.id;
+    const agentDefinitionId = workflowContext.agent.agentDefId;
+    const localNodeId = workflowContext.localNodeId;
     if (!localNodeId) throw new Error('local device identity is unavailable');
     const scope = (taskId: string) => ({ taskId, agentInstanceId: agentId, agentDefinitionId, executionNodeId: localNodeId });
 

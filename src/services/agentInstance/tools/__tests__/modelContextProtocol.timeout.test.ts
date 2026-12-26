@@ -29,7 +29,7 @@ type ResponseContext = Parameters<NonNullable<typeof mcpDefinition.onResponseCom
 
 function setup(input: unknown = external, pauseAt = 'tools/call') {
   const controller = new AbortController();
-  const agentFrameworkContext = { agent, operationSignal: controller.signal };
+  const workflowContext = { agent, operationSignal: controller.signal };
   const config = ModelContextProtocolParameterSchema.parse(input);
   const registerModelTool = vi.fn();
   const addToolResult = vi.fn();
@@ -53,15 +53,14 @@ function setup(input: unknown = external, pauseAt = 'tools/call') {
   });
   const discover = () =>
     mcpDefinition.onProcessPrompts!({
-      agentFrameworkContext,
+      workflowContext,
       config,
       registerModelTool,
-      injectContent: vi.fn(),
     } as unknown as PromptContext);
   const invoke = (signal = controller.signal, parameters = config) =>
     mcpDefinition.onResponseComplete!({
       config: parameters,
-      agentFrameworkContext: { agent, operationSignal: signal },
+      workflowContext: { agent, operationSignal: signal },
       toolCall: { found: true, toolId: 'mcp-slow', parameters: {} },
       addToolResult,
       hooks: { toolExecuted: { promise: executed } },
@@ -90,8 +89,7 @@ describe('MCP request lifetime', () => {
   });
 
   it.each(['external', 'builtin'])('allows %s calls to finish past the desktop and SDK defaults', async kind => {
-    const builtin = desktopToolDefaults().find(tool => tool.toolId === 'mcpClient');
-    const input = kind === 'builtin' ? builtin?.parameters?.mcpClientParam : external;
+    const input = kind === 'builtin' ? desktopToolDefaults().options?.mcpClient : external;
     expect(input).toBeDefined();
     const test = setup(input);
     await test.discover();

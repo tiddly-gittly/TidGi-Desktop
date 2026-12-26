@@ -6,11 +6,10 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { useAgentFrameworkConfigManagement } from '@/windows/Preferences/sections/ExternalAPI/useAgentFrameworkConfigManagement';
+import { usePersonaConfigManagement } from '@/windows/Preferences/sections/ExternalAPI/usePersonaConfigManagement';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { builtinPersonaDefinitions } from '@services/agentDefinition/builtinPersonas';
 import { lightTheme } from '@services/theme/defaultTheme';
-import { PromptPreviewAuditSessionStore } from 'memeloop';
+import { type AgentDefinition, getBuiltinPersonas, PromptPreviewAuditSessionStore } from 'memeloop';
 import type { PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
 import { useSyncExternalStore } from 'react';
 
@@ -18,13 +17,13 @@ import { createDesktopPromptPreviewController, type DesktopPromptPreviewBridge }
 import { PromptPreviewDialog, togglePromptPreviewPane } from '../index';
 import { PreviewTabsView } from '../PreviewTabsView';
 
-const defaultAgents = builtinPersonaDefinitions();
+const defaultAgents: AgentDefinition[] = getBuiltinPersonas();
 
 // Mock handler config management hook
-vi.mock('@/windows/Preferences/sections/ExternalAPI/useAgentFrameworkConfigManagement', () => ({
-  useAgentFrameworkConfigManagement: vi.fn(() => ({
+vi.mock('@/windows/Preferences/sections/ExternalAPI/usePersonaConfigManagement', () => ({
+  usePersonaConfigManagement: vi.fn(() => ({
     loading: false,
-    config: defaultAgents[0].agentFrameworkConfig,
+    config: { contributions: defaultAgents[0].contributions, toolPolicy: defaultAgents[0].toolPolicy },
     setConfig: vi.fn(),
     persistConfig: vi.fn(),
     handleConfigChange: vi.fn(),
@@ -42,9 +41,9 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
   beforeEach(async () => {
     // Clear all mock calls
     vi.clearAllMocks();
-    vi.mocked(useAgentFrameworkConfigManagement).mockImplementation(() => ({
+    vi.mocked(usePersonaConfigManagement).mockImplementation(() => ({
       loading: false,
-      config: defaultAgents[0].agentFrameworkConfig,
+      config: { contributions: defaultAgents[0].contributions, toolPolicy: defaultAgents[0].toolPolicy },
       setConfig: vi.fn(),
       persistConfig: vi.fn(),
       handleConfigChange: vi.fn(),
@@ -54,11 +53,11 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
   });
 
   it('keeps one preview generation alive across long-lived renderer state updates', async () => {
-    vi.mocked(useAgentFrameworkConfigManagement).mockImplementation(() => ({
+    vi.mocked(usePersonaConfigManagement).mockImplementation(() => ({
       loading: false,
       config: {
-        prompts: [...(defaultAgents[0].agentFrameworkConfig?.prompts ?? [])],
-        plugins: [...(defaultAgents[0].agentFrameworkConfig?.plugins ?? [])],
+        contributions: { ...defaultAgents[0].contributions, prompts: [...(defaultAgents[0].contributions?.prompts ?? [])] },
+        toolPolicy: { ...defaultAgents[0].toolPolicy },
       },
       setConfig: vi.fn(),
       persistConfig: vi.fn(),
@@ -199,8 +198,6 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
     const controller = previewController();
     const onClose = vi.fn();
     const result = {
-      flatPrompts: [],
-      processedPrompts: [],
       audit: auditExecution(),
     };
     const { rerender } = render(
@@ -232,7 +229,7 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
         <PromptPreviewDialog
           agentId='conversation'
           agentDefinitionId='definition'
-          state={previewState({ formFieldsToScrollTo: ['plugins', 'search-plugin'], result })}
+          state={previewState({ formFieldsToScrollTo: ['toolPolicy', 'options', 'wikiSearch'], result })}
           controller={controller}
           open
           onClose={onClose}
@@ -317,8 +314,7 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
     const state = previewState({
       activeTab: 'flat',
       result: {
-        flatPrompts: [{ role: 'system', content: 'renderer approximation must not win' }],
-        processedPrompts: [],
+        ...{ flatPrompts: [{ role: 'system', content: 'renderer approximation must not win' }] },
         audit: auditExecution(),
       },
     });
@@ -371,7 +367,7 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
     ];
     item.preview = 'builtin-system: Available Workspaces';
     const original = structuredClone(item);
-    const state = previewState({ result: { flatPrompts: [], processedPrompts: [], audit } });
+    const state = previewState({ result: { audit } });
     render(
       <TestWrapper>
         <PreviewTabsView isFullScreen={false} state={state} controller={controller} />
@@ -404,7 +400,7 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
       inlineSources: [{ id: 'builtin:goal', caption: 'Goal', depth: 1 }],
     };
     vi.mocked(controller.getAuditPage).mockResolvedValueOnce({ ...page, hasMoreAfter: false, items: [later] });
-    const state = previewState({ result: { flatPrompts: [], processedPrompts: [], audit } });
+    const state = previewState({ result: { audit } });
     render(
       <TestWrapper>
         <PreviewTabsView isFullScreen={false} historical state={state} controller={controller} />
@@ -422,12 +418,10 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
     const audit = auditExecution();
     audit.initialPage.items[0].promptPath = [
       { id: 'tools', caption: 'Wiki tools' },
-      { id: 'search-tools', caption: 'Search tools', fieldPaths: ['plugins', 'search-plugin'] },
+      { id: 'search-tools', caption: 'Search tools', fieldPaths: ['toolPolicy', 'options', 'wikiSearch'] },
     ];
     const state = previewState({
       result: {
-        flatPrompts: [],
-        processedPrompts: [],
         audit,
       },
     });
@@ -444,7 +438,7 @@ describe('PromptPreviewDialog - Tool Information Rendering', () => {
     expect(search).not.toBeVisible();
     await user.click(wiki);
     await user.click(within(search).getByRole('button', { name: 'Prompt.Edit' }));
-    expect(controller.setFormFieldsToScrollTo).toHaveBeenLastCalledWith(['plugins', 'search-plugin']);
+    expect(controller.setFormFieldsToScrollTo).toHaveBeenLastCalledWith(['toolPolicy', 'options', 'wikiSearch']);
   });
 });
 
@@ -457,7 +451,7 @@ function previewState(overrides: Partial<PromptPreviewDialogState> = {}): Prompt
     progress: 0,
     currentStep: 'idle',
     currentStepDisplay: null,
-    currentPlugin: null,
+    currentTool: null,
     result: null,
     lastUpdated: null,
     formFieldsToScrollTo: [],

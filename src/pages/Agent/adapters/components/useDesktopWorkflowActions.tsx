@@ -110,10 +110,10 @@ export function useDesktopWorkflowActions(
   };
 }
 
-async function loadFrameworkConfig(conversationId: string, definitionId: string) {
+async function loadWorkflowInputs(conversationId: string, definitionId: string) {
   const conversation = await window.service.agentInstance.getAgentMetadata(conversationId);
-  return conversation?.agentFrameworkConfig ?? (await window.service.agentDefinition.getAgentDef(definitionId))?.agentFrameworkConfig ??
-    { prompts: [], plugins: [] };
+  if (conversation?.agentDefId !== definitionId) throw new Error('Conversation persona changed');
+  return conversation.workflowInputs;
 }
 
 function WorkflowTextDialog({ action, conversationId, definitionId, close }: {
@@ -127,9 +127,12 @@ function WorkflowTextDialog({ action, conversationId, definitionId, close }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   useEffect(() => {
-    const subscription = from(loadFrameworkConfig(conversationId, definitionId)).subscribe({
-      next: config => {
-        setDraft(config.workflowInputs?.[action.id] ?? '');
+    const subscription = from((async () => {
+      const inputs = await loadWorkflowInputs(conversationId, definitionId);
+      return inputs?.[action.id] ?? (await window.service.agentDefinition.getAgentDef(definitionId, conversationId))?.workflowInputs?.[action.id] ?? '';
+    })()).subscribe({
+      next: value => {
+        setDraft(value);
       },
       error: () => {
         setError(true);
@@ -145,9 +148,9 @@ function WorkflowTextDialog({ action, conversationId, definitionId, close }: {
     setSaving(true);
     setError(false);
     try {
-      const config = await loadFrameworkConfig(conversationId, definitionId);
+      const inputs = await loadWorkflowInputs(conversationId, definitionId);
       await window.service.agentInstance.updateAgent(conversationId, {
-        agentFrameworkConfig: { ...config, workflowInputs: { ...config.workflowInputs, [action.id]: draft } },
+        workflowInputs: { ...inputs, [action.id]: draft },
       });
       close();
     } catch {

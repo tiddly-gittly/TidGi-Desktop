@@ -1,5 +1,4 @@
 import { WikiChannel } from '@/constants/channels';
-import { desktopToolDefaults } from '@services/agentDefinition/desktopToolDefaults';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
 import { container } from '@services/container';
@@ -10,18 +9,9 @@ import { SupportedStorageServices } from '@services/types';
 import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
 import type { AgentDefinition, AgentRuntimeView } from 'memeloop';
-import { getBuiltinLoopProfiles } from 'memeloop';
+import { getBuiltinPersona } from 'memeloop';
 import { nanoid } from 'nanoid';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-
-function toAgentDefinition(profile: ReturnType<typeof getBuiltinLoopProfiles>[number]): AgentDefinition {
-  return {
-    systemPrompt: '',
-    tools: [],
-    version: '1',
-    ...profile,
-  };
-}
 
 // Follow structure of index.streaming.test.ts
 describe('AgentInstanceService Wiki Operation', () => {
@@ -79,18 +69,11 @@ describe('AgentInstanceService Wiki Operation', () => {
       },
     ]);
 
-    const generalProfile = getBuiltinLoopProfiles().find(profile => profile.id === 'memeloop:general-assistant');
+    const generalProfile = getBuiltinPersona('memeloop:general-assistant');
     if (!generalProfile) throw new Error('Missing built-in persona');
-    const exampleAgent = toAgentDefinition(generalProfile);
-    const wikiOperation = desktopToolDefaults().find(tool => tool.toolId === 'wikiOperation');
-    if (!wikiOperation) throw new Error('Missing built-in wikiOperation tool configuration');
-
-    const agentDefWithWikiPlugin = {
-      ...exampleAgent,
-      loopId: 'agent-tool-loop',
-      tools: [],
-      plugins: [],
-      agentTools: [wikiOperation],
+    const agentDefWithWikiPlugin: AgentDefinition = {
+      ...generalProfile,
+      toolPolicy: { allowedTools: ['wikiOperation'] },
       modelConfig: {
         providerId: 'mock',
         modelId: 'mock-model',

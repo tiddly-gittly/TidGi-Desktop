@@ -28,7 +28,7 @@ afterAll(async () => {
 it('follows raw JSON in text/plain metadata across entry edits, replacement and deletion', () => {
   const { wiki } = tw;
   wiki.addTiddlers([
-    { title: 'Flow', tags, type: 'application/json', text: '{"metadata":"  Options  "}' },
+    { title: 'Flow', tags, 'ai-workflow': 'mjs@1', type: 'application/json', text: '{"metadata":"  Options  "}' },
     { title: 'Options', type: 'text/plain', text: '{"entry":"  Program  "}' },
     { title: 'Program', text: 'export default () => 1' },
   ]);
@@ -53,7 +53,7 @@ it('follows raw JSON in text/plain metadata across entry edits, replacement and 
 
 it('matches declaration > manifest > metadata precedence and tracks repairs without following malformed references', () => {
   const { wiki } = tw;
-  const declaration = { title: 'Selection', tags, type: 'application/json', metadata: 'Details' };
+  const declaration = { title: 'Selection', tags, 'ai-workflow': 'mjs@1', type: 'application/json', metadata: 'Details' };
   const text = '{"metadata":"Ignored","entry":"Manifest entry"}';
   wiki.addTiddlers([
     { ...declaration, text, entry: 'Explicit entry' },
@@ -84,4 +84,24 @@ it('matches declaration > manifest > metadata precedence and tracks repairs with
   wiki.setText('Details', 'text', undefined, '{"entry":"Repaired"}');
   expect(changed('Details')).toBe(true);
   expect(changed('Repaired')).toBe(true);
+});
+
+it('only tracks dependencies while the tagged declaration itself opts in to mjs@1', () => {
+  const { wiki } = tw;
+  const title = 'Protocol selection';
+  wiki.addTiddlers([
+    { title, tags, type: 'application/json', text: '{"ai-workflow":"mjs@1","metadata":"Protocol settings"}' },
+    { title: 'Protocol settings', text: '{"entry":"Protocol script"}' },
+  ]);
+  const changed = watchComposerSources(wiki);
+  expect(changed('Protocol settings')).toBe(false);
+  expect(changed('Protocol script')).toBe(false);
+  wiki.setText(title, 'ai-workflow', undefined, 'mjs@1');
+  expect(changed(title)).toBe(true);
+  expect(changed('Protocol settings')).toBe(true);
+  expect(changed('Protocol script')).toBe(true);
+  wiki.setText(title, 'ai-workflow', undefined, 'mjs@2');
+  expect(changed(title)).toBe(true);
+  expect(changed('Protocol settings')).toBe(false);
+  expect(changed('Protocol script')).toBe(false);
 });

@@ -67,6 +67,8 @@ export async function createAgent(
     volatile: options?.preview || options?.volatile || false,
   });
 
+  // The SDK model includes resolved defaults. New chats have no local overrides;
+  // persisting those defaults would pin the Persona and publish host exclusions.
   const instanceEntity = agentInstanceRepo.create({
     id: instanceData.id,
     agentDefId: instanceData.agentDefId,
@@ -76,7 +78,6 @@ export async function createAgent(
     modified: now,
     modelConfig: instanceData.modelConfig,
     avatarUrl: instanceData.avatarUrl,
-    agentFrameworkConfig: instanceData.agentFrameworkConfig,
     closed: instanceData.closed ?? false,
     volatile: instanceData.volatile ?? false,
     preview: options?.preview === true,
@@ -114,7 +115,9 @@ function projectAgentInstanceMetadata(entity: AgentInstanceEntity): AgentInstanc
     ...(entity.modified === undefined ? {} : { modified: entity.modified }),
     ...(entity.modelConfig == null ? {} : { modelConfig: entity.modelConfig }),
     ...(entity.avatarUrl === undefined ? {} : { avatarUrl: entity.avatarUrl }),
-    ...(entity.agentFrameworkConfig === undefined ? {} : { agentFrameworkConfig: entity.agentFrameworkConfig }),
+    ...(entity.contributions == null ? {} : { contributions: entity.contributions }),
+    ...(entity.toolPolicy == null ? {} : { toolPolicy: entity.toolPolicy }),
+    ...(entity.workflowInputs == null ? {} : { workflowInputs: entity.workflowInputs }),
     closed: entity.closed,
     volatile: entity.volatile,
     preview: entity.preview,
@@ -133,7 +136,7 @@ export async function updateAgent(
     throw new Error(`Agent instance not found: ${agentId}`);
   }
 
-  const pickedProperties = pick(data, ['name', 'status', 'avatarUrl', 'modelConfig', 'agentFrameworkConfig']);
+  const pickedProperties = pick(data, ['name', 'status', 'avatarUrl', 'modelConfig', 'contributions', 'toolPolicy', 'workflowInputs']);
   Object.assign(instanceEntity, pickedProperties);
   await agentInstanceRepo.save(instanceEntity);
   await bumpConversationListRevision(agentInstanceRepo.manager);

@@ -81,6 +81,15 @@ function pairedDevice(peerId: string): TrustedDeviceRecord {
   return { peerId, publicKeyMultibase: 'key', createdAt: 1, deviceName: 'Phone', platform: 'mobile', trustMode: 'local-pairing' };
 }
 
+it('does not inspect a stopped workspace after revocation wins the pending lookup', async () => {
+  const host = new DesktopWikiGitHost(async () => undefined, pairedDevice);
+  const pending = host.share('phone', 'stopped');
+  host.revoke('phone', 'stopped');
+  await expect(pending).rejects.toThrow('wiki_git_grant_cancelled');
+  expect(host.list('phone')).toEqual([]);
+  await expect(host.share('phone', 'stopped')).rejects.toThrow('wiki_git_independent_repository_required');
+});
+
 it('offers only running independent Wikis and lets a stopped Wiki be revoked without starting it', async () => {
   const { root, workspace, git, dispose } = await fixture();
   try {

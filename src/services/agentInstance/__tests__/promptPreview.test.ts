@@ -1,7 +1,6 @@
 import {
   type AgentDefinition,
   type AgentExecutionModelContext,
-  type AgentFrameworkContext,
   canonicalJsonBytes,
   type ChatMessage,
   createPromptInspectionHost,
@@ -12,6 +11,7 @@ import {
   type MemeLoopRuntime,
   type PortableLlmRequest,
   type ResolvedAgentModelRoute,
+  type WorkflowContext,
 } from 'memeloop';
 import { prepareLoadedAgentExecutionModelRequest } from 'memeloop';
 import { describe, expect, it, vi } from 'vitest';
@@ -181,9 +181,9 @@ describe('Desktop prompt inspection', () => {
   });
 });
 
-function contextFixture(): AgentFrameworkContext {
+function contextFixture(): WorkflowContext {
   return {
-    storage: {} as AgentFrameworkContext['storage'],
+    storage: {} as WorkflowContext['storage'],
     llmProvider: executionRoute().provider,
     tools: {
       registerTool: vi.fn(),
@@ -191,7 +191,7 @@ function contextFixture(): AgentFrameworkContext {
       listTools: vi.fn(() => []),
     },
     syncAdapters: [],
-    network: {} as AgentFrameworkContext['network'],
+    network: {} as WorkflowContext['network'],
     localNodeId: 'desktop-local',
   };
 }
@@ -215,8 +215,7 @@ function definitionFixture(): AgentDefinition {
     id: 'definition-exact',
     name: 'Exact',
     description: '',
-    systemPrompt: 'system exact',
-    tools: [],
+    contributions: { prompts: [{ id: 'system', role: 'system' as const, text: 'system exact' }] },
     modelConfig: { providerId: 'provider-exact', modelId: 'logical-exact' },
     version: '1',
   };

@@ -1,15 +1,17 @@
-import { Alert, Box, Button, Checkbox, CircularProgress, FormControlLabel, styled, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, styled, TextField, Typography } from '@mui/material';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import { arePromptConfigsEquivalent } from '@services/agentDefinition/promptConfigComparison';
-import type { DesktopToolCatalog } from '@services/agentInstance/interface';
+import type { DesktopAgentConfig, DesktopToolCatalog } from '@services/agentInstance/interface';
+import { isEqual } from 'lodash';
 
 import React, { type Dispatch, FC, lazy, type SetStateAction, Suspense, SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { AgentDefinition, AgentFrameworkConfig, PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
+import type { AgentDefinition, PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
 import { PromptEditor } from '../../../components/PromptEditor';
-import { type DesktopPromptConfig, editablePrompts, parsePromptJson } from '../../../promptEditorConfig';
+import { visiblePromptTrees } from '../../../personaConfig';
+import { parsePromptJson } from '../../../promptEditorConfig';
 import { AgentSwitcher } from '../AgentSwitcher';
 
 // Lazy load Monaco Editor only when needed
@@ -31,12 +33,12 @@ interface EditViewProps {
   agentId: string;
   state: PromptPreviewDialogState;
   controller: PromptPreviewController;
-  agentFrameworkConfigLoading: boolean;
-  agentFrameworkConfig: AgentFrameworkConfig | undefined;
-  setAgentFrameworkConfig: Dispatch<SetStateAction<AgentFrameworkConfig | undefined>>;
+  personaConfigLoading: boolean;
+  personaConfig: DesktopAgentConfig | undefined;
+  setDesktopAgentConfig: Dispatch<SetStateAction<DesktopAgentConfig | undefined>>;
   handlerSchema: Record<string, unknown> | undefined;
-  persistAgentFrameworkConfig: (config: AgentFrameworkConfig) => Promise<void>;
-  compactAndPersistConfig?: (config: AgentFrameworkConfig) => Promise<void>;
+  persistDesktopAgentConfig: (config: DesktopAgentConfig) => Promise<void>;
+  compactAndPersistConfig?: (config: DesktopAgentConfig) => Promise<void>;
   onEditorStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
 }
 
@@ -51,11 +53,11 @@ export const EditView: FC<EditViewProps> = ({
   agentId,
   state,
   controller,
-  agentFrameworkConfigLoading,
-  agentFrameworkConfig,
-  setAgentFrameworkConfig,
+  personaConfigLoading,
+  personaConfig,
+  setDesktopAgentConfig,
   handlerSchema,
-  persistAgentFrameworkConfig,
+  persistDesktopAgentConfig,
   compactAndPersistConfig,
   onEditorStateChange,
 }) => {
@@ -67,15 +69,25 @@ export const EditView: FC<EditViewProps> = ({
   const [saveError, setSaveError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [compactFirst, setCompactFirst] = useState(false);
-  const [draft, setDraft] = useState<DesktopPromptConfig>();
+  const [draft, setDraft] = useState<DesktopAgentConfig>();
+  const [slot, setSlot] = useState('');
   const [jsonText, setJsonText] = useState<string>();
   const parsed = useMemo(() => jsonText === undefined ? undefined : parsePromptJson(jsonText), [jsonText]);
   const invalid = jsonText !== undefined && !parsed;
-  const base = draft ?? agentFrameworkConfig;
-  const config = base && parsed ? { ...base, prompts: parsed } : base;
-  const dirty = invalid || !arePromptConfigsEquivalent(config, agentFrameworkConfig);
-  const promptsChanged = !invalid && !!config && !!agentFrameworkConfig &&
-    !arePromptConfigsEquivalent({ ...agentFrameworkConfig, prompts: config.prompts }, agentFrameworkConfig);
+  const base = draft ?? personaConfig;
+  const trees = visiblePromptTrees(base ?? {}, definition);
+  const nodes = (slot ? trees.promptTrees?.[slot] : trees.prompts) ?? [];
+  const config = base && parsed
+    ? {
+      ...base,
+      contributions: {
+        ...base.contributions,
+        ...(slot ? { promptTrees: { ...base.contributions?.promptTrees, [slot]: parsed } } : { prompts: parsed }),
+      },
+    }
+    : base;
+  const promptsChanged = !invalid && !arePromptConfigsEquivalent(config?.contributions, personaConfig?.contributions);
+  const dirty = invalid || promptsChanged || !isEqual(config?.toolPolicy, personaConfig?.toolPolicy);
   const shouldCompact = promptsChanged && compactFirst;
   const busy = switching || saving;
   const active = useRef(true);
@@ -98,16 +110,16 @@ export const EditView: FC<EditViewProps> = ({
   };
 
   const save = async () => {
-    const persist = shouldCompact ? compactAndPersistConfig : persistAgentFrameworkConfig;
+    const persist = shouldCompact ? compactAndPersistConfig : persistDesktopAgentConfig;
     if (!persist || !config || !dirty || invalid || busy || assistantSwitchDisabled) return;
     setSaving(true);
     setSaveError(undefined);
     try {
       await persist(config);
       if (!active.current) return;
-      setAgentFrameworkConfig(config);
+      setDesktopAgentConfig(config);
       discard();
-      await controller.generate(config, agentId, inputText.trim() ? inputText : undefined);
+      await controller.generate(config.contributions, agentId, inputText.trim() ? inputText : undefined);
     } catch (error) {
       if (active.current) setSaveError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -159,7 +171,7 @@ export const EditView: FC<EditViewProps> = ({
         <Box sx={{ mb: 2, pt: 1 }}>
           <AgentSwitcher
             currentAgentDefId={agentDefinitionId}
-            disabled={assistantSwitchDisabled || busy || dirty || agentFrameworkConfigLoading}
+            disabled={assistantSwitchDisabled || busy || dirty || personaConfigLoading}
             onSwitch={definitionId => {
               void handleSwitchAssistant(definitionId);
             }}
@@ -190,8 +202,8 @@ export const EditView: FC<EditViewProps> = ({
         </EditorTabs>
       </Box>
       <Box component='fieldset' disabled={busy} sx={{ flex: 1, overflow: 'auto', border: 0, m: 0, p: 0, minWidth: 0, minHeight: 0 }}>
-        {agentFrameworkConfigLoading && <CircularProgress />}
-        {!agentFrameworkConfigLoading && !config && <Alert severity='error'>{t('Preference.FailedToLoadFrameworkConfig')}</Alert>}
+        {personaConfigLoading && <CircularProgress />}
+        {!personaConfigLoading && !config && <Alert severity='error'>{t('Preference.FailedToLoadPersonaConfig')}</Alert>}
         {editorMode === 'form' && config && (
           <PromptEditor
             schema={handlerSchema}
@@ -206,6 +218,26 @@ export const EditView: FC<EditViewProps> = ({
             }}
           />
         )}
+        {editorMode === 'code' && Object.keys(trees.promptTrees ?? {}).length > 0 && (
+          <TextField
+            select
+            fullWidth
+            size='small'
+            sx={{ my: 1 }}
+            label={t('Prompt.Tree')}
+            disabled={invalid || busy}
+            value={slot}
+            slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+            onChange={event => {
+              if (parsed) setDraft(config);
+              setJsonText(undefined);
+              setSlot(event.target.value);
+            }}
+          >
+            <MenuItem value=''>{t('Prompt.Prompt')}</MenuItem>
+            {Object.keys(trees.promptTrees ?? {}).map(name => <MenuItem key={name} value={name}>{t('PromptConfig.Slot', { slot: name })}</MenuItem>)}
+          </TextField>
+        )}
         {editorMode === 'code' && config && monacoInitialized && (
           <Suspense
             fallback={
@@ -217,7 +249,7 @@ export const EditView: FC<EditViewProps> = ({
             <MonacoEditor
               height='100%'
               defaultLanguage='json'
-              value={jsonText ?? JSON.stringify(editablePrompts(config.prompts), null, 2)}
+              value={jsonText ?? JSON.stringify(nodes, null, 2)}
               onChange={value => {
                 setJsonText(value ?? '');
               }}

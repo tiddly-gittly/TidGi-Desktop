@@ -1,22 +1,16 @@
 /**
  * Edit-Agent-Definition Tool — allows an agent to modify its own AgentDefinition configuration.
- * Supports updating the heartbeat schedule, tool approvals, and system prompt config.
+ * Supports updating the heartbeat schedule and existing prompt text, never tool grants.
  * Operates with approval mode "confirm" by default (user must approve each change).
  */
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import { container } from '@services/container';
-import { t } from '@services/libs/i18n/placeholder';
 import serviceIdentifier from '@services/serviceIdentifier';
-import type { AgentFrameworkConfig } from 'memeloop';
+import type { PromptNode } from 'memeloop';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
 
-export const EditAgentDefinitionParameterSchema = z.object({
-  toolListPosition: z.object({
-    targetId: z.string().meta({ title: t('Schema.Common.ToolListPosition.TargetIdTitle'), description: t('Schema.Common.ToolListPosition.TargetId') }),
-    position: z.enum(['before', 'after']).meta({ title: t('Schema.Common.ToolListPosition.PositionTitle'), description: t('Schema.Common.ToolListPosition.Position') }),
-  }).optional().meta({ title: t('Schema.Common.ToolListPositionTitle'), description: t('Schema.Common.ToolListPosition.Description') }),
-}).meta({ title: 'Edit Agent Definition Config', description: 'Configuration for the edit-agent-definition tool' });
+export const EditAgentDefinitionParameterSchema = z.object({}).meta({ title: 'Edit Agent Definition Config', description: 'Configuration for the edit-agent-definition tool' });
 
 export type EditAgentDefinitionParameter = z.infer<typeof EditAgentDefinitionParameterSchema>;
 
@@ -51,39 +45,33 @@ const EditHeartbeatToolSchema = z.object({
 });
 
 const EditAgentPromptToolSchema = z.object({
-  field: z.string().meta({
-    title: 'Config field',
-    description: 'The agentFrameworkConfig field name to update.',
+  promptId: z.string().min(1).meta({
+    title: 'Prompt ID',
+    description: 'An existing node in the main Persona prompt tree.',
   }),
   value: z.string().meta({
     title: 'Value',
-    description: 'New value for the config field.',
+    description: 'Replacement text for this prompt.',
   }),
 }).meta({
   title: 'edit-agent-prompt-config',
-  description: "Modify a field in this agent's framework configuration (e.g. system prompt customization). Requires user approval.",
+  description: "Replace the text of an existing prompt in this agent's Persona. Requires user approval.",
 });
 
 export const editAgentDefinitionDefinition = defineDesktopTool({
   toolId: 'editAgentDefinition',
   displayName: 'Edit Agent Definition',
-  description: 'Modify own heartbeat schedule and framework configuration',
+  description: 'Modify own heartbeat schedule and prompt text',
   configSchema: EditAgentDefinitionParameterSchema,
   llmToolSchemas: {
     'edit-heartbeat': EditHeartbeatToolSchema,
     'edit-agent-prompt-config': EditAgentPromptToolSchema,
   },
 
-  onProcessPrompts({ config, injectToolList }) {
-    const pos = config.toolListPosition;
-    if (!pos?.targetId) return;
-    injectToolList({ targetId: pos.targetId, position: pos.position || 'after' });
-  },
-
-  async onResponseComplete({ toolCall, executeToolCall, agentFrameworkContext }) {
+  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
     if (!toolCall) return;
     if (!toolCall.found) return;
-    const agentId = agentFrameworkContext.agent.id;
+    const agentId = workflowContext.agent.id;
 
     if (toolCall.toolId === 'edit-heartbeat') {
       await executeToolCall('edit-heartbeat', async (parameters) => {
@@ -112,25 +100,28 @@ export const editAgentDefinitionDefinition = defineDesktopTool({
         const agentInstanceService = container.get<import('../interface').IAgentInstanceService>(serviceIdentifier.AgentInstance);
 
         const agent = await agentInstanceService.getAgentMetadata(agentId);
-        if (!agent) throw new Error(`Agent not found: ${agentId}`);
+        if (!agent || agent.closed || agent.agentDefId !== workflowContext.agent.agentDefId) throw new Error('Agent definition changed');
 
         const agentDefinitionService = container.get<IAgentDefinitionService>(serviceIdentifier.AgentDefinition);
 
         const agentDefinition = await agentDefinitionService.getAgentDef(agent.agentDefId);
         if (!agentDefinition) throw new Error(`Agent definition not found: ${agent.agentDefId}`);
 
-        const updatedConfig: AgentFrameworkConfig = {
-          prompts: agentDefinition.agentFrameworkConfig?.prompts ?? [],
-          plugins: agentDefinition.agentFrameworkConfig?.plugins ?? [],
-          ...agentDefinition.agentFrameworkConfig,
-          [parameters.field]: parameters.value,
+        let found = false;
+        const replace = (node: PromptNode): PromptNode => {
+          if (node.id === parameters.promptId) {
+            found = true;
+            return { ...node, text: parameters.value };
+          }
+          return node.children ? { ...node, children: node.children.map(replace) } : node;
         };
-
-        await agentDefinitionService.updateAgentDef({ id: agentDefinition.id, agentFrameworkConfig: updatedConfig });
+        const prompts = agentDefinition.contributions?.prompts?.map(replace);
+        if (!found) throw new Error('Unknown prompt ID');
+        await agentDefinitionService.updateAgentDef({ id: agentDefinition.id, contributions: { ...agentDefinition.contributions, prompts } });
 
         return {
           success: true,
-          data: `Updated agentFrameworkConfig.${parameters.field} = "${parameters.value}".`,
+          data: `Updated prompt ${parameters.promptId}.`,
         };
       });
     }

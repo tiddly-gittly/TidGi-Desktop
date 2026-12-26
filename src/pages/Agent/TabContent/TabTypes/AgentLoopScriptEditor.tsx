@@ -1,29 +1,19 @@
 import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
-import { workflowHost } from '@services/agentDefinition/defaults';
-import {
-  type AgentDefinition,
-  BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID,
-  BUILTIN_AGENT_TOOL_LOOP_DEFAULT_SCRIPT_ID,
-  getBuiltinAgentAgentLoopSource,
-  getBuiltinAgentToolLoopSource,
-  getBuiltinPersonas,
-} from 'memeloop';
+import { type AgentDefinition, getBuiltinAgentAgentLoopSource, getBuiltinAgentToolLoopSource, getBuiltinPersonas, workflowHostId } from 'memeloop';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-function workflowSource({ scriptReference, loopId }: AgentDefinition) {
-  if (scriptReference?.kind === 'source') return scriptReference.source;
-  if (scriptReference?.kind === 'builtin') {
-    return getBuiltinAgentAgentLoopSource(scriptReference.id) ?? getBuiltinAgentToolLoopSource(scriptReference.id) ?? '';
+function workflowSource({ workflow }: AgentDefinition) {
+  if (workflow?.kind === 'source') return workflow.source;
+  if (workflow?.kind === 'builtin') {
+    return getBuiltinAgentAgentLoopSource(workflow.id) ?? getBuiltinAgentToolLoopSource(workflow.id) ?? '';
   }
-  return loopId === 'agent-agent-loop'
-    ? getBuiltinAgentAgentLoopSource(BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID) ?? ''
-    : getBuiltinAgentToolLoopSource(BUILTIN_AGENT_TOOL_LOOP_DEFAULT_SCRIPT_ID) ?? '';
+  return '';
 }
 
 function workflowMetadata(definition: AgentDefinition) {
-  if (workflowHost(definition) !== 'agent-agent-loop') return definition.metadata ?? {};
-  const worker = getBuiltinPersonas().find(persona => workflowHost(persona) === 'agent-tool-loop' && persona.id !== definition.id);
+  if (workflowHostId(definition) !== 'agent-agent-loop') return definition.metadata ?? {};
+  const worker = getBuiltinPersonas().find(persona => workflowHostId(persona) === 'agent-tool-loop' && persona.id !== definition.id);
   if (!worker) return definition.metadata ?? {};
   return { workers: [worker.id], reviewers: [worker.id], maxIterations: 4, ...definition.metadata };
 }
@@ -33,8 +23,7 @@ interface WorkflowEditorProps {
   onSave: (source: string, metadata: Record<string, unknown>) => Promise<void>;
 }
 
-// The workflow belongs to the selected identity. Its persisted execution
-// family is a compatibility detail, not a second choice for the user.
+// Only explicit saves replace the selected workflow with inline source.
 export function AgentLoopScriptEditor({ definition, onSave }: WorkflowEditorProps) {
   const { t } = useTranslation('agent');
   const [source, setSource] = useState(() => workflowSource(definition));

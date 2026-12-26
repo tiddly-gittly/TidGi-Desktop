@@ -1,5 +1,3 @@
-import type { AgentDefinition } from 'memeloop';
-
 /**
  * Default agent definition helpers.
  *
@@ -12,13 +10,4 @@ import type { AgentDefinition } from 'memeloop';
 /** ID of the built-in agent definition to use as the default when creating a new agent. */
 export function getDefaultAgentDefinitionId(): string {
   return 'memeloop:general-assistant';
-}
-
-/** The module identifies its host. Only old inline scripts need a stored family. */
-export function workflowHost({ scriptReference, loopId }: Pick<AgentDefinition, 'scriptReference' | 'loopId'>): string {
-  if (scriptReference?.kind === 'builtin') {
-    if (scriptReference.id.startsWith('builtin:agent-agent-loop/')) return 'agent-agent-loop';
-    if (scriptReference.id.startsWith('builtin:agent-tool-loop/')) return 'agent-tool-loop';
-  }
-  return loopId ?? 'agent-tool-loop';
 }

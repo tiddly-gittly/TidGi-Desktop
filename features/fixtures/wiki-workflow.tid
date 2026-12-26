@@ -1,0 +1,9 @@
+title: Review example
+tags: $:/tags/AI/Workflow
+ai-workflow: mjs@1
+caption: Review
+type: text/plain
+
+export default function run(ctx) {
+  ctx.finish("Review complete");
+}

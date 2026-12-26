@@ -62,7 +62,7 @@ describe('AgentInstanceService background task settings APIs', () => {
     getAgentDefMock.mockResolvedValue({
       id: 'task-agent',
       name: 'Task Agent',
-      agentFrameworkConfig: {},
+      contributions: {},
     });
     updateAgentDefMock.mockResolvedValue(undefined);
 
@@ -107,7 +107,7 @@ describe('AgentInstanceService background task settings APIs', () => {
     getAgentDefMock.mockResolvedValue({
       id: 'task-agent',
       name: 'Task Agent',
-      agentFrameworkConfig: {},
+      contributions: {},
     });
     updateAgentDefMock.mockResolvedValue(undefined);
 

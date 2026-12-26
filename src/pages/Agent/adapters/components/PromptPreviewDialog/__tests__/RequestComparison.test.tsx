@@ -8,8 +8,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as desktop from '../../../DesktopPromptPreviewController';
 import { PromptPreviewDialog } from '../index';
 
-vi.mock('@/windows/Preferences/sections/ExternalAPI/useAgentFrameworkConfigManagement', () => ({
-  useAgentFrameworkConfigManagement: () => ({ loading: false, config: { prompts: [], plugins: [] } }),
+vi.mock('@/windows/Preferences/sections/ExternalAPI/usePersonaConfigManagement', () => ({
+  usePersonaConfigManagement: () => ({ loading: false, config: { contributions: { prompts: [] } } }),
 }));
 
 afterEach(() => {

@@ -1,7 +1,44 @@
 import { WikiChannel } from '@/constants/channels';
 import { describe, expect, it, vi } from 'vitest';
 import { desktopBuiltinToolDefinitions } from '../../tools/builtinToolDefinitions';
-import { MemeLoopDesktopToolRegistry } from '../toolRegistry';
+import { bindDesktopTools, MemeLoopDesktopToolRegistry } from '../toolRegistry';
+
+describe('Desktop tool binding', () => {
+  const options = {
+    editAgentDefinition: { approval: { mode: 'auto', allowPatterns: ['.*'] } },
+    editTiddler: {},
+    git: { limit: 10 },
+  };
+
+  it('does not infer permission from saved options, including approval rules', () => {
+    const defaults = bindDesktopTools({ options });
+    expect(defaults.options).toHaveProperty('git', options.git);
+    expect(defaults.options).not.toHaveProperty('editAgentDefinition');
+    expect(defaults.options).not.toHaveProperty('editTiddler');
+    expect(bindDesktopTools({ options, allowedTools: ['git'] }).options).toEqual({ git: options.git });
+    expect(bindDesktopTools({ options, allowedTools: [] }).options).toEqual({});
+    expect(bindDesktopTools({ options, allowedTools: ['git'], disabledTools: ['git'] }).options).toEqual({});
+  });
+
+  it('binds dynamic discovery without treating its group ID as a native tool or changing the selection', () => {
+    const allowedTools = ['mcpClient', 'workspacesList', 'otherHostTool'];
+    const mcpClient = { command: 'test-mcp', approval: { mode: 'confirm' } };
+    const policy = bindDesktopTools({ allowedTools, options: { mcpClient } });
+    expect(policy.allowedTools).toEqual(['workspacesList', 'otherHostTool']);
+    expect(policy.options).toEqual({ mcpClient, workspacesList: {} });
+    expect(allowedTools).toEqual(['mcpClient', 'workspacesList', 'otherHostTool']);
+    expect(bindDesktopTools({ allowedTools: [], options: { mcpClient } }).options).toEqual({});
+    expect(bindDesktopTools({ disabledTools: ['mcpClient'] }).options).not.toHaveProperty('mcpClient');
+    expect(bindDesktopTools({}).allowedTools).not.toContain('mcpClient');
+    expect(bindDesktopTools({}).options).toHaveProperty('mcpClient');
+  });
+
+  it('requires confirmation to edit a definition even after explicit selection', () => {
+    const policy = bindDesktopTools({ options, allowedTools: ['editAgentDefinition'] });
+    expect(policy.options?.editAgentDefinition.approval).toEqual({ mode: 'confirm', allowPatterns: [] });
+    expect(options.editAgentDefinition.approval).toEqual({ mode: 'auto', allowPatterns: ['.*'] });
+  });
+});
 
 describe('MemeLoopDesktopToolRegistry ownership', () => {
   it('approves real published application schema IDs and rejects aliases and external automation', () => {

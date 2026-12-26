@@ -10,17 +10,15 @@ const definition: AgentDefinition = {
   id: 'scripted-agent',
   name: 'Scripted agent',
   description: 'Scripted agent',
-  systemPrompt: '',
-  tools: [],
   version: '1',
-  loopId: 'agent-agent-loop',
-  scriptReference: { kind: 'source', source: 'export default function run(ctx) { ctx.finish("first"); }' },
+  workflow: { kind: 'source', source: 'export default function run(ctx) { ctx.finish("first"); }' },
 };
 
 describe('AgentLoopScriptEditor', () => {
   it('keeps source edits local until the explicit save action', async () => {
     const onSave = vi.fn(async () => {});
-    render(<AgentLoopScriptEditor definition={definition} onSave={onSave} />);
+    const reviewer: AgentDefinition = { ...definition, workflow: { kind: 'builtin', id: 'builtin:agent-agent-loop/quality-gate' } };
+    render(<AgentLoopScriptEditor definition={reviewer} onSave={onSave} />);
     expect(screen.getByRole('heading', { name: 'Workflow.Label' })).toBeVisible();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     const source = 'export default function run(ctx) { ctx.finish("edited"); }';
@@ -65,7 +63,8 @@ describe('AgentLoopScriptEditor', () => {
     render(<AgentLoopScriptEditor definition={definition} onSave={onSave} />);
     fireEvent.click(screen.getByRole('button', { name: 'LoopScript.Save' }));
     expect(await screen.findByText('Storage unavailable')).toBeVisible();
-    expect(screen.getByLabelText('LoopScript.Source')).toHaveValue(definition.scriptReference?.kind === 'source' ? definition.scriptReference.source : '');
+    expect(screen.getByLabelText('LoopScript.Source')).toHaveValue(definition.workflow?.kind === 'source' ? definition.workflow.source : '');
+    expect(onSave).toHaveBeenCalledWith(expect.any(String), {});
     fireEvent.click(screen.getByRole('button', { name: 'LoopScript.Save' }));
     expect(await screen.findByText('LoopScript.Saved')).toBeVisible();
     expect(screen.queryByText('Storage unavailable')).toBeNull();

@@ -1,7 +1,7 @@
 import type { CreateScheduledTaskInput, ScheduledTaskState } from 'memeloop';
-import type { AgentDefinition, AgentDefinitionToolConfig, AgentHeartbeatConfig, AgentModelConfig, LoopProfileScriptReference } from 'memeloop';
+import type { AgentDefinition, AgentHeartbeatConfig, AgentModelConfig, PersonaContributions, ToolPolicy, WorkflowReference } from 'memeloop';
 import type { AgentInstanceLatestStatus, AgentInstanceMetadata } from 'memeloop';
-import type { AgentFrameworkConfig, AttachmentReference, ChatMessage, ChatMessagePart, ChatRole, DetailReference, ToolCall } from 'memeloop';
+import type { AttachmentReference, ChatMessage, ChatMessagePart, ChatRole, DetailReference, ToolCall } from 'memeloop';
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity('scheduled_tasks')
@@ -138,20 +138,11 @@ export class AgentDefinitionEntity implements AgentDefinition {
   @Column({ type: 'text' })
   description!: string;
 
-  @Column({ type: 'text' })
-  systemPrompt!: string;
-
-  @Column({ type: 'simple-json' })
-  tools!: string[];
-
-  @Column()
-  version!: string;
-
   @Column({ type: 'varchar', nullable: true })
-  loopId?: string;
+  version?: string;
 
   @Column({ type: 'simple-json', nullable: true })
-  scriptReference?: LoopProfileScriptReference;
+  workflow?: WorkflowReference;
 
   @Column({ type: 'simple-json', nullable: true })
   metadata?: Record<string, unknown>;
@@ -164,17 +155,18 @@ export class AgentDefinitionEntity implements AgentDefinition {
   @Column({ nullable: true })
   avatarUrl?: string;
 
-  /** Editable persona template and conversation tool preferences. */
   @Column({ type: 'simple-json', nullable: true })
-  agentFrameworkConfig?: AgentFrameworkConfig;
+  contributions?: PersonaContributions;
+
+  @Column({ type: 'simple-json', nullable: true })
+  toolPolicy?: ToolPolicy;
+
+  @Column({ type: 'simple-json', nullable: true })
+  workflowInputs?: Readonly<Record<string, string>>;
 
   /** Canonical MemeLoop provider/model override for this definition. */
   @Column({ type: 'simple-json', nullable: true })
   modelConfig?: AgentModelConfig;
-
-  /** Tools available to this agent */
-  @Column({ type: 'simple-json', nullable: true })
-  agentTools?: AgentDefinitionToolConfig[];
 
   /** Heartbeat configuration for periodic auto-wake */
   @Column({ type: 'simple-json', nullable: true })
@@ -227,9 +219,14 @@ export class AgentInstanceEntity implements AgentInstanceMetadata {
   @Column({ nullable: true })
   avatarUrl?: string;
 
-  /** Agent handler configuration parameters, inherited from AgentDefinition */
   @Column({ type: 'simple-json', nullable: true })
-  agentFrameworkConfig?: AgentFrameworkConfig;
+  contributions?: PersonaContributions;
+
+  @Column({ type: 'simple-json', nullable: true })
+  toolPolicy?: ToolPolicy;
+
+  @Column({ type: 'simple-json', nullable: true })
+  workflowInputs?: Readonly<Record<string, string>>;
 
   @Column({ default: false })
   closed: boolean = false;

@@ -20,7 +20,7 @@ async function spawn(signal: AbortSignal, timeoutMs?: number): Promise<ToolExecu
   let result: ToolExecutionResult | undefined;
   await spawnAgentDefinition.onResponseComplete?.({
     toolCall: { found: true, toolId: 'spawn-agent' },
-    agentFrameworkContext: { agent: { id: 'parent' }, operationSignal: signal },
+    workflowContext: { agent: { id: 'parent' }, operationSignal: signal },
     config: { defaultTimeoutMs: timeoutMs },
     executeToolCall: async (
       _name: string,

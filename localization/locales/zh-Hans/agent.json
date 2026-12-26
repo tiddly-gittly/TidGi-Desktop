@@ -549,9 +549,8 @@
     "FailedToClearAIConfig": "清除所选 AI 模型失败",
     "FailedToLoadProviderCatalog": "加载提供商模型目录失败",
     "FailedToSaveModelParameters": "保存模型参数失败",
-    "FailedToLoadFrameworkConfig": "加载工作流设置失败",
-    "FailedToUpdateFrameworkConfig": "保存工作流设置失败",
-    "FailedToClearFrameworkConfig": "清除工作流设置失败",
+    "FailedToLoadPersonaConfig": "加载角色设置失败",
+    "FailedToUpdatePersonaConfig": "保存角色设置失败",
     "FailedToSaveSettings": "无法保存设置",
     "FailedToUpdateModel": "无法更新模型",
     "FailedToUpdateProviderStatus": "无法更新提供商状态",
@@ -706,7 +705,7 @@
       "Finalizing": "正在完成提示词…",
       "Flattening": "正在展开提示词树…",
       "LivePreview": "⚡ 实时预览仍在加载，当前内容并非最终结果",
-      "ProcessingTool": "正在处理工具：{{plugin}}",
+      "ProcessingTool": "正在处理工具：{{tool}}",
       "Starting": "正在开始…",
       "Timeout": "提示词预览超时",
       "UnknownTool": "未知工具"
@@ -812,6 +811,20 @@
     "InvalidJson": "请输入有效的提示词 JSON 数组，每项都需要一个非空的 id。"
   },
   "PromptConfig": {
+    "Slot": "提示词插槽：{{slot}}",
+    "Role": "角色",
+    "AddPrompt": "添加提示词",
+    "AddGroup": "添加分组",
+    "Group": "分组",
+    "InsertAfter": "在下方插入",
+    "MoveUp": "上移",
+    "MoveDown": "下移",
+    "Enable": "启用",
+    "Disable": "禁用",
+    "DeleteSubtree": "删除子树",
+    "Caption": "标题",
+    "Text": "正文",
+    "Inline": "内联",
     "AddItem": "添加项目",
     "Collapse": "折叠",
     "EmptyArray": "还没有添加任何项目。点击下面的按钮添加第一个项目。",
@@ -819,7 +832,6 @@
     "ItemCount": "{{count}} 项",
     "ItemIndex": "第 {{index}} 项",
     "Tabs": {
-      "Plugins": "插件",
       "Prompts": "提示词",
       "Response": "响应"
     },
@@ -872,7 +884,6 @@
       "IdTitle": "智能体 ID",
       "PromptConfig": {
         "Description": "提示词配置",
-        "Plugins": "插件配置列表",
         "Prompts": "提示词配置列表",
         "Response": "响应配置列表",
         "Title": "提示词配置"
@@ -883,27 +894,9 @@
       "ModelParameters": "模型参数配置",
       "ModelParametersTitle": "模型参数"
     },
-    "Common": {
-      "ToolListPosition": {
-        "Description": "工具列表在提示词中的插入位置配置",
-        "Position": "相对于目标位置的插入位置",
-        "PositionTitle": "插入位置",
-        "TargetId": "目标元素的ID，工具列表将相对于此元素插入",
-        "TargetIdTitle": "目标ID"
-      },
-      "ToolListPositionTitle": "工具列表位置"
-    },
     "DefaultAgents": {
       "Description": "默认智能体配置列表",
       "Title": "默认智能体"
-    },
-    "FullReplacement": {
-      "Description": "完全替换参数配置",
-      "SourceType": "数据来源类型，决定用什么内容来替换目标元素",
-      "SourceTypeTitle": "源类型",
-      "TargetId": "目标元素ID",
-      "TargetIdTitle": "目标ID",
-      "Title": "完全替换参数"
     },
     "Git": {
       "Description": "搜索 Git 提交日志和读取特定文件内容",
@@ -985,14 +978,6 @@
       "ProviderTitle": "提供商",
       "Title": "模型选择"
     },
-    "Position": {
-      "Description": "位置参数配置，用于确定内容插入的精确位置。支持相对位置、绝对位置、前置和后置四种定位方式",
-      "TargetId": "目标元素ID",
-      "TargetIdTitle": "目标ID",
-      "Title": "位置参数",
-      "Type": "位置类型，用于确定内容插入的精确位置。支持相对位置、绝对位置、前置和后置四种定位方式",
-      "TypeTitle": "位置类型"
-    },
     "Prompt": {
       "Caption": "简短描述",
       "CaptionTitle": "描述",
@@ -1025,20 +1010,6 @@
       "Id": "响应配置的唯一标识符，便于引用",
       "IdTitle": "ID",
       "Title": "响应"
-    },
-    "Tool": {
-      "Caption": "简短描述（用于 UI 展示）",
-      "CaptionTitle": "标题",
-      "Content": "插件内容或说明",
-      "ContentTitle": "内容",
-      "Enabled": "决定这个文本是否被拼入最终的提示词里",
-      "EnabledTitle": "启用",
-      "ForbidOverrides": "是否禁止在运行时覆盖此插件的参数",
-      "ForbidOverridesTitle": "禁止覆盖",
-      "Id": "插件实例 ID（同一 handler 内唯一）",
-      "IdTitle": "插件实例 ID",
-      "ToolId": "选择要使用的工具类型",
-      "ToolIdTitle": "工具类型"
     },
     "WikiOperation": {
       "Description": "在维基工作区中执行 条目操作（添加、删除或设置文本）",
@@ -1127,11 +1098,7 @@
       "ToolResultDurationTitle": "工具结果持续轮数"
     },
     "WorkspacesList": {
-      "Description": "将可用的 Wiki 工作区列表注入到提示词中",
-      "Position": "插入位置：before 为前置，after 为后置",
-      "PositionTitle": "插入位置",
-      "TargetId": "目标提示词的 ID，列表将相对于此提示词插入",
-      "TargetIdTitle": "目标 ID",
+      "Description": "按需列出可用 Wiki 工作区的 ID（id）和名称（name）。调用 Wiki 工具时，将名称用作 workspaceName。",
       "Title": "工作区列表"
     }
   },

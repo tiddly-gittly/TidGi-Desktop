@@ -63,8 +63,10 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     const workspace = { id: 'notes', name: 'Notes', wikiFolderLocation: directory, readOnlyMode: true, hibernated: false };
     vi.spyOn(container, 'get').mockReturnValue({ ...wiki, get: async () => workspace });
     const confirm = vi.fn(async () => true);
+    const disabledTools: string[] = [];
     const services = {
       wiki,
+      getToolPolicy: async () => ({ disabledTools }),
       instances: { getAgentMetadata: async () => ({ executionPeerId: 'peer' }), getConversationWorkspace: async () => workspace.id },
       workspaces: { get: async () => workspace },
       consent: new WikiToolConsent(confirm),
@@ -82,6 +84,19 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     workspace.readOnlyMode = false;
     const [tool] = await catalog();
     const run = () => tool.execute({ message: 'final' }, invocation);
+    disabledTools.push(tool.name, 'wiki_plugin_guide');
+    expect(await catalog()).toEqual([]);
+    await expect(run()).rejects.toThrow('rpc_permission_denied');
+    await expect(readonly[0].execute({ pluginTitle: 'Guide' }, invocation)).rejects.toThrow('rpc_permission_denied');
+    expect(confirm).not.toHaveBeenCalled();
+    disabledTools.length = 0;
+    confirm.mockImplementationOnce(async () => {
+      disabledTools.push(tool.name);
+      return true;
+    });
+    await expect(run()).rejects.toThrow('rpc_permission_denied');
+    services.consent.close('chat');
+    disabledTools.length = 0;
     const [descriptor] = await worker.wikiOperation('listWikiTools');
     for (const method of ['runWikiTool', 'executeWikiTool', 'cancelWikiTool', 'constructor']) {
       await expect(Reflect.apply(worker.wikiOperation, worker, [method, 'call', descriptor, {}])).rejects.toThrow('no useful handler');

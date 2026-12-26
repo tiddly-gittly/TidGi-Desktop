@@ -1,5 +1,5 @@
 import type { IWikiWorkspace, IWorkspace } from '@services/workspaces/interface';
-import { type LoopProfile, type LoopScriptCapabilities, resolveWorkflowSettings, type WorkflowSettings } from 'memeloop';
+import { type AgentDefinition, type LoopScriptCapabilities, resolveWorkflowSettings, type WorkflowSettings } from 'memeloop';
 
 export interface DesktopWorkflow extends LoopScriptCapabilities {
   workflowId: string;
@@ -25,22 +25,19 @@ export function writableKnowledgeWorkspace(workspace: IWorkspace | undefined): w
   return !!workspace && 'wikiFolderLocation' in workspace && !workspace.readOnlyMode && !workspace.hibernated && !workspace.isSubWiki;
 }
 
-export function hasKnowledgeTools(profile: Pick<LoopProfile, 'agentTools' | 'agentFrameworkConfig'>): boolean {
-  return ['wikiSearch', 'wikiOperation'].every(toolId => {
-    if (profile.agentFrameworkConfig?.disabledTools?.includes(toolId)) return false;
-    const plugin = profile.agentFrameworkConfig?.plugins.find(item => item.toolId === toolId);
-    const approval = plugin?.approval;
+export function hasKnowledgeTools({ toolPolicy }: Pick<AgentDefinition, 'toolPolicy'>): boolean {
+  return [['wikiSearch', 'wiki-search'], ['wikiOperation', 'wiki-operation']].every(([toolId, call]) => {
+    if (toolPolicy?.disabledTools?.some(id => id === toolId || id === call) || (toolPolicy?.allowedTools && !toolPolicy.allowedTools.includes(toolId))) return false;
+    const approval = toolPolicy?.options?.[toolId]?.approval;
     // A background handoff cannot satisfy a tool's interactive approval policy.
-    if (approval && (typeof approval !== 'object' || !('mode' in approval) || approval.mode !== 'auto')) return false;
-    const tool = plugin ?? profile.agentTools?.find(item => item.toolId === toolId);
-    return tool !== undefined && tool.enabled !== false;
+    return approval === undefined || (!!approval && typeof approval === 'object' && 'mode' in approval && approval.mode === 'auto');
   });
 }
 
 /** Match profiles that resolve to the same script without persisting inline source. */
-export function desktopWorkflowId(profile: Pick<LoopProfile, 'id' | 'loopId' | 'scriptReference'>): string {
-  const reference = profile.scriptReference;
-  if (!reference) return !profile.loopId || profile.loopId === 'agent-tool-loop' ? defaultWorkflowId : `legacy:${profile.loopId}`;
+export function desktopWorkflowId(profile: Pick<AgentDefinition, 'id' | 'workflow'>): string {
+  const reference = profile.workflow;
+  if (!reference) return defaultWorkflowId;
   if (reference.kind === 'source') {
     // Only the declaration identity is shared. The suffix identifies one local approval, not its settings.
     if (reference.name?.startsWith(wikiWorkflowModulePrefix)) {

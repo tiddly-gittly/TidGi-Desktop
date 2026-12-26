@@ -1,6 +1,6 @@
 import { WikiChannel } from '@/constants/channels';
 import { ToolDefinitionRegistry, ToolSchemaRegistry } from 'memeloop';
-import type { IToolRegistry, PromptConcatTool, ToolExecutionResult, ToolOperationEffect } from 'memeloop';
+import type { IToolRegistry, PromptConcatTool, ToolExecutionResult, ToolOperationEffect, ToolPolicy } from 'memeloop';
 import { alarmClockDefinition } from '../tools/alarmClock';
 import { askQuestionDefinition } from '../tools/askQuestion';
 import { backlinksDefinition } from '../tools/backlinks';
@@ -10,6 +10,7 @@ import { editTiddlerDefinition } from '../tools/editTiddler';
 import { getErrorsDefinition } from '../tools/getErrors';
 import { gitToolDefinition } from '../tools/git';
 import { listTiddlersDefinition } from '../tools/listTiddlers';
+import { mcpDefinition } from '../tools/modelContextProtocol';
 import { recentDefinition } from '../tools/recent';
 import { spawnAgentDefinition } from '../tools/spawnAgent';
 import { tocDefinition } from '../tools/toc';
@@ -18,9 +19,10 @@ import { webFetchDefinition } from '../tools/webFetch';
 import { wikiOperationDefinition } from '../tools/wikiOperation';
 import { wikiSearchDefinition } from '../tools/wikiSearch';
 import { workspacesListDefinition } from '../tools/workspacesList';
+import { zxScriptDefinition } from '../tools/zxScript';
 
-// Audit definitions, not guessed aliases: the keys are the actual model-facing schemas.
-const scriptApplicationDefinitions = [
+// Only these adapters are active by default. The other application tools require selection.
+const defaultApplicationDefinitions = [
   alarmClockDefinition,
   askQuestionDefinition,
   conversationTrashDefinition,
@@ -29,18 +31,45 @@ const scriptApplicationDefinitions = [
   workspacesListDefinition,
   wikiSearchDefinition,
   wikiOperationDefinition,
+  spawnAgentDefinition,
+  updateConversationIdentityDefinition,
+  getErrorsDefinition,
+];
+// Dynamic adapters have their own script-callability and approval checks.
+const defaultDesktopToolIds = new Set([...defaultApplicationDefinitions, mcpDefinition, zxScriptDefinition].map(tool => tool.toolId));
+// Audit definitions, not guessed aliases: the keys are the actual model-facing schemas.
+const scriptApplicationDefinitions = [
+  ...defaultApplicationDefinitions,
   editTiddlerDefinition,
   backlinksDefinition,
   tocDefinition,
   recentDefinition,
-  spawnAgentDefinition,
-  updateConversationIdentityDefinition,
   listTiddlersDefinition,
-  getErrorsDefinition,
 ];
 const modelToolSchemas = new Map(desktopBuiltinToolDefinitions.flatMap(definition => Object.entries(definition.llmToolSchemas ?? {})));
 const scriptApplicationTools = new Set(scriptApplicationDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})));
 const wikiOperationTools = new Set(Object.keys(wikiOperationDefinition.llmToolSchemas ?? {}));
+
+/** Bind registered handlers for this execution only. Never store a copy of the registry in a Persona. */
+export function bindDesktopTools(policy: ToolPolicy): ToolPolicy {
+  const disabled = new Set(policy.disabledTools);
+  const selected = new Set(policy.allowedTools ?? defaultDesktopToolIds);
+  const options: NonNullable<ToolPolicy['options']> = {};
+  for (const { toolId, onProcessPrompts, llmToolSchemas } of desktopBuiltinToolDefinitions) {
+    if (!selected.has(toolId) || disabled.has(toolId)) continue;
+    // Dynamic groups bind through options. Only the tools discovered by the hook are callable.
+    if (onProcessPrompts && !Object.keys(llmToolSchemas ?? {}).length) selected.delete(toolId);
+    const settings = policy.options?.[toolId];
+    const binding: Record<string, unknown> = { ...settings };
+    // Editing a persistent definition always needs an individual decision.
+    if (toolId === 'editAgentDefinition') {
+      const rules = binding.approval;
+      binding.approval = { ...rules && typeof rules === 'object' ? rules : {}, mode: 'confirm', allowPatterns: [] };
+    }
+    options[toolId] = binding;
+  }
+  return { ...policy, allowedTools: [...selected].filter(id => !disabled.has(id)), options };
+}
 
 type ToolFunction = (arguments_: Record<string, unknown>) => Promise<ToolExecutionResult>;
 interface RegisteredTool {

@@ -4,7 +4,6 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import { z } from 'zod/v4';
 import type { IAgentInstanceService } from '../interface';
 import { defineDesktopTool } from './defineToolDefinition';
-import { createNativeModelToolDefinitions } from './nativeModelTools';
 
 const tools = {
   conversation_trash: z.object({
@@ -21,9 +20,6 @@ export const conversationTrashDefinition = defineDesktopTool({
   description: t('ConversationHistory.TrashTool'),
   configSchema: z.object({}),
   llmToolSchemas: tools,
-  onProcessPrompts({ registerModelTool }) {
-    for (const tool of createNativeModelToolDefinitions(tools)) registerModelTool(tool);
-  },
   async onResponseComplete({ toolCall, executeToolCall }) {
     if (!toolCall?.found || toolCall.toolId !== 'conversation_trash') return;
     await executeToolCall('conversation_trash', async ({ action, conversationId, beforeCursor, expectedRevision }) => {

@@ -3,7 +3,6 @@ import 'reflect-metadata';
 
 import {
   type AgentDefinition,
-  type AgentFrameworkContext,
   type AgentLoopStep,
   BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID,
   type ChatMessage,
@@ -16,6 +15,7 @@ import {
   loadAgentAgentLoopScript,
   normalizeScript,
   resolveAgentLoopCapabilities,
+  type WorkflowContext,
 } from 'memeloop';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,7 +33,7 @@ let database: DataSource;
 let definitions: AgentDefinitionService;
 
 function definition(id: string, overrides: Partial<AgentDefinition> = {}): AgentDefinition {
-  return { id, name: id, description: id, systemPrompt: '', tools: [], version: '1', ...overrides };
+  return { id, name: id, description: id, version: '1', ...overrides };
 }
 
 beforeEach(async () => {
@@ -54,22 +54,22 @@ afterEach(async () => {
 
 describe('Desktop loop definition persistence and execution', () => {
   it('offers distinct approved scripts in scope, not prompt variants or unapproved code', async () => {
-    const scriptReference = { kind: 'builtin' as const, id: defaultWorkflowId };
-    await definitions.createAgentDef(definition('legacy'));
-    await definitions.createAgentDef(definition('a', { scriptReference }));
-    await definitions.createAgentDef(definition(getDefaultAgentDefinitionId(), { scriptReference }));
-    await definitions.createAgentDef(definition('current', { scriptReference, systemPrompt: 'Different prompt' }));
+    const workflow = { kind: 'builtin' as const, id: defaultWorkflowId };
+    await definitions.createAgentDef(definition('no-workflow'));
+    await definitions.createAgentDef(definition('a', { workflow }));
+    await definitions.createAgentDef(definition(getDefaultAgentDefinitionId(), { workflow }));
+    await definitions.createAgentDef(definition('current', { workflow, contributions: { prompts: [{ id: 'system', text: 'Different prompt' }] } }));
     const source = "export default function run(ctx) { ctx.finish('ready'); }";
-    await definitions.createAgentDef(definition('untrusted', { scriptReference: { kind: 'source', source } }));
+    await definitions.createAgentDef(definition('untrusted', { workflow: { kind: 'source', source } }));
     const list = async (current: string, workspaceId?: string) =>
       workflowChoices(await database.getRepository(AgentDefinitionEntity).find({ order: { id: 'ASC' } }), current, { workspaceId });
     expect(await list('current')).toEqual([]);
     for (const id of ['b', 'c', 'temp-preview']) {
       await definitions.createAgentDef(definition(id));
-      await definitions.saveAgentLoopScript({ id, loopId: 'agent-tool-loop', source, metadata: { workspaceId: 'here' } });
+      await definitions.saveAgentLoopScript({ id, source, metadata: { workspaceId: 'here' } });
     }
     expect(await list('current', 'elsewhere')).toEqual([]);
-    expect(await list('legacy', 'here')).toMatchObject([{ definitionId: 'legacy', builtinId: defaultWorkflowId }, { definitionId: 'b' }]);
+    expect(await list('no-workflow', 'here')).toEqual([]);
     const choices = await list('current', 'here');
     expect(choices.map(item => item.definitionId)).toEqual(['current', 'b']);
     expect(JSON.stringify(choices)).not.toContain(source);
@@ -77,69 +77,64 @@ describe('Desktop loop definition persistence and execution', () => {
     expect(returning.map(item => item.definitionId)).toEqual([getDefaultAgentDefinitionId(), 'c']);
   });
 
-  it('projects the builtin Persona tree and keeps custom text, explicit empty trees and tool exclusions across refreshes', async () => {
+  it('refreshes only uncustomized Personas and keeps local tool policy separate', async () => {
     const [first, second, third, fourth] = getBuiltinPersonas();
     const repository = database.getRepository(AgentDefinitionEntity);
     const prompts = [{ id: 'mine', children: [{ id: 'child', text: 'My instructions' }] }];
-    const policy = { disabledTools: ['wikiSearch'], plugins: [{ id: 'off', toolId: 'wikiOperation', enabled: false }] };
+    const toolPolicy = { disabledTools: ['wikiSearch', 'wikiOperation'] };
     await repository.save([
-      { ...definition(first.id), agentFrameworkConfig: { prompts, ...policy }, isCustomized: true },
-      { ...definition(second.id), systemPrompt: 'My old instructions', isCustomized: true },
-      { ...definition(third.id), agentFrameworkConfig: { prompts: [], ...policy }, isCustomized: true },
-      { ...definition(fourth.id), agentFrameworkConfig: { prompts, ...policy }, isCustomized: false },
+      { ...first, contributions: { prompts }, toolPolicy, isCustomized: true },
+      { ...definition(second.id), toolPolicy, isCustomized: true },
+      { ...third, contributions: { prompts: [] }, toolPolicy, isCustomized: true },
+      { ...fourth, contributions: { prompts }, toolPolicy, isCustomized: false },
     ]);
     Object.assign(definitions, { databaseService: { initializeDatabase: async () => {}, getDatabase: async () => database } });
     await definitions.initialize();
     await definitions.initialize();
-    expect((await definitions.getAgentDef(first.id))?.agentFrameworkConfig).toEqual({ prompts, ...policy });
-    expect(await definitions.getAgentDef(second.id)).toMatchObject({
-      systemPrompt: 'My old instructions',
-      agentFrameworkConfig: { prompts: [{ role: 'system', text: 'My old instructions' }] },
-    });
-    expect((await definitions.getAgentDef(third.id))?.agentFrameworkConfig).toEqual({ prompts: [], ...policy });
-    expect((await definitions.getAgentDef(fourth.id))?.agentFrameworkConfig).toEqual({ prompts, ...policy });
+    expect((await definitions.getAgentDef(first.id))?.contributions).toEqual({ prompts });
+    expect(await definitions.getAgentDef(second.id)).not.toHaveProperty('contributions');
+    expect((await definitions.getAgentDef(third.id))?.contributions).toEqual({ prompts: [] });
+    expect(await definitions.getAgentDef(fourth.id)).toEqual({ ...fourth, toolPolicy });
     const fresh = (await definitions.getAgentTemplates()).find(item => item.id === first.id)!;
-    expect(fresh.agentFrameworkConfig?.prompts).toEqual(first.contributions.prompts);
-    expect(fresh).not.toHaveProperty('contributions');
+    expect(fresh).toEqual(first);
     const edited = await definitions.updateAgentDef({ id: first.id, contributions: { prompts, settings: { mode: 'verbose' }, promptTrees: { notes: prompts } } });
-    expect(edited.agentFrameworkConfig).toEqual({ prompts, ...policy, settings: { mode: 'verbose' }, promptTrees: { notes: prompts } });
-    const legacyEdit = await definitions.updateAgentDef({ id: first.id, agentFrameworkConfig: { prompts, plugins: [] } });
-    expect(legacyEdit.agentFrameworkConfig?.disabledTools).toEqual(policy.disabledTools);
-    const enabled = await definitions.updateAgentDef({ id: first.id, agentFrameworkConfig: { prompts, plugins: [], disabledTools: [] } });
-    expect(enabled.agentFrameworkConfig?.disabledTools).toEqual([]);
+    expect(edited.contributions).toEqual({ prompts, settings: { mode: 'verbose' }, promptTrees: { notes: prompts } });
+    expect(edited.toolPolicy).toEqual(toolPolicy);
+    const enabled = await definitions.updateAgentDef({ id: first.id, toolPolicy: { disabledTools: [] } });
+    expect(enabled.toolPolicy?.disabledTools).toEqual([]);
+    expect(enabled.contributions).toEqual(edited.contributions);
   });
 
   it('infers the host from the builtin reference when saving MJS without a second selector', async () => {
     const id = 'host-from-module';
-    const scriptReference = { kind: 'builtin' as const, id: BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID };
-    await definitions.createAgentDef(definition(id, { scriptReference }));
-    expect(await definitions.getAgentDef(id)).toMatchObject({ scriptReference, loopId: 'agent-agent-loop' });
+    const workflow = { kind: 'builtin' as const, id: BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID };
+    await definitions.createAgentDef(definition(id, { workflow }));
+    expect(await definitions.getAgentDef(id)).toMatchObject({ workflow });
     const source = 'export default function run(ctx) { ctx.finish("review"); }';
     await definitions.saveAgentLoopScript({ id, source });
-    expect(await definitions.getAgentDef(id)).toMatchObject({ loopId: 'agent-agent-loop', scriptReference: { kind: 'source', source } });
+    expect(await definitions.getAgentDef(id)).toMatchObject({ workflow: { kind: 'source', source } });
   });
 
-  it('groups the implicit default with the same explicit builtin and detects script changes', async () => {
-    const scriptReference = { kind: 'builtin' as const, id: defaultWorkflowId };
-    await definitions.createAgentDef(definition('legacy'));
-    await definitions.createAgentDef(definition('one', { name: 'First assistant', scriptReference }));
-    await definitions.createAgentDef(definition('two', { scriptReference, agentTools: [{ toolId: 'wikiSearch' }, { toolId: 'wikiOperation' }] }));
+  it('groups explicit builtin references without inventing workflows for prompt-only definitions', async () => {
+    const workflow = { kind: 'builtin' as const, id: defaultWorkflowId };
+    await definitions.createAgentDef(definition('no-workflow'));
+    await definitions.createAgentDef(definition('one', { name: 'First assistant', workflow }));
+    await definitions.createAgentDef(definition('two', { workflow, toolPolicy: { allowedTools: ['wikiSearch', 'wikiOperation'] } }));
     const service = new AgentInstanceService();
     Object.assign(service, { agentDefinitionService: definitions });
     const workflows = await service.listAgentWorkflows();
     expect(workflows).toHaveLength(1);
     expect(workflows.find(item => item.workflowId === defaultWorkflowId)).toMatchObject({
-      agents: expect.arrayContaining(['First assistant', 'two', 'legacy']),
+      agents: expect.arrayContaining(['First assistant', 'two']),
       knowledgeAvailable: true,
       settings: { threshold: { default: 0.85 } },
     });
     await definitions.saveAgentLoopScript({
       id: 'one',
-      loopId: 'agent-tool-loop',
       source: "export const capabilities = {sendModes:[{id:'mine',label:'My own mode'},{id:'next',label:'Next'}]}; export default function run(ctx) { ctx.finish('ready'); }",
     });
     const changed = await service.listAgentWorkflows();
-    expect(changed.find(item => item.workflowId === defaultWorkflowId)?.agents.sort()).toEqual(['legacy', 'two']);
+    expect(changed.find(item => item.workflowId === defaultWorkflowId)?.agents).toEqual(['two']);
     expect(changed.find(item => item.workflowId === 'profile:one')).toMatchObject({
       name: 'First assistant',
       sendModes: [{ id: 'mine', label: 'My own mode' }, { id: 'next', label: 'Next' }],
@@ -147,24 +142,40 @@ describe('Desktop loop definition persistence and execution', () => {
     });
   });
 
-  it('projects the loop choice from an existing customized Desktop definition', async () => {
-    await database.getRepository(AgentDefinitionEntity).save({
-      ...definition('previous-customized'),
-      loopId: 'agent-agent-loop',
-      isCustomized: true,
-    });
-    expect(await definitions.getAgentDef('previous-customized')).toMatchObject({ loopId: 'agent-agent-loop' });
+  it('rejects a second selector even from an outdated IPC client', async () => {
+    const id = 'no-second-selector';
+    await definitions.createAgentDef(definition(id));
+    const extra = { loopId: 'agent-agent-loop' };
+    await expect(definitions.updateAgentDef({ id, ...extra })).rejects.toThrow('Unsupported Persona field');
+    await expect(definitions.saveAgentLoopScript({ id, ...extra, source: 'export default function run() {}' })).rejects.toThrow('Unsupported Persona field');
+    expect(await definitions.getAgentDef(id)).not.toHaveProperty('workflow');
   });
 
-  it('restores the bundled workflow for a customized legacy default assistant', async () => {
+  it('rejects fields outside each write protocol before changing the stored definition or approval', async () => {
+    const id = 'check-write-protocol';
+    const source = 'export default function run(ctx) { ctx.finish("test"); }';
+    const forged = { approvedScriptDigest: await digestNormalizedScript(normalizeScript(source)) };
+    await expect(definitions.createAgentDef({ ...definition(id), ...forged })).rejects.toThrow('Unsupported Persona field');
+    expect(await definitions.getAgentDef(id)).toBeUndefined();
+    const original = await definitions.createAgentDef(definition(id, { metadata: { customField: 'preserved' } }));
+    await expect(definitions.updateAgentDef({ id, ...forged })).rejects.toThrow('Unsupported Persona field');
+    const scriptInput = { id, source, name: 'not an editor field' };
+    await expect(definitions.saveAgentLoopScript(scriptInput)).rejects.toThrow('Unsupported Persona field');
+    await expect(definitions.updateAgentDef({ id, workflowInputs: { port: 3 } } as unknown as AgentDefinition)).rejects.toThrow('Invalid workflow inputs');
+    await expect(definitions.saveAgentLoopScript({ id, source: '  ' })).rejects.toThrow('Invalid workflow reference');
+    expect(await definitions.getAgentDef(id)).toEqual(original);
+    expect((await database.getRepository(AgentDefinitionEntity).findOneByOrFail({ id })).approvedScriptDigest).toBeNull();
+  });
+
+  it('keeps a customized assistant’s explicit workflow and does not restore a removed one', async () => {
     const id = getDefaultAgentDefinitionId();
     const repository = database.getRepository(AgentDefinitionEntity);
     await repository.save({
       ...definition(id, {
         name: 'My default assistant',
-        systemPrompt: 'Use my instructions',
+        contributions: { prompts: [{ id: 'system', text: 'Use my instructions' }] },
+        workflow: { kind: 'builtin', id: defaultWorkflowId },
         modelConfig: { providerId: 'provider', modelId: 'model' },
-        loopId: 'agent-tool-loop',
       }),
       isCustomized: true,
     });
@@ -187,57 +198,51 @@ describe('Desktop loop definition persistence and execution', () => {
     });
     expect(await repository.findOneByOrFail({ id })).toMatchObject({
       name: 'My default assistant',
-      systemPrompt: 'Use my instructions',
+      contributions: { prompts: [{ id: 'system', text: 'Use my instructions' }] },
       modelConfig: { providerId: 'provider', modelId: 'model' },
       isCustomized: true,
     });
 
     await definitions.saveAgentLoopScript({
       id,
-      loopId: 'agent-tool-loop',
       source: "export default function run(ctx) { ctx.finish('My workflow'); }",
     });
     await definitions.initialize();
     await expect(readCapabilities()).resolves.toEqual({});
 
-    await repository.update(id, { loopId: 'agent-agent-loop', scriptReference: () => 'NULL' });
+    await repository.update(id, { workflow: () => 'NULL' });
     await definitions.initialize();
-    expect(await definitions.getAgentDef(id)).toMatchObject({ loopId: 'agent-agent-loop' });
-    expect((await definitions.getAgentDef(id))?.scriptReference).toBeUndefined();
+    expect((await definitions.getAgentDef(id))?.workflow).toBeUndefined();
   });
 
   it('retains builtin loop family, script and metadata on save and reload', async () => {
     const saved = definition('builtin-parent', {
-      loopId: 'agent-agent-loop',
-      scriptReference: { kind: 'builtin', id: BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID },
+      workflow: { kind: 'builtin', id: BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID },
       metadata: { childProfile: 'child' },
     });
     await definitions.createAgentDef(saved);
     expect(await definitions.getAgentDef(saved.id)).toMatchObject({
-      loopId: saved.loopId,
-      scriptReference: saved.scriptReference,
+      workflow: saved.workflow,
       metadata: { childProfile: 'child' },
     });
     await definitions.updateAgentDef({ id: saved.id, metadata: { childProfile: 'other-child' } });
     expect((await definitions.getAgentDef(saved.id))?.metadata).toEqual({ childProfile: 'other-child' });
-    expect(typeof await loadAgentAgentLoopScript(saved.scriptReference!, definitions.getLoopScriptPolicy())).toBe('function');
+    expect(typeof await loadAgentAgentLoopScript(saved.workflow!, definitions.getLoopScriptPolicy())).toBe('function');
   });
 
   it('runs saved and reloaded custom mjs through a child loop and its tool', async () => {
     await definitions.createAgentDef(definition('parent'));
-    await definitions.createAgentDef(definition('child', { tools: ['wiki-search'] }));
+    await definitions.createAgentDef(definition('child', { toolPolicy: { allowedTools: ['wiki-search'] } }));
     await definitions.saveAgentLoopScript({
       id: 'parent',
-      loopId: 'agent-agent-loop',
       metadata: { childProfile: 'child' },
       source: `export default async function run(ctx) {
-        const child = await ctx.runAgent({profile: ctx.profile.metadata.childProfile, prompt: ctx.input.message});
+        const child = await ctx.tools.call('runChildAgent', {profileId: 'child', conversationId: 'child-conversation', prompt: ctx.input.message});
         ctx.finish('parent:' + child.text);
       }`,
     });
     await definitions.saveAgentLoopScript({
       id: 'child',
-      loopId: 'agent-tool-loop',
       source: `export default async function run(ctx) {
         const result = await ctx.context.tools.getTool('wiki-search').execute({query: ctx.input.message});
         ctx.finish(result.content);
@@ -279,7 +284,7 @@ describe('Desktop loop definition persistence and execution', () => {
     });
     const execute = vi.fn(async ({ query }: { query: string }) => ({ content: `wiki:${query}` }));
     const tool = { name: 'wiki-search', description: 'Search the test wiki', execute };
-    const context: AgentFrameworkContext = {
+    const context: WorkflowContext = {
       storage,
       localNodeId: 'local-test',
       llmProvider: { name: 'unused-script-model', chat: vi.fn() },
@@ -311,19 +316,19 @@ describe('Desktop loop definition persistence and execution', () => {
   it('keeps imported source separate from a local source approval and revokes replaced source', async () => {
     const source = 'export default function run(ctx) { ctx.finish("ready"); }';
     const reference = { kind: 'source' as const, source };
-    await definitions.createAgentDef(definition('imported', { loopId: 'agent-agent-loop', scriptReference: reference }));
+    await definitions.createAgentDef(definition('imported', { workflow: reference }));
     const digest = await digestNormalizedScript(normalizeScript(source));
     const request = { normalizedSource: normalizeScript(source), digest, reference, scriptType: 'test' };
     const policy = definitions.getLoopScriptPolicy();
     expect(await policy.scriptLoadGate!.admitScriptLoad(request)).toMatchObject({ allowed: false });
-    const saved = await definitions.saveAgentLoopScript({ id: 'imported', loopId: 'agent-agent-loop', source });
+    const saved = await definitions.saveAgentLoopScript({ id: 'imported', source });
     expect(saved).not.toHaveProperty('approvedScriptDigest');
     expect((await definitions.getAgentDefs())[0]).not.toHaveProperty('approvedScriptDigest');
     expect(await policy.scriptLoadGate!.admitScriptLoad(request)).toMatchObject({ allowed: true });
     // An unrelated autosave keeps the approval; a new executable source requires applying that source.
     await definitions.updateAgentDef({ id: 'imported', name: 'Renamed' });
     expect(await policy.scriptLoadGate!.admitScriptLoad(request)).toMatchObject({ allowed: true });
-    await definitions.updateAgentDef({ id: 'imported', scriptReference: { ...reference, source: `${source}\n// changed` } });
+    await definitions.updateAgentDef({ id: 'imported', workflow: { ...reference, source: `${source}\n// changed` } });
     expect(await policy.scriptLoadGate!.admitScriptLoad(request)).toMatchObject({ allowed: false });
   });
 });

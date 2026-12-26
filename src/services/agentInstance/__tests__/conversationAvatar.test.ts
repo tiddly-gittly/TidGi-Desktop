@@ -64,8 +64,6 @@ async function openDevice(root?: string) {
     id: 'definition',
     name: 'Definition',
     description: '',
-    systemPrompt: '',
-    tools: [],
     version: '1',
     createdAt: new Date(0),
     updatedAt: new Date(0),
