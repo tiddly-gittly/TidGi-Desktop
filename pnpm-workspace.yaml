@@ -46,6 +46,9 @@ allowBuilds:
   electron-winstaller: true
   esbuild: true
   nsfw: true
+  # Desktop uses the CLI terminal entry point, not its browser download or protobuf version notice.
+  'protobufjs@7.6.6': false
+  'puppeteer@25.19.0': false
   registry-js: true
   unrs-resolver: true
 
