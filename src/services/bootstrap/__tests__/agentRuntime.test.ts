@@ -29,6 +29,7 @@ function createOptions() {
         conversationId: conversationId ?? 'conversation-1',
       })),
       getDurableAgentRuntime: vi.fn().mockResolvedValue(durableRuntime),
+      getBackgroundTaskHost: vi.fn().mockReturnValue({ list: vi.fn().mockResolvedValue({ items: [] }) }),
       getGoalClient: vi.fn().mockReturnValue({
         get: vi.fn().mockResolvedValue(null),
         start: vi.fn(),
@@ -88,6 +89,7 @@ describe('initializeAgentServicesSafely', () => {
     expect(options.agentDefinitionService.initialize).toHaveBeenCalledOnce();
     expect(options.agentInstanceService.initialize).toHaveBeenCalledOnce();
     expect(options.agentInstanceService.getDurableAgentRuntime).toHaveBeenCalledOnce();
+    expect(options.agentInstanceService.getBackgroundTaskHost).toHaveBeenCalledOnce();
     expect(options.deviceNetworkService.configureRuntime).toHaveBeenCalledOnce();
     expect(options.agentInstanceService.restoreGoals).toHaveBeenCalledOnce();
     expect(vi.mocked(options.deviceNetworkService.configureRuntime).mock.invocationCallOrder[0])

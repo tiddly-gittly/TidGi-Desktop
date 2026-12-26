@@ -1,9 +1,9 @@
 import type {
   AgentDefinition,
   AgentLoopGenerator,
-  AgentLoopInput,
   AgentLoopRuntime,
   AgentModelConfig,
+  BackgroundTaskService,
   BuiltinToolContext,
   ChatMessage,
   Device,
@@ -25,7 +25,6 @@ import type {
 import {
   CONVERSATION_READ_TOOL_ID,
   CONVERSATION_SEND_TOOL_ID,
-  createAgentLoopRunner,
   createMemeLoopRuntime,
   createPromptInspectionHost,
   LatestModelRequests,
@@ -52,13 +51,15 @@ import { dialog } from 'electron';
 import { type Observable, skip, type Subscription } from 'rxjs';
 import type { DataSource } from 'typeorm';
 import type { IAgentInstanceService } from '../interface';
+import { runDesktopChildTurn } from '../tools/spawnAgent';
 import { registerWikiModelProviders } from '../wikiExtensions/providers';
 import { isWikiModelProviderId } from '../wikiExtensions/providersDirectory';
 import { DesktopAgentRunStateStore } from './agentRunStateStore';
+import { registerDesktopTerminal } from './desktopTerminal';
 import { createDesktopImageToolHost } from './imageTools';
 import { MemeLoopDesktopLLMProvider } from './llmProvider';
 import { DesktopLoopCheckpointStore } from './loopCheckpointStore';
-import { bindDesktopTools, MemeLoopDesktopToolRegistry } from './toolRegistry';
+import { bindDesktopTools, MemeLoopDesktopToolRegistry, normalizeDesktopToolPolicy } from './toolRegistry';
 
 /**
  * Resolve one fresh execution definition for a Desktop conversation.
@@ -97,7 +98,10 @@ export async function resolveDesktopAgentDefinition(options: {
       },
     ];
   }
-  const toolPolicy = bindDesktopTools(resolveDesktopToolPolicy(definition.toolPolicy, overrides?.toolPolicy));
+  const toolPolicy = bindDesktopTools(resolveDesktopToolPolicy(
+    normalizeDesktopToolPolicy(definition.toolPolicy),
+    normalizeDesktopToolPolicy(overrides?.toolPolicy),
+  ));
   if (instance?.volatile) {
     // Wizard previews have local history only; the inbox belongs to saved conversations.
     toolPolicy.disabledTools = [...new Set([...toolPolicy.disabledTools ?? [], CONVERSATION_SEND_TOOL_ID, CONVERSATION_READ_TOOL_ID])];
@@ -187,6 +191,7 @@ export class MemeLoopDesktopRuntime {
   private disposed = false;
   private readonly toolApprovals = new DesktopToolApprovalBroker();
   private coreRuntimePromise: Promise<MemeLoopRuntime> | undefined;
+  private disposeTerminal?: () => void;
 
   public constructor(
     private readonly options: {
@@ -205,6 +210,7 @@ export class MemeLoopDesktopRuntime {
       loopScriptPolicy?: WorkflowContext['loopScriptPolicy'];
       goals?: WorkflowContext['goals'];
       conversationInbox?: WorkflowContext['conversationInbox'];
+      backgroundTasks?: BackgroundTaskService;
       dataSource: DataSource;
     },
   ) {
@@ -235,6 +241,7 @@ export class MemeLoopDesktopRuntime {
     if (this.coreRuntimePromise) return this.coreRuntimePromise;
     const pending = (async () => {
       const context = await this.createContext('__memeloop_runtime__');
+      this.disposeTerminal = registerDesktopTerminal(this.toolRegistry, context);
       const runtime = createMemeLoopRuntime(context, { runStateStore: new DesktopAgentRunStateStore(this.options.dataSource) });
       return {
         ...runtime,
@@ -246,7 +253,10 @@ export class MemeLoopDesktopRuntime {
           if (!agent || agent.closed) return [];
           const definition = await this.options.agentDefinitionService.getAgentDef(agent.agentDefId, conversationId);
           if (!definition) return [];
-          const policy = resolveDesktopToolPolicy(definition.toolPolicy, { allowedTools: agent.toolPolicy?.allowedTools });
+          const policy = resolveDesktopToolPolicy(
+            normalizeDesktopToolPolicy(definition.toolPolicy),
+            normalizeDesktopToolPolicy({ allowedTools: agent.toolPolicy?.allowedTools }),
+          );
           const desktop = Object.keys(bindDesktopTools(policy).options ?? {});
           return [...new Set([...groups, ...desktop])].filter(id => !policy.disabledTools?.includes(id) && (policy.allowedTools === undefined || policy.allowedTools.includes(id)));
         },
@@ -254,7 +264,10 @@ export class MemeLoopDesktopRuntime {
     })();
     this.coreRuntimePromise = pending;
     void pending.catch(() => {
-      if (this.coreRuntimePromise === pending) this.coreRuntimePromise = undefined;
+      if (this.coreRuntimePromise !== pending) return;
+      this.coreRuntimePromise = undefined;
+      this.disposeTerminal?.();
+      this.disposeTerminal = undefined;
     });
     return pending;
   }
@@ -302,10 +315,15 @@ export class MemeLoopDesktopRuntime {
     this.accountSubscription?.unsubscribe();
     this.clearRequestHistory();
     const runtime = this.coreRuntimePromise ? await this.coreRuntimePromise.catch(() => undefined) : undefined;
-    await runtime?.dispose();
-    this.coreRuntimePromise = undefined;
-    this.toolRegistry.dispose();
-    this.toolApprovals.dispose();
+    try {
+      await runtime?.dispose();
+    } finally {
+      this.coreRuntimePromise = undefined;
+      this.disposeTerminal?.();
+      this.disposeTerminal = undefined;
+      this.toolRegistry.dispose();
+      this.toolApprovals.dispose();
+    }
   }
 
   public clearRequestHistory(conversationId?: string): void {
@@ -318,21 +336,7 @@ export class MemeLoopDesktopRuntime {
     this.recent.capture(event);
   };
 
-  private async createProfileRunner(agentId: string, context: WorkflowContext): Promise<((input: AgentLoopInput) => AgentLoopGenerator) | null> {
-    const agent = await this.options.agentInstanceService.getAgentMetadata(agentId);
-    if (!agent) return null;
-
-    return createAgentLoopRunner(context, {
-      definitionId: agent.agentDefId,
-      conversationId: agentId,
-    });
-  }
-
-  private createRunChildAgent(parentAgentId: string): AgentLoopRuntime['runChildAgent'] {
-    return (input: Parameters<AgentLoopRuntime['runChildAgent']>[0]) => this.runChildAgent(parentAgentId, input);
-  }
-
-  private async *runChildAgent(parentAgentId: string, input: Parameters<AgentLoopRuntime['runChildAgent']>[0]): AgentLoopGenerator {
+  private async *runChildAgent(input: Parameters<AgentLoopRuntime['runChildAgent']>[0]): AgentLoopGenerator {
     input.signal?.throwIfAborted();
     const existingChild = await this.options.agentInstanceService.getAgentMetadata(input.conversationId);
     if (existingChild && existingChild.agentDefId !== input.profileId) {
@@ -345,29 +349,14 @@ export class MemeLoopDesktopRuntime {
     });
     input.signal?.throwIfAborted();
 
-    const childContext = await this.createContext(childAgent.id, parentAgentId, input.signal);
-    const childRunner = await this.createProfileRunner(childAgent.id, childContext);
-    if (!childRunner) {
-      yield { type: 'message', data: `Child agent profile not found: ${input.profileId}` };
-      return;
-    }
-
-    yield* childRunner({
-      conversationId: childAgent.id,
-      message: input.prompt,
-      ...(input.signal ? { signal: input.signal } : {}),
-      ...(input.runId ? { runId: input.runId } : {}),
-    });
+    const { answer } = await runDesktopChildTurn(this.options.agentInstanceService, { ...input, conversationId: childAgent.id });
+    yield { type: 'message', data: answer.content };
   }
 
   private async createContext(
     agentId: string,
-    _parentAgentId?: string,
-    signal?: AbortSignal,
   ): Promise<WorkflowContext & DesktopRemoteAgentNetworkContext & { imageTools: ReturnType<typeof createDesktopImageToolHost> }> {
-    signal?.throwIfAborted();
     const remoteNetworkContext = await createDesktopRemoteAgentNetworkContext(this.options.deviceNetworkService);
-    signal?.throwIfAborted();
     return {
       storage: this.storage,
       imageTools: createDesktopImageToolHost(this.options),
@@ -400,7 +389,8 @@ export class MemeLoopDesktopRuntime {
       resolveSmallModelRoute: () => resolveDesktopSmallModelRoute(this.options.externalAPIService, this.options.deviceNetworkService),
       goals: this.options.goals,
       conversationInbox: this.options.conversationInbox,
-      runChildAgent: this.createRunChildAgent(agentId),
+      backgroundTasks: this.options.backgroundTasks,
+      runChildAgent: input => this.runChildAgent(input),
       onModelRequest: this.captureRequest,
       onTransientMessage: async (message) => {
         // Streaming partials are deliberately UI-only. The MemeLoop core

@@ -1,0 +1,24 @@
+import type { WorkflowContext } from 'memeloop';
+import { createTerminalReceiptReader, createTerminalRestartWork, registerTerminalTools, TerminalSessionManager } from 'memeloop-cli/terminal';
+import type { MemeLoopDesktopToolRegistry } from './toolRegistry';
+
+/** The main process owns one terminal manager. Preview contexts must never create another one. */
+export function registerDesktopTerminal(registry: MemeLoopDesktopToolRegistry, context: WorkflowContext) {
+  const { backgroundTasks, storage, localNodeId } = context;
+  if (!backgroundTasks || !localNodeId) return () => {};
+  const manager = new TerminalSessionManager();
+  const options = { backgroundTasks, storage, nodeId: localNodeId, logger: context.logger };
+  const dispose = registerTerminalTools({ registerOwnedTool: registry.registerManagedTerminalTool.bind(registry) }, manager, options);
+  backgroundTasks.bindHost({
+    readReceipt: createTerminalReceiptReader(storage),
+    restart: async task => {
+      if (!task.restart || !registry.canCallFromScript('terminal.start')) return;
+      const meta = await storage.getConversationMeta(task.conversationId);
+      if (!meta?.definitionId || (meta.lifecycle && meta.lifecycle.state !== 'active')) return;
+      const definition = await context.resolveAgentDefinition?.(meta.definitionId, { conversationId: task.conversationId });
+      if (!definition || definition.toolPolicy?.disabledTools?.includes('terminal.start') || meta.disabledTools?.includes('terminal.start')) return;
+      return createTerminalRestartWork(manager, options, task);
+    },
+  });
+  return dispose;
+}

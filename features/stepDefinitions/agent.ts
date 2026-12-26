@@ -85,7 +85,14 @@ function mockRulesFromTable(dataTable?: DataTable): MockRule[] {
       response,
       stream: row.stream?.trim().toLowerCase() === 'true',
       ...(row.embedding ? { embedding: generateSemanticEmbedding(row.embedding.trim()) } : {}),
-      ...(row.toolName ? { toolCall: { name: row.toolName.trim(), arguments: JSON.parse(row.toolArguments || '{}') as Record<string, unknown> } } : {}),
+      ...(row.toolName && {
+        toolCall: {
+          name: row.toolName.trim(),
+          arguments: row.toolScriptFile
+            ? { source: fs.readFileSync(path.resolve('features/fixtures', row.toolScriptFile), 'utf8') }
+            : JSON.parse(row.toolArguments || '{}') as Record<string, unknown>,
+        },
+      }),
     };
     for (const key of ['delayMs', 'statusCode'] as const) {
       if (!row[key]) continue;
@@ -290,8 +297,35 @@ Then('the last AI request tool message should contain {string}', function(this: 
   const toolMessages = request.messages.filter(message => message.role === 'tool');
   const lastToolMessage = toolMessages.at(-1);
   if (!lastToolMessage?.content?.includes(expectedText)) {
-    throw new Error('The next model request did not receive the expected real tool output');
+    throw new Error(`The next model request did not receive the expected real tool output. Received: ${lastToolMessage?.content?.slice(0, 500) ?? '(none)'}`);
   }
+});
+
+// Allow two independent 60 s process startup budgets plus tool persistence and cancellation.
+Then('the background terminal script should return to the mock provider', { timeout: 180_000 }, async function(this: ApplicationWorld) {
+  const server = this.mockOpenAIServer;
+  assert(server, 'Mock provider is missing');
+  const deadline = Date.now() + 165_000;
+  while (server.getAllRequests().length < 2 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert(server.getAllRequests().length >= 2, 'The script has not returned to the mock provider');
+});
+
+Then('the mock provider should have received one paired {string} result in exactly two requests', function(this: ApplicationWorld, name: string) {
+  const requests = this.mockOpenAIServer?.getAllRequests();
+  assert(requests, 'Mock provider is missing');
+  assert.equal(requests.length, 2, 'Expected the initial request and one continuation only');
+  const messages = requests[1].messages;
+  const [call, result] = messages.slice(-2);
+  assert.equal(call.role, 'assistant');
+  assert.equal(call.tool_calls?.length, 1);
+  const tool = call.tool_calls[0];
+  assert.equal(tool.function.name, name);
+  assert(tool.id, 'Expected a provider call ID');
+  assert.equal(result.role, 'tool');
+  assert.equal(result.tool_call_id, tool.id);
+  assert.equal(messages.filter(message => message.role === 'tool').length, 1, 'Nested tools must stay inside the script');
 });
 
 Then('the last AI request should contain system prompt {string}', async function(this: ApplicationWorld, expectedPrompt: string) {

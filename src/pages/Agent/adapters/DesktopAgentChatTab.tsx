@@ -47,6 +47,7 @@ import { createSecureBrowserUuid } from './createSecureBrowserUuid';
 import { createDesktopAgentConversationClient } from './DesktopAgentConversationClient';
 import { createDesktopFileAttachmentSource } from './DesktopAgentExecutionCoordinator';
 import { createDesktopAgentInstanceClient } from './DesktopAgentInstanceClient';
+import { DesktopBackgroundTasks } from './DesktopBackgroundTasks';
 import { openDesktopChatLink, resolveDesktopChatLink } from './desktopChatLinks';
 import { createDesktopConversationBindings } from './desktopConversationBindings';
 import { createDesktopConversationTimelineClient } from './DesktopConversationTimelineClient';
@@ -539,11 +540,21 @@ function DesktopAgentChatView({
           title: snapshot.agent?.name || tab.title,
           navigation: isSplitView ? undefined : <TabListDropdown />,
           actions: (
-            <GenerateConversationTitleButton
-              key={tab.agentId}
-              conversationId={tab.agentId}
-              disabled={!((baseAdapter.timeline?.totalTurns ?? 0) > 0 || snapshot.messages.some(message => message.role === 'user'))}
-            />
+            <>
+              {targets.isReady && (
+                <DesktopBackgroundTasks
+                  key={`${tab.agentId}:${peerId ?? ''}`}
+                  conversationId={tab.agentId}
+                  locale={i18n.language}
+                  source={targets.executionTargets.find(({ value }) => value.kind === 'remote' ? value.peerId === peerId : !peerId)?.label}
+                />
+              )}
+              <GenerateConversationTitleButton
+                key={tab.agentId}
+                conversationId={tab.agentId}
+                disabled={!((baseAdapter.timeline?.totalTurns ?? 0) > 0 || snapshot.messages.some(message => message.role === 'user'))}
+              />
+            </>
           ),
           editTitleLabel: t('Agent.EditTitle'),
           onTitleChange: async name => {

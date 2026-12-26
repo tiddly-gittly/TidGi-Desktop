@@ -183,10 +183,33 @@ it('distinguishes an absent selection from an explicit clear and canonicalizes I
   expect((await service.getConversationMeta('conversation'))?.disabledTools).toEqual([]);
 });
 
+function mockExecutor(service: AgentInstanceService, sendRpc: () => Promise<{ groups: string[] }>) {
+  const move = vi.fn(async (_input: { conversationId: string; fromNodeId: string; toNodeId: string }) => {});
+  const syncWithDevice = vi.fn(async () => ({ complete: true }));
+  Object.assign(service, {
+    backgroundNode: { move },
+    deviceNetworkService: { getLocalIdentity: async () => ({ peerId: 'desktop' }), syncWithDevice, sendRpc },
+  });
+  return { move, syncWithDevice };
+}
+
+it('pins an implicit local executor before sync and never transfers execution on failed handoff', async () => {
+  const { service } = await fixture();
+  const { move, syncWithDevice } = mockExecutor(service, async () => ({ groups: [] }));
+  syncWithDevice.mockResolvedValueOnce({ complete: false });
+  await expect(service.setConversationExecutionPeer('conversation', 'mwc')).rejects.toThrow('sync_incomplete');
+  expect(move).not.toHaveBeenCalled();
+  expect((await service.getConversationMeta('conversation'))?.executionPeerId).toBe('desktop');
+  move.mockRejectedValueOnce(new Error('offline'));
+  await expect(service.setConversationExecutionPeer('conversation', 'mwc')).rejects.toThrow('offline');
+  expect(move).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conversation', fromNodeId: 'desktop', toNodeId: 'mwc' }));
+  expect((await service.getConversationMeta('conversation'))?.executionPeerId).toBe('desktop');
+});
+
 it('asks the selected executor for tool groups without transmitting local prompts or settings', async () => {
   const { service } = await fixture();
   const sendRpc = vi.fn(async () => ({ groups: ['bash', 'readFile'] }));
-  Object.assign(service, { deviceNetworkService: { getLocalIdentity: async () => ({ peerId: 'desktop' }), sendRpc } });
+  mockExecutor(service, sendRpc);
   await service.setConversationExecutionPeer('conversation', 'mwc');
   expect(await service.getConversationToolGroups('conversation')).toEqual({ remote: true, groups: ['bash', 'readFile'] });
   expect(sendRpc).toHaveBeenCalledWith('mwc', 'memeloop.chat.getConversationToolGroups', { conversationId: 'conversation' });
@@ -204,7 +227,7 @@ it('projects only registered call names and scopes remote metadata to advertised
     expect(local.callsByGroup?.git).toEqual(registry.getToolCallNames('git'));
     expect(local.callsByGroup).not.toHaveProperty('updateConversationIdentity');
     const remoteGroups = ['git', 'wiki-search', 'todoWrite'];
-    Object.assign(service, { deviceNetworkService: { getLocalIdentity: async () => ({ peerId: 'desktop' }), sendRpc: async () => ({ groups: remoteGroups }) } });
+    mockExecutor(service, async () => ({ groups: remoteGroups }));
     await service.setConversationExecutionPeer('conversation', 'mwc');
     expect(await service.getConversationToolGroups('conversation')).toEqual({
       remote: true,

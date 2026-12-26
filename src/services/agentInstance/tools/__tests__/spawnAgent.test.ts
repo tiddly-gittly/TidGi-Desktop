@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { container } from '@services/container';
-import type { ToolExecutionResult } from 'memeloop';
+import { BackgroundTaskService, MemoryBackgroundTaskStore, type ToolExecutionResult } from 'memeloop';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentInstanceService } from '../../index';
-import { spawnAgentDefinition } from '../spawnAgent';
+import { runChildAgentDefinition } from '../spawnAgent';
 
 const childService = {
   createAgent: vi.fn(),
@@ -14,29 +14,37 @@ const childService = {
   getAgentStorageFullContentMessagePage: vi.fn(),
 };
 
-type SpawnParameters = { task: string; context?: string; agentDefinitionId?: string };
+const schema = runChildAgentDefinition.llmToolSchemas!.runChildAgent;
+type SpawnParameters = ReturnType<typeof schema.parse>;
 
-async function spawn(signal: AbortSignal, timeoutMs?: number): Promise<ToolExecutionResult | undefined> {
+async function spawn(
+  signal: AbortSignal,
+  timeoutMs?: number,
+  backgroundTasks?: BackgroundTaskService,
+  options: Partial<SpawnParameters> = {},
+  toolCallId = 'call',
+): Promise<ToolExecutionResult | undefined> {
   let result: ToolExecutionResult | undefined;
-  await spawnAgentDefinition.onResponseComplete?.({
-    toolCall: { found: true, toolId: 'spawn-agent' },
-    workflowContext: { agent: { id: 'parent' }, operationSignal: signal },
+  await runChildAgentDefinition.onResponseComplete?.({
+    requestId: 'parent-run',
+    toolCall: { found: true, toolId: 'runChildAgent', toolCallId },
+    workflowContext: { agent: { id: 'parent' }, operationSignal: signal, backgroundTasks },
     config: { defaultTimeoutMs: timeoutMs },
     executeToolCall: async (
       _name: string,
       executor: (parameters: SpawnParameters, signal: AbortSignal) => Promise<ToolExecutionResult>,
     ) => {
-      result = await executor({ task: 'Summarize the supplied notes', context: 'A short note' }, signal);
+      result = await executor(schema.parse({ prompt: 'Summarize the supplied notes', context: 'A short note', ...options }), signal);
       return true;
     },
   } as never);
   return result;
 }
 
-describe('spawn-agent cancellation', () => {
+describe('runChildAgent', () => {
   beforeEach(() => {
     vi.spyOn(container, 'get').mockReturnValue(childService);
-    childService.createAgent.mockResolvedValue({ id: 'child' });
+    childService.createAgent.mockImplementation(async (_definition: string, { id = 'child' }) => ({ id }));
     childService.getAgentMetadata.mockImplementation(async (id: string) => id === 'parent' ? { id, agentDefId: 'definition' } : { id, name: 'Generated summary title' });
     childService.updateAgent.mockResolvedValue(undefined);
     childService.executeLocalAgentMessage.mockResolvedValue({ state: 'completed', turnId: 'child-turn' });
@@ -48,6 +56,129 @@ describe('spawn-agent cancellation', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.resetAllMocks();
+  });
+
+  it('returns independent receipts, survives parent cancellation and saves only the delegated answers without waking the parent', async () => {
+    const parent = new AbortController();
+    const deliver = vi.fn().mockResolvedValue(true);
+    const tasks = new BackgroundTaskService({ nodeId: 'desktop', store: new MemoryBackgroundTaskStore(), deliver });
+    const start = vi.spyOn(tasks, 'start');
+    const finish = Promise.withResolvers<undefined>();
+    childService.executeLocalAgentMessage.mockImplementation(async ({ provenance }: { provenance: { conversationId: string; turnId: string } }) => {
+      await finish.promise;
+      return { ...provenance, state: 'completed' };
+    });
+    childService.getAgentStorageFullContentMessagePage.mockImplementation(async (id: string) => {
+      const { turnId } = childService.executeLocalAgentMessage.mock.calls.find(([request]) => request.provenance.conversationId === id)![0].provenance;
+      return {
+        items: [
+          { role: 'assistant', turnId, content: 'Progress', toolCalls: [{}] },
+          { role: 'assistant', turnId, content: 'Final answer', messageId: `answer:${id}` },
+          { role: 'assistant', turnId: 'later-turn', content: 'Unrelated', messageId: 'later' },
+        ],
+      };
+    });
+    const calls = ['a', 'b', 'c'];
+    const results = await Promise.all(calls.map(id => spawn(parent.signal, undefined, tasks, { profileId: 'reviewer' }, id)));
+    const receipts = results.map(result => JSON.parse(result!.data!) as { taskId: string; resourceRef: string });
+    expect(new Set(receipts.map(item => item.taskId)).size).toBe(3);
+    expect(new Set(receipts.map(item => item.resourceRef)).size).toBe(3);
+    expect(start.mock.calls.map(([input]) => input.toolCallId)).toEqual(calls);
+    expect(start.mock.calls[0][0]).toMatchObject({
+      conversationId: 'parent',
+      runId: 'parent-run',
+      background: true,
+      signal: parent.signal,
+      kind: 'agent',
+    });
+    const replay = await spawn(parent.signal, undefined, tasks, { profileId: 'reviewer' }, 'a');
+    expect(JSON.parse(replay!.data!)).toEqual(receipts[0]);
+    expect(childService.createAgent).toHaveBeenCalledTimes(3);
+    parent.abort();
+    for (const [request, { signal }] of childService.executeLocalAgentMessage.mock.calls) {
+      expect(request.provenance.definitionId).toBe('reviewer');
+      expect(signal.aborted).toBe(false);
+      expect(signal).not.toBe(parent.signal);
+    }
+    finish.resolve(undefined);
+    for (const { taskId, resourceRef: childConversationId } of receipts) {
+      expect(taskId).not.toBe(childConversationId);
+      await vi.waitFor(async () => {
+        expect(await tasks.get('parent', taskId)).toMatchObject({
+          state: 'finished',
+          childConversationId,
+          result: { ok: true, summary: 'Final answer', detailRef: `answer:${childConversationId}` },
+        });
+      });
+    }
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('does not create a child if a requested resume cannot be registered', async () => {
+    const tasks = new BackgroundTaskService({ nodeId: 'desktop', store: new MemoryBackgroundTaskStore() });
+    const result = await spawn(new AbortController().signal, undefined, tasks, { background: { resume: 'Report', yield: true } });
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('background_resume_unavailable') });
+    expect(childService.createAgent).not.toHaveBeenCalled();
+  });
+
+  it('cancels the accepted child through its task signal without stopping the parent', async () => {
+    const tasks = new BackgroundTaskService({ nodeId: 'desktop', store: new MemoryBackgroundTaskStore() });
+    const parent = new AbortController();
+    const started = Promise.withResolvers<AbortSignal>();
+    childService.executeLocalAgentMessage.mockImplementation((_request, { signal }: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        started.resolve(signal);
+        signal.addEventListener('abort', () => {
+          reject(signal.reason as Error);
+        }, { once: true });
+      })
+    );
+    const result = await spawn(parent.signal, undefined, tasks, { background: true });
+    const { taskId } = JSON.parse(result!.data!) as { taskId: string };
+    const child = await started.promise;
+    expect(await tasks.cancel('parent', taskId)).toMatchObject({ state: 'cancelled' });
+    expect(child.aborted).toBe(true);
+    expect(parent.signal.aborted).toBe(false);
+    expect(childService.getAgentStorageFullContentMessagePage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { role: 'assistant', toolCalls: [{}] },
+    { role: 'assistant', parts: [{ type: 'tool-call' }] },
+    { role: 'assistant', metadata: { isComplete: false } },
+    { role: 'tool' },
+  ])('does not publish progress as a final answer: %j', last => {
+    childService.getAgentStorageFullContentMessagePage.mockResolvedValue({
+      items: [
+        { role: 'assistant', turnId: 'child-turn', content: 'Draft' },
+        { ...last, turnId: 'child-turn', content: 'Progress' },
+      ],
+    });
+    return expect(spawn(new AbortController().signal)).resolves.toMatchObject({ success: false, error: expect.stringContaining('No final answer') });
+  });
+
+  it('follows the pinned cursor past later turns to the delegated answer', async () => {
+    childService.getAgentStorageFullContentMessagePage.mockResolvedValueOnce({
+      items: [{ role: 'assistant', turnId: 'later', content: 'Another turn' }],
+      revision: 'snapshot',
+      hasMoreBefore: true,
+      startCursor: { messageId: 'before' },
+    });
+    const result = await spawn(new AbortController().signal);
+    expect(JSON.parse(result!.data!)).toMatchObject({ summary: 'Summary', conversationRef: { messageId: 'child-answer' } });
+    expect(childService.getAgentStorageFullContentMessagePage).toHaveBeenLastCalledWith(
+      'child',
+      expect.objectContaining({ expectedRevision: 'snapshot', before: { messageId: 'before' } }),
+    );
+  });
+
+  it('uses the caller signal and waits for the answer when explicitly foregrounded', async () => {
+    const tasks = new BackgroundTaskService({ nodeId: 'desktop', store: new MemoryBackgroundTaskStore() });
+    const signal = new AbortController().signal;
+    const result = await spawn(signal, undefined, tasks, { background: false });
+    expect(JSON.parse(result!.data!)).toMatchObject({ summary: 'Summary', conversationRef: { messageId: 'child-answer' } });
+    expect(childService.executeLocalAgentMessage.mock.calls[0][1].signal).toBe(signal);
+    expect((await tasks.list('parent')).items).toEqual([]);
   });
 
   it('returns the completed child output and execution identity', async () => {
@@ -116,7 +247,7 @@ describe('spawn-agent cancellation', () => {
     expect(childSignal.aborted).toBe(false);
     parent.abort(reason);
 
-    expect(await result).toEqual({ success: false, error: 'Failed to spawn sub-agent: User stopped the parent' });
+    expect(await result).toEqual({ success: false, error: 'Failed to run child agent: User stopped the parent' });
     expect(childSignal.aborted).toBe(true);
     expect(childSignal.reason).toBe(reason);
     expect(runtime.cancelRun).toHaveBeenCalledExactlyOnceWith('child-run');
@@ -148,7 +279,7 @@ describe('spawn-agent cancellation', () => {
     await started.promise;
     timeout.abort(reason);
 
-    expect(await result).toEqual({ success: false, error: 'Failed to spawn sub-agent: The operation timed out' });
+    expect(await result).toEqual({ success: false, error: 'Failed to run child agent: The operation timed out' });
     expect(AbortSignal.timeout).toHaveBeenCalledWith(45000);
     expect(childSignal?.reason).toBe(reason);
     expect(parent.signal.aborted).toBe(false);
@@ -176,7 +307,7 @@ describe('spawn-agent cancellation', () => {
     parent.abort(new Error('Stopped during preparation'));
     pending.resolve({ id: 'child' });
 
-    expect(await result).toEqual({ success: false, error: 'Failed to spawn sub-agent: Stopped during preparation' });
+    expect(await result).toEqual({ success: false, error: 'Failed to run child agent: Stopped during preparation' });
     expect(childService.executeLocalAgentMessage).not.toHaveBeenCalled();
   });
 });

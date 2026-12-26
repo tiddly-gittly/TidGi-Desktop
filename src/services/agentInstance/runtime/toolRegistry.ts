@@ -1,6 +1,6 @@
 import { WikiChannel } from '@/constants/channels';
 import { ToolDefinitionRegistry, ToolSchemaRegistry } from 'memeloop';
-import type { IToolRegistry, PromptConcatTool, ToolExecutionResult, ToolOperationEffect, ToolPolicy } from 'memeloop';
+import type { IToolRegistry, PromptConcatTool, ToolExecutionResult, ToolInvocationContext, ToolOperationEffect, ToolPolicy } from 'memeloop';
 import { alarmClockDefinition } from '../tools/alarmClock';
 import { askQuestionDefinition } from '../tools/askQuestion';
 import { backlinksDefinition } from '../tools/backlinks';
@@ -12,7 +12,7 @@ import { gitToolDefinition } from '../tools/git';
 import { listTiddlersDefinition } from '../tools/listTiddlers';
 import { mcpDefinition } from '../tools/modelContextProtocol';
 import { recentDefinition } from '../tools/recent';
-import { spawnAgentDefinition } from '../tools/spawnAgent';
+import { runChildAgentDefinition } from '../tools/spawnAgent';
 import { tocDefinition } from '../tools/toc';
 import { updateConversationIdentityDefinition } from '../tools/updateConversationIdentity';
 import { webFetchDefinition } from '../tools/webFetch';
@@ -31,7 +31,7 @@ const defaultApplicationDefinitions = [
   workspacesListDefinition,
   wikiSearchDefinition,
   wikiOperationDefinition,
-  spawnAgentDefinition,
+  runChildAgentDefinition,
   updateConversationIdentityDefinition,
   getErrorsDefinition,
 ];
@@ -50,8 +50,28 @@ const modelToolSchemas = new Map(desktopBuiltinToolDefinitions.flatMap(definitio
 const scriptApplicationTools = new Set(scriptApplicationDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})));
 const wikiOperationTools = new Set(Object.keys(wikiOperationDefinition.llmToolSchemas ?? {}));
 
+/** Normalize persisted names before intersecting Persona and conversation grants.
+ * No legacy alias is registered or accepted as an executable tool. */
+export function normalizeDesktopToolPolicy(policy?: ToolPolicy | null): ToolPolicy {
+  // SQLite materializes an absent policy as null. An explicit empty allowlist still denies every tool.
+  if (!policy) return {};
+  const canonical = (id: string) => id === 'spawnAgent' || id === 'spawn-agent' ? runChildAgentDefinition.toolId : id;
+  const normalize = (ids: string[]) => [...new Set(ids.map(canonical))];
+  const result = { ...policy };
+  if (policy.allowedTools) result.allowedTools = normalize(policy.allowedTools).filter(id => id !== 'summary');
+  if (policy.disabledTools) result.disabledTools = normalize(policy.disabledTools);
+  if (policy.options) {
+    const { spawnAgent, 'spawn-agent': legacyCall, summary: _summary, ...options } = policy.options;
+    const previous = spawnAgent ?? legacyCall;
+    if (previous) options.runChildAgent = { ...previous, ...options.runChildAgent };
+    result.options = options;
+  }
+  return result;
+}
+
 /** Bind registered handlers for this execution only. Never store a copy of the registry in a Persona. */
-export function bindDesktopTools(policy: ToolPolicy): ToolPolicy {
+export function bindDesktopTools(savedPolicy: ToolPolicy): ToolPolicy {
+  const policy = normalizeDesktopToolPolicy(savedPolicy);
   const disabled = new Set(policy.disabledTools);
   const selected = new Set(policy.allowedTools ?? defaultDesktopToolIds);
   const options: NonNullable<ToolPolicy['options']> = {};
@@ -77,6 +97,7 @@ interface RegisteredTool {
   parameterSchema?: unknown;
   effect: ToolOperationEffect;
   owner?: symbol;
+  managedTerminal?: boolean;
 }
 
 function createLazyToolLoader(): Map<string, ToolFunction> {
@@ -137,11 +158,26 @@ export class MemeLoopDesktopToolRegistry implements IToolRegistry {
     parameterSchema?: unknown,
     effect: ToolOperationEffect = 'execute',
   ): () => boolean {
+    return this.registerOwned(id, { implementation, parameterSchema, effect });
+  }
+
+  /** Only the host terminal adapter opts in. Replacements get a fresh record with no grant. */
+  public registerManagedTerminalTool(
+    id: string,
+    implementation: (parameters: Record<string, unknown>, invocation?: ToolInvocationContext) => unknown,
+    parameterSchema?: unknown,
+    effect: ToolOperationEffect = 'execute',
+  ): () => boolean {
+    if (!id.startsWith('terminal.')) throw new Error(`Not a managed terminal tool: ${id}`);
+    return this.registerOwned(id, { implementation, parameterSchema, effect, managedTerminal: true });
+  }
+
+  private registerOwned(id: string, tool: RegisteredTool): () => boolean {
     this.assertActive();
-    this.assertCallable(id, implementation);
+    this.assertCallable(id, tool.implementation);
     if (this.registryTools.has(id)) throw new Error(`Desktop tool already registered: ${id}`);
     const owner = Symbol(id);
-    this.registryTools.set(id, { implementation, parameterSchema, effect, owner });
+    this.registryTools.set(id, { ...tool, owner });
     return () => {
       const current = this.registryTools.get(id);
       if (current?.owner !== owner) return false;
@@ -162,7 +198,8 @@ export class MemeLoopDesktopToolRegistry implements IToolRegistry {
   public canCallFromScript(id: string, parameters?: Record<string, unknown>): boolean {
     this.assertActive();
     // A dynamically registered implementation must not inherit a builtin's approval.
-    if (this.registryTools.has(id)) return false;
+    const registered = this.registryTools.get(id);
+    if (registered) return registered.managedTerminal === true;
     if (!scriptApplicationTools.has(id)) return false;
     if (parameters && wikiOperationTools.has(id)) {
       return [WikiChannel.addTiddler, WikiChannel.deleteTiddler, WikiChannel.setTiddlerText].some(operation => parameters.operation === operation);

@@ -232,6 +232,12 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   /** Metadata-only agent read for renderer views. */
   getAgentMetadata(agentId: string): Promise<AgentRuntimeView | undefined>;
   setConversationExecutionPeer(conversationId: string, executionPeerId: string): Promise<void>;
+  getBackgroundTaskHost(): import('memeloop').BackgroundTaskRpcHost;
+  listBackgroundTasks(conversationId: string, options?: {
+    cursor?: string;
+    limit?: number;
+  }): Promise<{ items: import('memeloop').BackgroundTaskView[]; nextCursor?: string }>;
+  cancelBackgroundTask(conversationId: string, taskId: string, revision: number): Promise<import('memeloop').BackgroundTaskView>;
   pinConversationModelConfig(conversationId: string): Promise<AgentModelConfig | undefined>;
 
   /** Exact renderer/management projection with opaque Core-owned cursors. */
@@ -477,6 +483,8 @@ export const AgentInstanceServiceIPCDescriptor = {
     getAgentMetadata: ProxyPropertyType.Function,
     pinConversationModelConfig: ProxyPropertyType.Function,
     setConversationExecutionPeer: ProxyPropertyType.Function,
+    listBackgroundTasks: ProxyPropertyType.Function,
+    cancelBackgroundTask: ProxyPropertyType.Function,
     regenerateConversationTitle: ProxyPropertyType.Function,
     getActiveAgentRun: ProxyPropertyType.Function,
     getAgentRunStatus: ProxyPropertyType.Function,

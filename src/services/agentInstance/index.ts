@@ -8,6 +8,8 @@ import { createDesktopConversationInbox, searchMentionableConversations } from '
 import { conversationToolSelection, saveConversationToolSelection } from './conversationToolSelection';
 import { readMessageDetailPage } from './messageDetailQueries';
 import type { DesktopConversationInbox } from './runtime/conversationInbox';
+import { DesktopBackgroundTaskStore } from './runtime/DesktopBackgroundTaskStore';
+import { createDesktopScheduleHandoff } from './runtime/desktopScheduleHandoff';
 
 import { USER_DATA_FOLDER } from '@/constants/appPaths';
 import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
@@ -67,6 +69,7 @@ import {
   assertPersonaContributions,
   assertToolPolicy,
   type AttachmentReference,
+  BackgroundTaskService,
   type ChatMessage,
   type CompactionCandidatePage,
   conversationBranchIdentity,
@@ -87,6 +90,7 @@ import {
   type ConversationTimelinePage,
   type ConversationTimelinePageCallOptions,
   createAgentRunError,
+  createBackgroundNode,
   createConversationBranchReplacement,
   type CreateScheduledTaskInput,
   extractAgentRunError,
@@ -296,6 +300,8 @@ export class AgentInstanceService implements IAgentInstanceService {
   private memeLoopRuntime: MemeLoopDesktopRuntime | null = null;
   private wikiTools?: ReturnType<typeof createWikiToolRuntime>;
   private goalCoordinator: GoalCoordinator | undefined;
+  private backgroundTasks?: BackgroundTaskService;
+  private backgroundNode?: ReturnType<typeof createBackgroundNode>;
   private activeDurableRunIds = new Map<string, Set<string>>();
   private durableErrorPersistence = new Map<string, Promise<void>>();
 
@@ -304,6 +310,46 @@ export class AgentInstanceService implements IAgentInstanceService {
       await this.initializeDatabase();
       const executionNodeId = await this.getLocalNodeId();
       this.inboxNodeId = executionNodeId;
+      const schedules = createDesktopScheduleHandoff();
+      this.backgroundTasks = new BackgroundTaskService({
+        store: new DesktopBackgroundTaskStore(this.dataSource!),
+        nodeId: executionNodeId,
+        deliver: async event => (await this.getDurableAgentRuntime()).deliverBackgroundEvent(event),
+        freeze: async (ids, transferId) => {
+          const manifest = await schedules.freeze(ids, transferId);
+          const runtime = await this.getDurableAgentRuntime();
+          for (const id of ids) await runtime.cancelAgent(id);
+          return manifest;
+        },
+        stage: schedules.stage,
+        activate: async (ids, transferId) => {
+          for (const conversationId of ids) {
+            const meta = await this.getConversationMeta(conversationId);
+            if (!meta || meta.executionPeerId === executionNodeId) continue;
+            await this.appendLocalConversationEvent({
+              kind: 'metadataPatch',
+              conversationId,
+              originNodeId: executionNodeId,
+              timestamp: Date.now(),
+              eventId: `execution-host:${transferId}:${conversationId}`,
+              patch: { executionPeerId: executionNodeId },
+            });
+          }
+          return schedules.activate(ids, transferId);
+        },
+        onError: error => logger.error('Background task failed', { error }),
+      });
+      this.backgroundNode = createBackgroundNode({
+        service: this.backgroundTasks,
+        nodeId: executionNodeId,
+        peer: peerId => this.backgroundPeer(peerId),
+        owner: async conversationId => {
+          const metadata = await this.getConversationMeta(conversationId);
+          if (!metadata) return null;
+          if (metadata.lifecycle && metadata.lifecycle.state !== 'active') return false;
+          return metadata.executionPeerId ?? executionNodeId;
+        },
+      });
       this.goalCoordinator = new GoalCoordinator({
         store: new DesktopGoalStore(this.dataSource!),
         executionNodeId,
@@ -311,7 +357,9 @@ export class AgentInstanceService implements IAgentInstanceService {
         supportsGoal: ({ conversationId, definitionId }) => this.getConversationWorkflowCapabilities(conversationId, definitionId),
         onError: error => logger.error('Goal continuation failed', { error }),
       });
-      this.getMemeLoopRuntime();
+      // Recovery must see the terminal receipt reader and restart policy.
+      await this.getDurableAgentRuntime();
+      await this.backgroundTasks.restore();
       await this.getConversationInbox().restore(error => logger.error('Inbox wake recovery failed', { error }));
       // Restore definition-owned heartbeat timers after the database and runtime are ready.
       await this.restoreBackgroundTasks();
@@ -903,6 +951,7 @@ export class AgentInstanceService implements IAgentInstanceService {
   private getMemeLoopRuntime(): MemeLoopDesktopRuntime {
     if (!this.memeLoopRuntime) {
       this.memeLoopRuntime = new MemeLoopDesktopRuntime({
+        backgroundTasks: this.backgroundTasks,
         accountChanges: this.authentication.userInfo$,
         importArtifact: async ({ conversationId, path: input, signal }) => {
           const workspaceId = await this.getConversationWorkspace(conversationId);
@@ -1210,18 +1259,73 @@ export class AgentInstanceService implements IAgentInstanceService {
     };
   }
 
+  private backgroundPeer(peerId: string) {
+    return createAgentDeviceRpcClient({
+      peerId,
+      createRequestId: () => crypto.randomUUID(),
+      sendRpc: (target, method, parameters) => this.deviceNetworkService.sendRpc(target, method, parameters),
+    }).backgroundTasks;
+  }
+
+  public getBackgroundTaskHost() {
+    if (!this.backgroundNode) throw new Error('background_service_unavailable');
+    return this.backgroundNode.host;
+  }
+
+  private async backgroundScope(conversationId: string) {
+    const conversation = await this.getConversationMeta(conversationId);
+    if (!conversation || (conversation.lifecycle && conversation.lifecycle.state !== 'active')) throw new Error('conversation_not_active');
+    const local = await this.getLocalNodeId();
+    const ownerNodeId = conversation.executionPeerId ?? local;
+    if (!this.backgroundTasks) throw new Error('background_service_unavailable');
+    return { ownerNodeId, local: this.backgroundTasks, remote: ownerNodeId !== local ? this.backgroundPeer(ownerNodeId) : undefined };
+  }
+
+  public async listBackgroundTasks(conversationId: string, options?: { cursor?: string; limit?: number }) {
+    const { ownerNodeId, local, remote } = await this.backgroundScope(conversationId);
+    return remote ? remote.list({ conversationId, ownerNodeId, ...options }) : local.list(conversationId, options);
+  }
+
+  public async cancelBackgroundTask(conversationId: string, taskId: string, revision: number) {
+    const { ownerNodeId, local, remote } = await this.backgroundScope(conversationId);
+    if (!remote) return local.cancel(conversationId, taskId, revision);
+    return (await remote.cancel({ conversationId, ownerNodeId, taskId, expectedRevision: revision, operationId: crypto.randomUUID() })).task;
+  }
+
   public async setConversationExecutionPeer(conversationId: string, executionPeerId: string): Promise<void> {
     const metadata = await this.getConversationMeta(conversationId);
     if (!metadata) throw new Error('Conversation not found');
+    if (metadata.lifecycle && metadata.lifecycle.state !== 'active') throw new Error('conversation_not_active');
+    if (!executionPeerId.trim()) throw new Error('execution_peer_required');
     if (metadata.executionPeerId === executionPeerId) return;
-    await this.appendLocalConversationEvent({
-      kind: 'metadataPatch',
-      eventId: `execution-host:${crypto.randomUUID()}`,
-      conversationId,
-      originNodeId: await this.getLocalNodeId(),
-      timestamp: Date.now(),
-      patch: { executionPeerId },
-    });
+    const local = await this.getLocalNodeId();
+    const fromNodeId = metadata.executionPeerId ?? local;
+    const recordOwner = (peerId: string) =>
+      this.appendLocalConversationEvent({
+        kind: 'metadataPatch',
+        eventId: `execution-host:${crypto.randomUUID()}`,
+        conversationId,
+        originNodeId: local,
+        timestamp: Date.now(),
+        patch: { executionPeerId: peerId },
+      });
+    if (fromNodeId !== executionPeerId) {
+      if (!this.backgroundNode) throw new Error('background_service_unavailable');
+      // Materialize the implicit local owner before sync, so the receiving node
+      // cannot interpret a missing selection as a grant to execute locally.
+      if (!metadata.executionPeerId) await recordOwner(fromNodeId);
+      if (executionPeerId !== local) {
+        const sync = await this.deviceNetworkService.syncWithDevice(executionPeerId, { conversationIds: [conversationId] });
+        if (!sync.complete) throw new Error('background_target_sync_incomplete');
+      }
+      await this.backgroundNode.move({
+        conversationId,
+        fromNodeId,
+        toNodeId: executionPeerId,
+        transferId: crypto.randomUUID(),
+      });
+    }
+    await recordOwner(executionPeerId);
   }
 
   /** Only remote sends materialize an inherited default, before the coordinator syncs metadata. */
@@ -1848,6 +1952,7 @@ export class AgentInstanceService implements IAgentInstanceService {
   private async stopConversation(agentId: string): Promise<void> {
     this.wikiTools?.close(agentId);
     stopHeartbeat(agentId);
+    await this.backgroundTasks?.cancelConversation(agentId);
     await cancelTasksForAgent(agentId);
     await this.goalCoordinator?.pauseConversation(agentId);
     await (await this.getDurableAgentRuntime()).cancelAgent(agentId);
@@ -1875,6 +1980,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         }
         if (instance) {
           stopHeartbeat(agentId);
+          await this.backgroundTasks?.cancelConversation(agentId);
           await (await this.getDurableAgentRuntime()).cancelAgent(agentId);
           await cancelTasksForAgent(agentId);
           await cleanupMCPClient(agentId);
@@ -2784,6 +2890,9 @@ export class AgentInstanceService implements IAgentInstanceService {
     // Stop scheduling turns immediately, even if a network download is still unwinding.
     await Promise.all([this.goalCoordinator?.suspend(), this.prefetch.dispose()]);
     this.goalCoordinator = undefined;
+    await this.backgroundTasks?.shutdown();
+    this.backgroundTasks = undefined;
+    this.backgroundNode = undefined;
     await this.memeLoopRuntime?.dispose();
     this.memeLoopRuntime = null;
     for (const subject of this.agentInstanceSubjects.values()) subject.complete();

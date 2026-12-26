@@ -1,9 +1,4 @@
-/**
- * Alarm Clock Tool — terminates the current agent loop and schedules a self-wake at a future time.
- * The agent can use this to "sleep" and resume later.
- *
- * Timer-management delegated to scheduledTaskManager; this file only holds the tool definition.
- */
+/** Clock schedules belong to scheduledTaskManager. Task completion joins belong to Core. */
 import { i18n } from '@services/libs/i18n';
 import { t } from '@services/libs/i18n/placeholder';
 import { z } from 'zod/v4';
@@ -16,8 +11,13 @@ export type AlarmClockParameter = z.infer<typeof AlarmClockParameterSchema>;
 
 // ─── schedule-task / list-schedules / remove-schedule / update-schedule ──────
 
-const ScheduleTaskToolSchema = z.object({
-  kind: z.enum(['at', 'cron']).meta({
+const ScheduleTaskToolSchema = z.strictObject({
+  afterTasks: z.array(z.string().trim().min(1)).min(1).max(128).optional().meta({
+    description: 'Resume once after all listed background tasks in this conversation have ended, including failures and cancellations. Do not specify a clock schedule.',
+  }),
+  resume: z.string().trim().min(1).max(4096).optional().meta({ description: 'Required continuation prompt for afterTasks.' }),
+  yield: z.boolean().optional().meta({ description: 'With afterTasks, yield the current turn after the registration succeeds.' }),
+  kind: z.enum(['at', 'cron']).optional().meta({
     title: t('EditAgent.ScheduleMode'),
     description: t('Schema.AlarmClock.KindDescription'),
   }),
@@ -49,9 +49,16 @@ const ScheduleTaskToolSchema = z.object({
     title: t('Schema.AlarmClock.TaskNameTitle'),
     description: t('Schema.AlarmClock.TaskNameDescription'),
   }),
-}).meta({
+}).refine(parameters => {
+  if (parameters.afterTasks) {
+    return parameters.resume !== undefined && Object.keys(parameters).every(key => ['afterTasks', 'resume', 'yield'].includes(key));
+  }
+  if (parameters.resume !== undefined || parameters.yield !== undefined) return false;
+  if (parameters.kind === 'at') return !!parameters.wakeAtISO?.trim() && parameters.cronExpression === undefined;
+  return parameters.kind === 'cron' && !!parameters.cronExpression?.trim() && parameters.wakeAtISO === undefined;
+}, { message: 'Use exactly one of: afterTasks + resume (optional yield), kind "at" + wakeAtISO, or kind "cron" + cronExpression.' }).meta({
   title: 'schedule-task',
-  description: t('EditAgent.ScheduledWakeupDescription'),
+  description: 'Schedule a wake by time (at or cron), or resume once after selected background tasks finish (afterTasks + resume).',
 });
 
 const ListSchedulesToolSchema = z.object({}).meta({
@@ -105,18 +112,38 @@ export const alarmClockDefinition = defineDesktopTool({
   configSchema: AlarmClockParameterSchema,
   llmToolSchemas: scheduleTools,
 
-  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
+  async onResponseComplete({ toolCall, executeToolCall, workflowContext, requestId }) {
     if (!toolCall) return;
     if (!toolCall.found) return;
     const agentId = workflowContext.agent.id;
     const agentDefinitionId = workflowContext.agent.agentDefId;
     const localNodeId = workflowContext.localNodeId;
-    if (!localNodeId) throw new Error('local device identity is unavailable');
-    const scope = (taskId: string) => ({ taskId, agentInstanceId: agentId, agentDefinitionId, executionNodeId: localNodeId });
+    const scope = (taskId: string) => {
+      if (!localNodeId) throw new Error('local device identity is unavailable');
+      return { taskId, agentInstanceId: agentId, agentDefinitionId, executionNodeId: localNodeId };
+    };
 
     // ── schedule-task ─────────────────────────────────────────────────────
     if (toolCall.toolId === 'schedule-task') {
-      await executeToolCall('schedule-task', async (parameters) => {
+      await executeToolCall('schedule-task', async (parameters, signal) => {
+        if (parameters.afterTasks && parameters.resume) {
+          const { backgroundTasks } = workflowContext;
+          if (!backgroundTasks) return { success: false, error: 'Background tasks are unavailable' };
+          signal.throwIfAborted();
+          const receipt = await backgroundTasks.schedule({
+            conversationId: agentId,
+            runId: requestId,
+            toolCallId: toolCall.toolCallId,
+            afterTasks: [...new Set(parameters.afterTasks)],
+            resume: parameters.resume,
+            yield: parameters.yield,
+            signal,
+          });
+          const { taskId, revision, state } = receipt;
+          return { success: true, data: JSON.stringify({ taskId, revision, state }) };
+        }
+        if (!localNodeId) throw new Error('local device identity is unavailable');
+        if (!parameters.kind) throw new Error('A clock schedule requires a kind');
         const schedule = parameters.kind === 'at'
           ? { kind: 'at' as const, wakeAtISO: parameters.wakeAtISO! }
           : { kind: 'cron' as const, expression: parameters.cronExpression!, timezone: parameters.timezone };
