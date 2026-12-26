@@ -41,8 +41,6 @@ describe('durable conversation editing', () => {
       id: 'definition',
       name: 'Branch test',
       description: '',
-      systemPrompt: '',
-      tools: [],
       version: '1.0.0',
       createdAt: new Date(),
       updatedAt: new Date(),

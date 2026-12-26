@@ -3,7 +3,6 @@
  * to implement the headless AgentInstanceClient interface.
  */
 
-import { workflowHost } from '@services/agentDefinition/defaults';
 import type { AgentInstanceClient } from 'memeloop';
 
 /**
@@ -55,19 +54,9 @@ export const createDesktopAgentInstanceClient = (): AgentInstanceClient => ({
     };
   },
 
-  getAgentFrameworkId: async (agentId, options) => {
+  getWorkflowSchema: async (_workflow, options) => {
     options?.signal?.throwIfAborted();
-    const agent = await window.service.agentInstance.getAgentMetadata(agentId);
-    options?.signal?.throwIfAborted();
-    if (!agent) throw new Error(`Agent not found: ${agentId}`);
-    const definition = await window.service.agentDefinition.getAgentDef(agent.agentDefId, agentId);
-    options?.signal?.throwIfAborted();
-    return workflowHost(definition ?? {});
-  },
-
-  getFrameworkConfigSchema: async (loopId, options) => {
-    options?.signal?.throwIfAborted();
-    const schema = await window.service.agentInstance.getFrameworkConfigSchema(loopId);
+    const schema = await window.service.agentInstance.getPersonaContributionsSchema();
     options?.signal?.throwIfAborted();
     return schema;
   },

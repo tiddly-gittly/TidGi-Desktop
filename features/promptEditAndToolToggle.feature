@@ -30,10 +30,10 @@ Feature: Agent Prompt Editing and Tool Toggle
     When I click on "first config tab and expand array item button and system prompt text field" elements with selectors:
       | element description        | selector                                                                                                                                                                                                      |
       | first config tab           | [data-testid='edit-agent-prompt-form'] .MuiTab-root:first-of-type                                                                                                                                             |
-      | expand array item button   | [data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) button[title*='展开'], [data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) button svg[data-testid='ExpandMoreIcon'] |
-      | system prompt text field   | [data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) textarea[id*='_text']:not([readonly])                                                                                                  |
-    When I clear text in "system prompt text field" element with selector "[data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) textarea[id*='_text']:not([readonly])"
-    When I type "你是一个专门负责回答关于TidGi桌面应用问题的助手。" in "system prompt text field" element with selector "[data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) textarea[id*='_text']:not([readonly])"
+      | expand array item button   | [data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) [data-testid='prompt-array-item-toggle-0'] |
+      | system prompt text field   | [data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) textarea[id='root/prompts/0/text']:not([readonly])                                                                                                  |
+    When I clear text in "system prompt text field" element with selector "[data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) textarea[id='root/prompts/0/text']:not([readonly])"
+    When I type "你是一个专门负责回答关于TidGi桌面应用问题的助手。" in "system prompt text field" element with selector "[data-testid='edit-agent-prompt-form'] [role='tabpanel']:not([hidden]) textarea[id='root/prompts/0/text']:not([readonly])"
     # Test in the embedded chat: send a message and verify modified prompt is used
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "你好" in "chat input" element with selector "[data-testid='agent-message-input']"

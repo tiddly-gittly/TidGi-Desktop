@@ -1,6 +1,6 @@
 import { AgentDefinitionService } from '@services/agentDefinition';
 import { getDefaultAgentDefinitionId } from '@services/agentDefinition/defaults';
-import { mergeDesktopAgentToolsIntoFrameworkConfig } from '@services/agentDefinition/frameworkConfig';
+import { resolveDesktopToolPolicy } from '@services/agentDefinition/toolPolicy';
 import { container } from '@services/container';
 import { NativeService } from '@services/native';
 import type { INativeService } from '@services/native/interface';
@@ -8,7 +8,7 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import { type IWikiService, type IZxWorkerMessage, ZxWorkerControlActions } from '@services/wiki/interface';
 import { executeScriptInTWContext, executeScriptInZxScriptContext, type IVariableContextList } from '@services/wiki/plugin/zxPlugin';
 import type { WikiWorker } from '@services/wiki/wikiWorker';
-import { createHooksWithPlugins, defineTool, type PromptConcatTool, ToolApprovalBroker, type ToolApprovalRequest } from 'memeloop';
+import { createHooksWithPlugins, defineTool, type PromptConcatTool, ToolApprovalBroker, type ToolApprovalRequest, type ToolPolicy } from 'memeloop';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -48,22 +48,23 @@ async function run(options: {
 } = {}) {
   const pluginRegistry = new Map<string, PromptConcatTool>();
   defineTool(zxScriptDefinition, { pluginRegistry });
-  const plugin = {
-    id: 'desktop-zx',
-    toolId: 'zxScript',
-    enabled: options.enabled ?? true,
+  const parametersOverride = {
     ...(options.approval && { approval: options.approval }),
-    ...(options.timeoutMs && { zxScriptParam: { defaultTimeoutMs: options.timeoutMs } }),
+    ...(options.timeoutMs && { defaultTimeoutMs: options.timeoutMs }),
   };
   const builtin = options.builtin
     ? (await new AgentDefinitionService().getAgentTemplates()).find(definition => definition.id === getDefaultAgentDefinitionId())
     : undefined;
-  const prompts = structuredClone(builtin?.agentFrameworkConfig?.prompts ?? []);
-  const config = mergeDesktopAgentToolsIntoFrameworkConfig(
-    { prompts, plugins: options.absent ? [] : [plugin] },
-    builtin?.agentTools?.filter(tool => tool.toolId === 'zxScript'),
-  );
-  const { hooks } = await createHooksWithPlugins(config, { pluginRegistry });
+  const prompts = structuredClone(builtin?.contributions?.prompts ?? []);
+  const resolved = resolveDesktopToolPolicy(builtin?.toolPolicy, {
+    ...(options.enabled === false && { disabledTools: ['zxScript'] }),
+    ...(!options.absent && { options: { zxScript: parametersOverride } }),
+  });
+  const toolPolicy: ToolPolicy = {
+    disabledTools: resolved.disabledTools,
+    options: options.absent && !options.builtin ? {} : { zxScript: resolved.options!.zxScript },
+  };
+  const { hooks, pluginConfigs } = await createHooksWithPlugins(toolPolicy, { pluginRegistry });
   const registerModelTool = vi.fn();
   let executionPeerId = options.executionPeerId ?? 'node-1';
   const executeZxScript = vi.fn<WikiWorker['executeZxScript']>(() => options.output ?? of<IZxWorkerMessage[]>({ type: 'stdout', message: 'ok' }));
@@ -86,10 +87,10 @@ async function run(options: {
   });
   toolApprovals.onApprovalRequest(requestApproval);
   const messages: unknown[] = [{ role: 'assistant', turnId: 'turn-1' }];
-  const agentFrameworkContext = {
+  const workflowContext = {
     runtimeId: 'runtime-1',
     localNodeId: 'node-1',
-    agent: { id: 'agent-1', messages },
+    agent: { id: 'agent-1', messages, toolPolicy },
     operationSignal: controller.signal,
     toolApprovals,
     runStateStore: {
@@ -100,11 +101,13 @@ async function run(options: {
       appendLocalEvent: (event: object) => ({ ...event, originSequence: 1, lamportClock: 1 }),
     },
   };
-  await hooks.processPrompts.promise({ toolConfig: config.plugins[0], prompts, messages, agentFrameworkContext, registerModelTool });
+  for (const toolConfig of pluginConfigs) {
+    await hooks.processPrompts.promise({ toolConfig, toolPolicy, prompts, messages, workflowContext, registerModelTool });
+  }
   const parameters = { workspaceName: options.workspaceName ?? 'Test Wiki 1', script: 'console.log("ok")', ...(options.fileName && { fileName: options.fileName }) };
   await hooks.responseComplete.promise({
-    agentFrameworkContext,
-    agentFrameworkConfig: config,
+    workflowContext,
+    toolPolicy,
     response: { status: 'done', content: '' },
     toolCalls: (options.repeat ? ['call-1', 'call-2'] : ['call-1']).map(toolCallId => ({ found: true, toolCallId, toolId: 'zx-script', parameters, originalText: '' })),
     isParallel: false,
@@ -194,7 +197,7 @@ describe('zx-script native tool', () => {
     expect(result).toMatchObject({ parts: [{ isError: true, result: expect.stringContaining('denied by user') }] });
   });
 
-  it.each([{ enabled: false }, { absent: true }])('never offers or executes an unselected plugin: %o', async options => {
+  it.each([{ enabled: false }, { absent: true }])('never offers or executes an unselected tool: %o', async options => {
     const { registerModelTool, requestApproval, executeZxScript } = await run(options);
     expect(registerModelTool).not.toHaveBeenCalled();
     expect(requestApproval).not.toHaveBeenCalled();

@@ -17,12 +17,11 @@ function fixture() {
 
 describe('Desktop workflow preferences', () => {
   it('shares builtin scripts by id, isolates inline scripts and falls back when a mode is removed', () => {
-    const scriptReference = { kind: 'builtin' as const, id: defaultWorkflowId };
-    expect(desktopWorkflowId({ id: 'one', scriptReference })).toBe(desktopWorkflowId({ id: 'two', scriptReference }));
+    const workflow = { kind: 'builtin' as const, id: defaultWorkflowId };
+    expect(desktopWorkflowId({ id: 'one', workflow })).toBe(desktopWorkflowId({ id: 'two', workflow }));
     expect(desktopWorkflowId({ id: 'one' })).toBe(defaultWorkflowId);
-    expect(desktopWorkflowId({ id: 'two', loopId: 'agent-tool-loop' })).toBe(defaultWorkflowId);
-    expect(desktopWorkflowId({ id: 'custom', loopId: 'agent-agent-loop' })).not.toBe(defaultWorkflowId);
-    expect(desktopWorkflowId({ id: 'one', scriptReference: { kind: 'source', source: 'sensitive' } })).toBe('profile:one');
+    expect(desktopWorkflowId({ id: 'custom', workflow: { kind: 'specifier', specifier: 'custom' } })).toBe('specifier:custom');
+    expect(desktopWorkflowId({ id: 'one', workflow: { kind: 'source', source: 'sensitive' } })).toBe('profile:one');
     const modes = { sendModes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] };
     expect(defaultWorkflowSendMode(modes, { defaultSendMode: 'b' })).toBe('b');
     expect(defaultWorkflowSendMode(modes, { defaultSendMode: 'b' }, { defaultSendMode: 'a' })).toBe('a');
@@ -31,9 +30,9 @@ describe('Desktop workflow preferences', () => {
   });
 
   it('isolates identical inline scripts by origin, never by file name or portable metadata', () => {
-    const scriptReference = Object.freeze({ kind: 'source' as const, source: 'same source', name: 'same.mjs' });
-    const persona = Object.freeze({ id: 'persona', scriptReference, metadata: Object.freeze({ profileId: 'untrusted', inlineOrigin: 'forged' }) });
-    const bound = (origin: string) => ({ ...persona, scriptReference: { ...scriptReference, name: `${inlineWorkflowModulePrefix}${origin}` } });
+    const workflow = Object.freeze({ kind: 'source' as const, source: 'same source', name: 'same.mjs' });
+    const persona = Object.freeze({ id: 'persona', workflow, metadata: Object.freeze({ profileId: 'untrusted', inlineOrigin: 'forged' }) });
+    const bound = (origin: string) => ({ ...persona, workflow: { ...workflow, name: `${inlineWorkflowModulePrefix}${origin}` } });
     const first = bound('first');
     const second = bound('second');
     expect(desktopWorkflowId(first)).toBe('profile:first');
@@ -43,15 +42,13 @@ describe('Desktop workflow preferences', () => {
     expect(desktopWorkflowId(structuredClone(bound('custom:assistant.mjs')))).toBe('profile:custom:assistant.mjs');
   });
 
-  it('respects disabled wiki plugins and interactive tool approvals', () => {
-    const agentTools = [{ toolId: 'wikiOperation' }, { toolId: 'wikiSearch' }];
-    expect(hasKnowledgeTools({ agentTools })).toBe(true);
-    for (const blocker of [{ enabled: false }, { approval: { mode: 'confirm' } }]) {
-      expect(hasKnowledgeTools({
-        agentTools,
-        agentFrameworkConfig: { prompts: [], plugins: [{ id: 'wikiOperation', toolId: 'wikiOperation', ...blocker }] },
-      })).toBe(false);
-    }
+  it('respects explicit selection, exclusions and interactive wiki approvals', () => {
+    const allowedTools = ['wikiOperation', 'wikiSearch'];
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools } })).toBe(true);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools: [] } })).toBe(false);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['wikiSearch'] } })).toBe(false);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['wiki-operation'] } })).toBe(false);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, options: { wikiOperation: { approval: { mode: 'confirm' } } } } })).toBe(false);
   });
 });
 

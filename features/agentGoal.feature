@@ -35,7 +35,7 @@ Feature: Persistent agent goals
     And I click on an "edit definition" element with selector "[data-testid='edit-definition-menu-item']"
     Then I should see a "script source editor" element with selector ".MuiFormControl-root:has(> label:text-is('JavaScript 源码')) textarea:not([readonly])"
     When I clear text in "script source" element with selector ".MuiFormControl-root:has(> label:text-is('JavaScript 源码')) textarea:not([readonly])"
-    And I type "export const capabilities = { composerActions: [{ id: 'brief', kind: 'text', label: 'Workflow brief: ReviewTheCompleteQuarterlyWorkspaceReportWithAllCalendarEntriesOpenTasksProjectNotesAndFollowUpDecisions', fieldLabel: 'Brief' }] }; export default function run(ctx) { ctx.finish(ctx.profile.agentFrameworkConfig.workflowInputs.brief); }" in "script source" element with selector ".MuiFormControl-root:has(> label:text-is('JavaScript 源码')) textarea:not([readonly])"
+    And I type "export const capabilities = { composerActions: [{ id: 'brief', kind: 'text', label: 'Workflow brief: ReviewTheCompleteQuarterlyWorkspaceReportWithAllCalendarEntriesOpenTasksProjectNotesAndFollowUpDecisions', fieldLabel: 'Brief' }] }; export default function run(ctx) { ctx.finish(ctx.profile.workflowInputs.brief); }" in "script source" element with selector ".MuiFormControl-root:has(> label:text-is('JavaScript 源码')) textarea:not([readonly])"
     And I click on a "save workflow" element with selector "[data-testid='workflow-save']"
     Then I should see a "saved workflow notice" element with selector "[data-testid='workflow-save-success']"
     When I click on a "tab list" element with selector "[data-testid='tab-list-button']"

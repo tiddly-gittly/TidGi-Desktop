@@ -20,10 +20,11 @@ const mockUpdateAgentDef = vi.fn();
 const mockDeleteAgentDef = vi.fn();
 const mockGetAgentDef = vi.fn();
 const mockGetAgentDefs = vi.fn();
+const mockGetAgentTemplates = vi.fn();
 const mockUpdateTab = vi.fn();
 const mockGetAllTabs = vi.fn();
 const mockGetActiveTabId = vi.fn();
-const mockGetFrameworkConfigSchema = vi.fn();
+const mockGetPersonaContributionsSchema = vi.fn();
 const mockCreateAgent = vi.fn();
 const mockDeleteAgent = vi.fn();
 const mockDiscardVolatileAgentPreview = vi.fn();
@@ -37,9 +38,10 @@ Object.defineProperty(window, 'service', {
       deleteAgentDef: mockDeleteAgentDef,
       getAgentDef: mockGetAgentDef,
       getAgentDefs: mockGetAgentDefs,
+      getAgentTemplates: mockGetAgentTemplates,
     },
     agentInstance: {
-      getFrameworkConfigSchema: mockGetFrameworkConfigSchema,
+      getPersonaContributionsSchema: mockGetPersonaContributionsSchema,
       createAgent: mockCreateAgent,
       deleteAgent: mockDeleteAgent,
       discardVolatileAgentPreview: mockDiscardVolatileAgentPreview,
@@ -123,6 +125,7 @@ const TestComponent: React.FC<{ tab: ICreateNewAgentTab }> = ({ tab }) => (
 describe('CreateNewAgentContent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetAgentTemplates.mockResolvedValue([]);
     mockGetAgentDefs.mockResolvedValue([
       { id: 'agent1', name: 'Code Assistant', description: 'Helps with coding' },
       { id: 'agent2', name: 'Writing Helper', description: 'Helps with writing' },
@@ -130,7 +133,7 @@ describe('CreateNewAgentContent', () => {
     mockUpdateTab.mockResolvedValue(undefined);
     mockGetAllTabs.mockResolvedValue([]);
     mockGetActiveTabId.mockResolvedValue('test-tab-123');
-    mockGetFrameworkConfigSchema.mockResolvedValue({
+    mockGetPersonaContributionsSchema.mockResolvedValue({
       type: 'object',
       properties: {
         prompts: {
@@ -169,17 +172,15 @@ describe('CreateNewAgentContent', () => {
     expect(nextButton).toBeDisabled();
   });
 
-  it('should advance to step 2 when template is selected', async () => {
-    const mockTemplate = {
+  it('copies the selected Persona without autocomplete fields and advances only after a successful save', async () => {
+    const mockTemplate: AgentDefinition = {
       id: 'template-1',
       name: 'Test Template',
-      description: 'Test Description',
-      systemPrompt: '',
-      tools: [] as string[],
+      description: 'Use <strong>literal</strong> markup',
       version: '1',
-      agentFrameworkConfig: { systemPrompt: 'Test prompt' },
+      contributions: { prompts: [{ id: 'system', text: 'Test prompt', role: 'system' }] },
     };
-
+    mockGetAgentTemplates.mockResolvedValue([mockTemplate]);
     mockCreateAgentDef.mockResolvedValue({
       ...mockTemplate,
       id: 'temp-123',
@@ -188,9 +189,38 @@ describe('CreateNewAgentContent', () => {
 
     render(<TestComponent tab={mockTab} />);
 
-    // Simulate template selection - this would normally happen via the TemplateSearch component
-    // We'll test the handleTemplateSelect function indirectly by checking state changes
-    expect(screen.getByRole('heading', { name: '选择模板' })).toBeInTheDocument();
+    const input = screen.getByRole('searchbox');
+    fireEvent.focus(input);
+    expect(await screen.findByText(mockTemplate.description)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(mockTemplate.name));
+    await waitFor(() => {
+      expect(mockCreateAgentDef).toHaveBeenCalledExactlyOnceWith({
+        ...mockTemplate,
+        id: expect.stringMatching(/^temp-/),
+        name: 'Test Template (Copy)',
+      });
+    });
+    const next = screen.getByTestId('next-button');
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    expect(await screen.findByRole('heading', { name: '编辑提示词' })).toBeInTheDocument();
+  });
+
+  it('keeps a failed template selection on the setup step and allows retrying', async () => {
+    const template = { id: 'template', name: 'Retry Template', description: 'Example' };
+    mockGetAgentTemplates.mockResolvedValue([template]);
+    mockCreateAgentDef.mockRejectedValueOnce(new Error('Save failed')).mockResolvedValueOnce({ ...template, id: 'temp-retry' });
+    render(<TestComponent tab={mockTab} />);
+    fireEvent.change(screen.getByLabelText('智能体名称'), { target: { value: 'New name' } });
+    const input = screen.getByRole('searchbox');
+    fireEvent.focus(input);
+    fireEvent.click(await screen.findByText(template.name));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByTestId('next-button')).toBeDisabled();
+    fireEvent.focus(input);
+    fireEvent.click(await screen.findByText(template.name));
+    await waitFor(() => expect(screen.getByTestId('next-button')).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('should show step 2 (edit prompt) when currentStep is 1', () => {
@@ -278,8 +308,8 @@ describe('CreateNewAgentContent', () => {
     const mockAgentDefinition = {
       id: 'temp-123',
       name: 'Test Agent',
-      loopId: 'test-handler',
-      agentFrameworkConfig: { prompts: [{ text: 'Original prompt', role: 'system' }] },
+      workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+      contributions: { prompts: [{ id: 'system', text: 'Original prompt', role: 'system' }] },
     };
 
     mockGetAgentDef.mockResolvedValue(mockAgentDefinition);
@@ -306,14 +336,15 @@ describe('CreateNewAgentContent', () => {
   });
 
   it.each([
-    ['test-handler', 'test-handler'],
-    [undefined, 'agent-tool-loop'],
-  ])('loads the prompt schema for a restored identity with loopId %s', async (loopId, expected) => {
+    [{ kind: 'builtin', id: 'builtin:agent-agent-loop/quality-gate' }],
+    [{ kind: 'source', source: 'export default function run() {}' }],
+    [undefined],
+  ])('loads the prompt schema for a restored identity with workflow %j', async workflow => {
     const mockAgentDefinition = {
       id: 'temp-123',
       name: 'Test Agent',
-      loopId,
-      agentFrameworkConfig: { prompts: [{ text: 'Test prompt', role: 'system' }] },
+      workflow,
+      contributions: { prompts: [{ id: 'system', text: 'Test prompt', role: 'system' }] },
     };
 
     mockGetAgentDef.mockResolvedValue(mockAgentDefinition);
@@ -336,7 +367,7 @@ describe('CreateNewAgentContent', () => {
     }, { timeout: 1000 });
 
     await waitFor(() => {
-      expect(mockGetFrameworkConfigSchema).toHaveBeenCalledWith(expected);
+      expect(mockGetPersonaContributionsSchema).toHaveBeenCalledWith();
     }, { timeout: 2000 });
   });
 
@@ -344,8 +375,8 @@ describe('CreateNewAgentContent', () => {
     mockGetAgentDef.mockResolvedValue({
       id: 'temp-123',
       name: 'Preview Agent',
-      loopId: 'test-handler',
-      agentFrameworkConfig: { prompts: [{ text: 'Preview prompt' }] },
+      workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+      contributions: { prompts: [{ id: 'system', text: 'Preview prompt' }] },
     });
     const { unmount } = render(
       <TestComponent tab={{ ...mockTab, currentStep: 2, agentDefId: 'temp-123' }} />,
@@ -366,12 +397,37 @@ describe('CreateNewAgentContent', () => {
     expect(mockDeleteAgentDef).not.toHaveBeenCalled();
   });
 
+  it('uses one volatile preview to discover tools before testing a persona without a stored catalog', async () => {
+    const definition = { id: 'temp-123', name: 'New persona', description: '', contributions: { prompts: [] } };
+    mockGetAgentDef.mockResolvedValue(definition);
+    const getConversationToolGroups = vi.fn().mockResolvedValue({ remote: false, groups: ['wikiSearch', 'conversation_send'] });
+    const instances = window.service.agentInstance;
+    Object.assign(window.service, { agentInstance: { ...instances, getConversationToolGroups } });
+    try {
+      const { unmount } = render(<TestComponent tab={{ ...mockTab, currentStep: 1, agentDefId: definition.id }} />);
+      const search = await screen.findByRole('checkbox', { name: 'wikiSearch' });
+      expect(search).toBeChecked();
+      expect(getConversationToolGroups).toHaveBeenCalledWith('preview-agent');
+      fireEvent.click(search);
+      fireEvent.click(screen.getByTestId('next-button'));
+      expect(await screen.findByTestId('agent-chat-preview')).toBeVisible();
+      expect(mockCreateAgent).toHaveBeenCalledExactlyOnceWith(definition.id, { preview: true });
+      expect(mockUpdateAgentDef).toHaveBeenCalledWith({ ...definition, toolPolicy: { disabledTools: ['wikiSearch'] } });
+      unmount();
+      await waitFor(() => {
+        expect(mockDiscardVolatileAgentPreview).toHaveBeenCalledExactlyOnceWith({ agentId: 'preview-agent', temporaryDefinitionId: definition.id });
+      });
+    } finally {
+      Object.assign(window.service, { agentInstance: instances });
+    }
+  });
+
   it('discards a preview whose backend creation completes after the tab unmounts', async () => {
     mockGetAgentDef.mockResolvedValue({
       id: 'temp-123',
       name: 'Late Preview Agent',
-      loopId: 'test-handler',
-      agentFrameworkConfig: { prompts: [{ text: 'Preview prompt' }] },
+      workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+      contributions: { prompts: [{ id: 'system', text: 'Preview prompt' }] },
     });
     let resolveCreate: ((value: { id: string }) => void) | undefined;
     mockCreateAgent.mockReturnValueOnce(
@@ -418,8 +474,8 @@ describe('CreateNewAgentContent', () => {
     mockGetAgentDef.mockResolvedValue({
       id: 'temp-123',
       name: 'Test Agent',
-      loopId: 'test-handler',
-      agentFrameworkConfig: { prompts: [{ text: 'Original prompt' }], plugins: [] },
+      workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+      contributions: { prompts: [{ id: 'system', text: 'Original prompt' }] },
     });
 
     render(
@@ -430,13 +486,14 @@ describe('CreateNewAgentContent', () => {
 
     fireEvent.click(await screen.findByTestId('prompt-array-item-toggle-0'));
     const promptInput = await screen.findByDisplayValue('Original prompt');
+    expect(promptInput).toHaveAttribute('id', 'root/prompts/0/text');
     fireEvent.change(promptInput, { target: { value: 'Latest prompt edit' } });
     fireEvent.click(screen.getByTestId('next-button'));
 
     await waitFor(() => {
       expect(mockUpdateAgentDef).toHaveBeenCalledWith(
         expect.objectContaining({
-          agentFrameworkConfig: expect.objectContaining({
+          contributions: expect.objectContaining({
             prompts: [expect.objectContaining({ text: 'Latest prompt edit' })],
           }),
         }),
@@ -445,34 +502,20 @@ describe('CreateNewAgentContent', () => {
   });
 
   it('renders prompt content and tool checkboxes without legacy plugins or insertion controls', async () => {
-    mockGetFrameworkConfigSchema.mockResolvedValue({
+    mockGetPersonaContributionsSchema.mockResolvedValue({
       type: 'object',
-      properties: {
-        prompts: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: true,
-            properties: {
-              text: { type: 'string', title: 'Content' },
-              dynamicPosition: { type: 'string', title: 'Dynamic Position' },
-            },
-          },
-        },
-        plugins: { type: 'array', title: 'Legacy plugins', items: { type: 'object' } },
-      },
-      uiSchema: { 'ui:order': ['prompts', 'plugins'] },
+      properties: { prompts: { type: 'array', items: { $ref: '#/definitions/prompt' } } },
     });
     const definition = {
       id: 'temp-123',
       name: 'Persona',
-      loopId: 'agent-tool-loop',
-      tools: ['conversation_readMessages'],
-      agentTools: [{ toolId: 'updateConversationIdentity' }, { toolId: 'wikiSearch', enabled: false }],
-      agentFrameworkConfig: {
-        prompts: [{ text: 'Original', dynamicPosition: 'deferToEnd' }],
-        plugins: [{ id: 'old', toolId: 'fullReplacement' }],
-        disabledTools: ['updateConversationIdentity'],
+      workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+      contributions: { prompts: [{ id: 'system', text: 'Original' }] },
+      workflowInputs: { brief: 'Keep' },
+      toolPolicy: {
+        allowedTools: ['conversation_readMessages', 'updateConversationIdentity', 'wikiSearch'],
+        options: { wikiSearch: { sourceType: 'wiki' } },
+        disabledTools: ['updateConversationIdentity', 'wikiSearch'],
       },
     };
     mockGetAgentDef.mockResolvedValue(definition);
@@ -491,8 +534,9 @@ describe('CreateNewAgentContent', () => {
     fireEvent.click(screen.getByTestId('next-button'));
     await waitFor(() => {
       expect(mockUpdateAgentDef).toHaveBeenCalledWith(expect.objectContaining({
-        agentTools: definition.agentTools,
-        agentFrameworkConfig: expect.objectContaining({ disabledTools: ['wikiSearch'] }),
+        workflowInputs: definition.workflowInputs,
+        contributions: definition.contributions,
+        toolPolicy: { ...definition.toolPolicy, disabledTools: ['wikiSearch'] },
       }));
     });
   });
@@ -502,8 +546,8 @@ describe('CreateNewAgentContent', () => {
     const mockTemplate = {
       id: 'template-1',
       name: 'Test Template',
-      loopId: 'test-handler',
-      agentFrameworkConfig: { prompts: [{ text: 'Test prompt', role: 'system' }] },
+      workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+      contributions: { prompts: [{ id: 'system', text: 'Test prompt', role: 'system' }] },
     };
 
     const mockCreatedDefinition = {
@@ -540,11 +584,9 @@ describe('CreateNewAgentContent', () => {
       id: 'template-1',
       name: 'Test Template',
       description: '',
-      systemPrompt: '',
-      tools: [] as string[],
       version: '1',
-      loopId: 'test-handler',
-      agentFrameworkConfig: { prompts: [{ text: 'Original prompt' }], plugins: [] },
+      workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+      contributions: { prompts: [{ id: 'system', text: 'Original prompt' }] },
     };
 
     const mockCreatedDefinition = {
@@ -608,7 +650,7 @@ describe('CreateNewAgentContent', () => {
       expect(mockCreateAgentDef).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'My Agent',
-          loopId: 'test-handler',
+          workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
         }),
       );
     });
@@ -624,7 +666,7 @@ describe('CreateNewAgentContent', () => {
       expect(mockUpdateAgentDef).toHaveBeenCalledWith(
         expect.objectContaining({
           id: expect.stringContaining('temp-'),
-          loopId: 'test-handler',
+          workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
         }),
       );
     }, { timeout: 500 });
@@ -636,11 +678,9 @@ describe('CreateNewAgentContent', () => {
       id: 'task-agent',
       name: 'Example Agent',
       description: '',
-      systemPrompt: '',
-      tools: [] as string[],
       version: '1',
-      loopId: 'memeloopTaskAgent',
-      agentFrameworkConfig: {
+      workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+      contributions: {
         prompts: [
           {
             id: 'system',
@@ -650,13 +690,11 @@ describe('CreateNewAgentContent', () => {
             children: [
               {
                 id: 'default-main',
-                tags: ['SystemPrompt'],
                 text: 'You are a helpful assistant for Tiddlywiki user.',
               },
             ],
           },
         ],
-        plugins: [],
       },
     };
 
@@ -671,7 +709,7 @@ describe('CreateNewAgentContent', () => {
     // Step 1: Create agent definition (simulates template selection)
     const createdDef = await window.service.agentDefinition.createAgentDef(mockCreatedDefinition as unknown as AgentDefinition);
     expect(createdDef).toBeDefined();
-    const prompts = createdDef.agentFrameworkConfig?.prompts as Array<{
+    const prompts = createdDef.contributions?.prompts as Array<{
       children?: Array<{ text?: string }>;
     }>;
     expect((prompts as Array<{ children?: Array<{ text?: string }> }>)[0]?.children?.[0]?.text).toBe('You are a helpful assistant for Tiddlywiki user.');
@@ -679,14 +717,14 @@ describe('CreateNewAgentContent', () => {
     // Step 2: Update system prompt in nested structure
     const updatedDefinition = {
       ...mockCreatedDefinition,
-      agentFrameworkConfig: {
-        ...mockCreatedDefinition.agentFrameworkConfig,
+      contributions: {
+        ...mockCreatedDefinition.contributions,
         prompts: [
           {
-            ...mockCreatedDefinition.agentFrameworkConfig.prompts[0],
+            ...mockCreatedDefinition.contributions.prompts[0],
             children: [
               {
-                ...mockCreatedDefinition.agentFrameworkConfig.prompts[0].children[0],
+                ...mockCreatedDefinition.contributions.prompts[0].children[0],
                 text: '你是一个专业的代码助手，请用中文回答编程问题。',
               },
             ],
@@ -700,7 +738,7 @@ describe('CreateNewAgentContent', () => {
     // Verify the correct nested structure is updated
     expect(mockUpdateAgentDef).toHaveBeenCalledWith(
       expect.objectContaining({
-        agentFrameworkConfig: expect.objectContaining({
+        contributions: expect.objectContaining({
           prompts: expect.arrayContaining([
             expect.objectContaining({
               role: 'system',

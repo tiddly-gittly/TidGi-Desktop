@@ -17,7 +17,7 @@ import { logger } from '@services/libs/log';
 import { BaseDataSourceOptions } from 'typeorm/data-source/BaseDataSourceOptions.js';
 import { ensureSettingFolderExist, fixSettingFileWhenError, readTidgiConfig } from './configSetting';
 import type { DatabaseInitOptions, IDatabaseService, ISettingFile } from './interface';
-import { memeLoopMigrations } from './migrations';
+import { initializePersonaDatabase } from './personaSchema';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from './schema/agent';
 import { AgentBrowserTabEntity } from './schema/agentBrowser';
 import { AgentGoalEntity } from './schema/agentGoal';
@@ -148,9 +148,9 @@ export class DatabaseService implements IDatabaseService {
         AgentLoopCheckpointEntity,
         AgentLoopCheckpointExecutionLeaseEntity,
       ],
-      migrations: memeLoopMigrations,
-      synchronize: true,
-      migrationsRun: true,
+      // initializePersonaDatabase checks both tables before explicitly synchronizing.
+      synchronize: false,
+      migrationsRun: false,
     });
     this.registerSchema('externalApi', {
       entities: [ExternalAPILogEntity],
@@ -186,6 +186,7 @@ export class DatabaseService implements IDatabaseService {
 
     // Skip if database already exists (except in test environment where we always use fresh in-memory DB)
     if (!isTest && (await fs.exists(databasePath))) {
+      if (key === MEME_LOOP_DATABASE_KEY) await this.getDatabase(key, options);
       logger.debug(`Database already exists for key: ${key} at ${databasePath}`);
       return;
     }
@@ -215,7 +216,8 @@ export class DatabaseService implements IDatabaseService {
         },
       });
 
-      await dataSource.initialize();
+      if (key === MEME_LOOP_DATABASE_KEY) await initializePersonaDatabase(dataSource);
+      else await dataSource.initialize();
 
       // Load sqlite-vec extension for embedding databases if enabled
       if (options.enableVectorSearch) {
@@ -264,7 +266,8 @@ export class DatabaseService implements IDatabaseService {
           },
         });
 
-        await dataSource.initialize();
+        if (key === MEME_LOOP_DATABASE_KEY) await initializePersonaDatabase(dataSource);
+        else await dataSource.initialize();
 
         // Load sqlite-vec extension if vector search is enabled
         if (options.enableVectorSearch) {

@@ -1,240 +1,141 @@
-import type { AgentDefinition, AgentFrameworkConfig, AgentRuntimeView } from 'memeloop';
-import { describe, expect, it, vi } from 'vitest';
-
-import { AgentDefinitionService } from '@services/agentDefinition';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
-import { AgentInstanceService } from '../../index';
+import { type AgentDefinition, type AgentRuntimeView, CONVERSATION_READ_TOOL_ID, CONVERSATION_SEND_TOOL_ID, toPersona } from 'memeloop';
+import { describe, expect, it, vi } from 'vitest';
 import type { IAgentInstanceService } from '../../interface';
-import { createDesktopAgentDefinitionResolver, resolveDesktopAgentDefinition } from '../runtime';
+import { createDesktopAgentDefinitionResolver } from '../runtime';
 
-type DefinitionServiceOverrides = Pick<IAgentDefinitionService, 'getAgentDef'>;
-type InstanceServiceOverrides = Pick<IAgentInstanceService, 'getAgentMetadata'>;
-
-function createDefinitionService(overrides: Partial<DefinitionServiceOverrides>): IAgentDefinitionService {
-  const service = new AgentDefinitionService();
-  Object.assign(service, overrides);
-  return service;
-}
-
-function createInstanceService(overrides: Partial<InstanceServiceOverrides>): IAgentInstanceService {
-  const service = new AgentInstanceService();
-  Object.assign(service, overrides);
-  return service;
-}
-
-describe('resolveDesktopAgentDefinition', () => {
-  it('applies workflow prompts once when converting an authored profile for the desktop store', async () => {
-    const contributions = { prompts: [{ id: 's', text: 'Workflow prompt' }] };
-    const definition = await resolveDesktopAgentDefinition({
-      agentId: 'chat',
-      definitionId: 'profile',
-      agentDefinitionService: createDefinitionService({
-        getAgentDef: async () => ({
-          id: 'profile',
-          version: '1',
-          name: 'Profile',
-          description: 'Test',
-          systemPrompt: 'stale',
-          tools: [],
-          contributions,
-        }),
-      }),
-      agentInstanceService: createInstanceService({ getAgentMetadata: async () => agentInstance({ id: 'chat', agentDefId: 'profile' }) }),
-    });
-    expect(definition).not.toHaveProperty('contributions');
-    expect(definition?.agentFrameworkConfig?.prompts).toEqual(contributions.prompts);
-  });
-
-  it('re-reads the latest persisted instance prompt config for the next Core turn', async () => {
-    const definitionId = 'definition-1';
-    const agentId = 'conversation-1';
-    let persistedConfig: AgentFrameworkConfig = {
-      prompts: [{ id: 'system', role: 'system', text: 'first persisted prompt' }],
-      plugins: [],
-    };
-    const definition: AgentDefinition = {
-      id: definitionId,
-      name: 'Assistant',
-      description: 'Base definition',
-      systemPrompt: '',
-      tools: [],
-      agentFrameworkConfig: {
-        prompts: [{ id: 'system', role: 'system', text: 'definition fallback' }],
-        plugins: [],
-      },
-      version: '1',
-    };
-    const getAgentDef = vi.fn(async () => definition);
-    const getAgentMetadata = vi.fn(async () =>
-      agentInstance({
-        id: agentId,
-        agentDefId: definitionId,
-        agentFrameworkConfig: persistedConfig,
-      })
-    );
-    const services = {
-      agentId,
-      definitionId,
-      agentDefinitionService: createDefinitionService({ getAgentDef }),
-      agentInstanceService: createInstanceService({ getAgentMetadata }),
-    };
-
-    const firstTurnDefinition = await resolveDesktopAgentDefinition(services);
-    persistedConfig = {
-      prompts: [{ id: 'system', role: 'system', text: 'second persisted prompt' }],
-      plugins: [],
-    };
-    const secondTurnDefinition = await resolveDesktopAgentDefinition({ ...services, messageFormat: 'wikitext' });
-
-    expect(firstTurnDefinition?.agentFrameworkConfig?.prompts[0]?.text).toBe('first persisted prompt');
-    expect(secondTurnDefinition?.agentFrameworkConfig?.prompts[0]?.text).toBe('second persisted prompt');
-    expect(secondTurnDefinition?.agentFrameworkConfig?.prompts[1]).toMatchObject({ id: 'tidgi-message-format', role: 'system', source: [] });
-    expect(persistedConfig.prompts).toHaveLength(1);
-    expect(getAgentDef).toHaveBeenCalledTimes(2);
-    expect(getAgentMetadata).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not leak overrides from a conversation bound to another definition', async () => {
-    const definition: AgentDefinition = {
-      id: 'definition-1',
-      name: 'Assistant',
-      description: 'Base definition',
-      systemPrompt: '',
-      tools: [],
-      agentFrameworkConfig: {
-        prompts: [{ id: 'system', role: 'system', text: 'definition prompt' }],
-        plugins: [],
-      },
-      version: '1',
-    };
-
-    const resolved = await resolveDesktopAgentDefinition({
-      agentId: 'conversation-1',
-      definitionId: definition.id,
-      agentDefinitionService: createDefinitionService({
-        getAgentDef: vi.fn(async () => definition),
-      }),
-      agentInstanceService: createInstanceService({
-        getAgentMetadata: vi.fn(async () =>
-          agentInstance({
-            agentDefId: 'different-definition',
-            agentFrameworkConfig: {
-              prompts: [{ id: 'system', role: 'system', text: 'wrong prompt' }],
-              plugins: [],
-            },
-          })
-        ),
-      }),
-    });
-
-    expect(resolved?.agentFrameworkConfig?.prompts[0]?.text).toBe('definition prompt');
-  });
-
-  it('keeps an explicit persisted tool disablement in the effective next-turn configuration', async () => {
-    const definition = {
-      id: 'definition-1',
-      name: 'Assistant',
-      description: 'Base definition',
-      systemPrompt: '',
-      tools: ['todoWrite', 'tiddlywiki-plugin', 'mcpClient'],
-      plugins: [{ id: 'builtin:todo-write' }, { id: 'builtin:mcp-client' }],
-      version: '1',
-      agentFrameworkConfig: {
-        prompts: [],
-        plugins: [
-          { id: 'wiki-search-editor', toolId: 'wikiSearch', enabled: false },
-          { id: 'old-guide', toolId: 'tiddlywikiPlugin', enabled: true },
-          { id: 'todo-editor', toolId: 'todoWrite', enabled: false, todoWriteParam: { todoInjectionTargetId: 'custom-plan' } },
-        ],
-      },
-      agentTools: [
-        { toolId: 'wikiSearch', enabled: true, parameters: { wikiSearchParam: { sourceType: 'desktop' } } },
-        { toolId: 'todoWrite', enabled: true },
-        { toolId: 'tiddlywikiPlugin', enabled: true },
-      ],
-    };
-
-    const savedDefinition = structuredClone(definition);
-    const resolved = await resolveDesktopAgentDefinition({
-      agentId: 'conversation-1',
-      definitionId: definition.id,
-      agentDefinitionService: createDefinitionService({
-        getAgentDef: vi.fn(async () => definition),
-      }),
-      agentInstanceService: createInstanceService({
-        getAgentMetadata: vi.fn(async () => agentInstance({ agentDefId: definition.id })),
-      }),
-    });
-
-    expect(resolved?.agentFrameworkConfig?.plugins?.find(plugin => plugin.toolId === 'wikiSearch')).toMatchObject({
-      enabled: false,
-      wikiSearchParam: { sourceType: 'desktop' },
-    });
-    expect(resolved?.agentTools).toEqual([]);
-    expect(resolved?.tools).toEqual(['mcpClient']);
-    expect(resolved).toMatchObject({ plugins: [{ id: 'builtin:mcp-client' }] });
-    expect(resolved?.agentFrameworkConfig?.plugins?.find(plugin => plugin.toolId === 'todoWrite')).toBeUndefined();
-    expect(resolved?.agentFrameworkConfig?.plugins?.find(plugin => plugin.toolId === 'tiddlywikiPlugin')).toBeUndefined();
-    expect(definition).toEqual(savedDefinition);
-  });
-
-  it('uses the per-turn conversation identity supplied by a shared Core runtime', async () => {
-    const definition: AgentDefinition = {
-      id: 'definition-1',
-      name: 'Assistant',
-      description: 'Base definition',
-      systemPrompt: '',
-      tools: [],
-      version: '1',
-    };
-    const getAgentMetadata = vi.fn(async (agentId: string) => agentInstance({ id: agentId }));
-    const resolver = createDesktopAgentDefinitionResolver({
-      fallbackAgentId: '__memeloop_runtime__',
-      agentDefinitionService: createDefinitionService({
-        getAgentDef: vi.fn(async () => definition),
-      }),
-      agentInstanceService: createInstanceService({ getAgentMetadata }),
-    });
-
-    await resolver(definition.id, { conversationId: 'real-conversation' });
-
-    expect(getAgentMetadata).toHaveBeenCalledWith('real-conversation');
-  });
-});
-
-function agentInstance(overrides: Partial<AgentRuntimeView>): AgentRuntimeView {
-  return {
-    id: 'conversation-1',
-    agentDefId: 'definition-1',
-    name: 'Conversation',
-    status: { state: 'working', modified: new Date(0) },
+function fixture(base: Partial<AgentDefinition> = {}, local: Partial<AgentRuntimeView> = {}, format?: 'wikitext') {
+  const definition: AgentDefinition = {
+    id: 'assistant',
+    name: 'Assistant',
+    description: '',
+    workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+    contributions: {
+      prompts: [{ id: 'system', text: 'base' }],
+      settings: { count: 1, enabled: true },
+      promptTrees: { context: [{ id: 'context' }], notes: [{ id: 'notes' }] },
+    },
+    workflowInputs: { scope: 'base', locale: 'en' },
+    modelConfig: { providerId: 'provider', modelId: 'base' },
+    ...base,
+  };
+  const instance: AgentRuntimeView = {
+    id: 'chat',
+    agentDefId: definition.id,
     created: new Date(0),
+    status: { state: 'idle' },
     closed: false,
     volatile: false,
     preview: false,
-    ...overrides,
+    ...local,
   };
+  const getAgentMetadata = vi.fn(async () => instance);
+  const getAgentDef = vi.fn(async () => definition);
+  const resolve = createDesktopAgentDefinitionResolver({
+    fallbackAgentId: 'fallback',
+    agentDefinitionService: { getAgentDef } as unknown as IAgentDefinitionService,
+    agentInstanceService: { getAgentMetadata } as unknown as IAgentInstanceService,
+    ...(format && { getMessageFormat: () => format }),
+  });
+  return { definition, instance, getAgentMetadata, getAgentDef, read: () => resolve(definition.id, { conversationId: instance.id }) };
 }
 
-describe('image tool model assignment availability', () => {
-  it('preserves image declarations for Core request capability resolution', async () => {
-    const definition: AgentDefinition = {
-      id: 'definition',
+describe('Desktop Persona resolution', () => {
+  it('inherits by key, treats empty trees as intentional and keeps host fields out of the script projection', async () => {
+    const f = fixture({}, {
+      contributions: { prompts: [], settings: { enabled: false }, promptTrees: { notes: [] } },
+      workflowInputs: { scope: 'local' },
+    });
+    const resolved = await f.read();
+    expect(resolved?.contributions).toEqual({
+      prompts: [],
+      settings: { count: 1, enabled: false },
+      promptTrees: { context: [{ id: 'context' }], notes: [] },
+    });
+    expect(resolved?.workflowInputs).toEqual({ scope: 'local', locale: 'en' });
+    expect(toPersona(resolved!)).toEqual({
+      id: 'assistant',
       name: 'Assistant',
       description: '',
-      systemPrompt: '',
-      version: '1',
-      tools: ['generateImage', 'updateAvatar'],
-      agentFrameworkConfig: { prompts: [], plugins: [{ id: 'image', toolId: 'generateImage' }] },
-    };
-    const resolve = createDesktopAgentDefinitionResolver({
-      fallbackAgentId: 'conversation',
-      agentDefinitionService: createDefinitionService({ getAgentDef: vi.fn(async () => definition) }),
-      agentInstanceService: createInstanceService({ getAgentMetadata: vi.fn(async () => undefined) }),
+      workflow: f.definition.workflow,
+      contributions: resolved?.contributions,
     });
-    const resolved = await resolve('definition');
-    expect(resolved?.tools).toEqual(['generateImage', 'updateAvatar']);
-    expect(resolved?.agentFrameworkConfig?.plugins).toEqual([{ id: 'image', toolId: 'generateImage' }]);
-    expect(definition.tools).toEqual(['generateImage', 'updateAvatar']);
+    expect(f.definition.contributions?.prompts).toHaveLength(1);
+  });
+
+  it('re-reads the actual conversation every turn and appends formatting without mutating either input', async () => {
+    const f = fixture({}, { contributions: { settings: { count: 2 } } }, 'wikitext');
+    const first = await f.read();
+    f.instance.contributions = { prompts: [{ id: 'local', text: 'new' }] };
+    f.instance.modelConfig = { providerId: 'provider', modelId: 'new' };
+    const second = await f.read();
+    expect(f.getAgentMetadata).toHaveBeenCalledWith('chat');
+    expect(f.getAgentDef).toHaveBeenCalledWith('assistant', 'chat');
+    expect(first?.contributions?.prompts?.map(node => node.id)).toEqual(['system', 'tidgi-message-format']);
+    expect(second?.contributions?.prompts?.map(node => node.id)).toEqual(['local', 'tidgi-message-format']);
+    expect(second?.modelConfig).toEqual(f.instance.modelConfig);
+    expect(f.instance.contributions.prompts).toHaveLength(1);
+    expect(f.definition.contributions?.prompts).toHaveLength(1);
+  });
+
+  it('ignores overrides from another definition and rejects a closed conversation', async () => {
+    const f = fixture({}, {
+      agentDefId: 'another',
+      contributions: { prompts: [] },
+      workflowInputs: { secret: 'local' },
+      toolPolicy: { allowedTools: [] },
+      modelConfig: { providerId: 'wrong', modelId: 'wrong' },
+    });
+    const resolved = await f.read();
+    expect(resolved).toMatchObject(f.definition);
+    expect(resolved?.workflowInputs).toEqual(f.definition.workflowInputs);
+    expect(resolved?.toolPolicy?.allowedTools).toContain('wikiSearch');
+    f.instance.closed = true;
+    expect(await f.read()).toBeNull();
+  });
+
+  it('keeps host exclusions and approval constraints even when a session tries to grant access', async () => {
+    const f = fixture({
+      toolPolicy: {
+        allowedTools: ['git', 'wikiSearch', 'zxScript'],
+        disabledTools: ['git'],
+        options: { wikiSearch: { approval: { mode: 'confirm' }, limit: 10 }, zxScript: { approval: { denyPatterns: ['blocked'] } } },
+      },
+    }, {
+      toolPolicy: {
+        allowedTools: ['git', 'wikiSearch', 'zxScript', 'other'],
+        disabledTools: [],
+        options: { wikiSearch: { approval: { mode: 'auto' }, hint: 'local' }, zxScript: { approval: { mode: 'auto', allowPatterns: ['*'] } } },
+      },
+    });
+    const policy = (await f.read())?.toolPolicy;
+    expect(policy?.allowedTools).toEqual(['wikiSearch', 'zxScript']);
+    expect(policy?.disabledTools).toEqual(['git']);
+    expect(policy?.options?.wikiSearch).toMatchObject({ approval: { mode: 'confirm' }, limit: 10, hint: 'local' });
+    expect(policy?.options?.zxScript.approval).toEqual({ mode: 'confirm', denyPatterns: ['blocked'] });
+  });
+
+  it('preserves image selection and narrows volatile previews even with an explicit empty selection', async () => {
+    const allowedTools = ['generateImage', 'updateAvatar'];
+    const f = fixture({ toolPolicy: { allowedTools } });
+    expect((await f.read())?.toolPolicy?.allowedTools).toEqual(allowedTools);
+    f.instance.volatile = true;
+    f.instance.toolPolicy = { allowedTools: [] };
+    const policy = (await f.read())?.toolPolicy;
+    expect(policy?.allowedTools).toEqual([]);
+    expect(policy?.options).toEqual({});
+    expect(policy?.disabledTools).toEqual(expect.arrayContaining([CONVERSATION_SEND_TOOL_ID, CONVERSATION_READ_TOOL_ID]));
+    expect(f.definition.toolPolicy?.allowedTools).toEqual(allowedTools);
+  });
+
+  it('does not grant tools through stale parameters or a selection outside the host allowlist', async () => {
+    const options = { editTiddler: {}, wikiSearch: { sourceType: 'wiki' } };
+    const f = fixture({ toolPolicy: { allowedTools: ['wikiSearch'], options } }, {
+      toolPolicy: { allowedTools: ['editTiddler', 'wikiSearch'], disabledTools: [], options },
+    });
+    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: ['wikiSearch'], options: { wikiSearch: options.wikiSearch } });
+    expect((await f.read())?.toolPolicy?.options).not.toHaveProperty('editTiddler');
+    f.definition.toolPolicy = { allowedTools: [], options };
+    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: [], options: {} });
   });
 });

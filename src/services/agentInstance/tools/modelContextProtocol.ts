@@ -18,7 +18,7 @@ import type { IPreferenceService } from '@services/preferences/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
 import { assertPortableLlmJsonValue, type PortableLlmJsonValue, type ToolExecutionResult } from 'memeloop';
 import { z } from 'zod/v4';
-import { defineDesktopTool } from './defineToolDefinition';
+import { approveDirectToolCall, defineDesktopTool } from './defineToolDefinition';
 
 const DEFAULT_SETUP_SECONDS = 30;
 // SDK v1 always starts a timer (60s if omitted). Zero and Infinity both fire
@@ -57,11 +57,6 @@ export const ModelContextProtocolParameterSchema = z.object({
     title: t('Schema.MCP.ToolTimeoutSecondTitle'),
     description: t('Schema.MCP.ToolTimeoutSecond'),
   }),
-  /** Position for tool list injection */
-  toolListPosition: z.object({
-    targetId: z.string().meta({ title: t('Schema.Common.ToolListPosition.TargetIdTitle'), description: t('Schema.Common.ToolListPosition.TargetId') }),
-    position: z.enum(['before', 'after']).meta({ title: t('Schema.Common.ToolListPosition.PositionTitle'), description: t('Schema.Common.ToolListPosition.Position') }),
-  }).optional().meta({ title: t('Schema.Common.ToolListPositionTitle'), description: t('Schema.Common.ToolListPosition.Description') }),
   toolResultDuration: z.number().optional().default(1).meta({ title: 'Tool result duration', description: 'Rounds MCP tool results stay in context' }),
 }).meta({
   title: t('Schema.MCP.Title'),
@@ -295,13 +290,13 @@ export const mcpDefinition = defineDesktopTool({
   configSchema: ModelContextProtocolParameterSchema,
   // No static llmToolSchemas — MCP tools are dynamic
 
-  async onProcessPrompts({ config, agentFrameworkContext, registerModelTool }) {
-    const agentId = agentFrameworkContext?.agent?.id;
-    const signal = agentFrameworkContext?.operationSignal;
+  async onProcessPrompts({ config, workflowContext, registerModelTool }) {
+    const agentId = workflowContext?.agent?.id;
+    const signal = workflowContext?.operationSignal;
     if (!agentId || signal?.aborted) return;
     const connection = await resolveMCPHostConnection(
       config,
-      agentFrameworkContext.agent.agentDefId,
+      workflowContext.agent.agentDefId,
       () => container.get<IPreferenceService>(serviceIdentifier.Preference),
     );
     if (!connection) {
@@ -330,33 +325,38 @@ export const mcpDefinition = defineDesktopTool({
     for (const tool of createMCPModelToolDefinitions(state.tools)) registerModelTool(tool, { scriptCallable: true });
   },
 
-  async onResponseComplete({ config, toolCall, addToolResult, agentFrameworkContext, hooks, requestId, yieldToSelf }) {
-    if (!toolCall || !toolCall.found || !toolCall.toolId.startsWith('mcp-')) return;
+  async onResponseComplete(context) {
+    const { config, toolCall, addToolResult, workflowContext, hooks, requestId, yieldToSelf } = context;
+    if (!config || !toolCall?.found || !toolCall.toolId.startsWith('mcp-')) return;
 
-    const signal = agentFrameworkContext.operationSignal;
+    const signal = workflowContext.operationSignal;
     if (signal?.aborted) return;
-    const agentId = agentFrameworkContext.agent.id;
+    const agentId = workflowContext.agent.id;
     const mcpToolName = toolCall.toolId.replace(/^mcp-/, '');
+    const connection = clientStates.get(agentId);
+    const parameters = structuredClone(toolCall.parameters ?? {});
+    if (context.toolConfig?.approval && !await approveDirectToolCall(context, parameters)) return;
 
-    logger.debug('Executing MCP tool', { agentId, mcpToolName });
-
-    const timeoutMs = config && toolTimeoutMs(config, agentFrameworkContext.agent.agentDefId);
-    const result = await callMCPTool(agentId, mcpToolName, toolCall.parameters ?? {}, signal, timeoutMs);
+    // Never transfer a pending approval to a newly connected server.
+    const timeoutMs = toolTimeoutMs(config, workflowContext.agent.agentDefId);
+    const result = connection === clientStates.get(agentId)
+      ? await callMCPTool(agentId, mcpToolName, parameters, signal, timeoutMs)
+      : { success: false, error: 'MCP connection changed during approval.' };
     if (!result || signal?.aborted) return;
 
     addToolResult({
       toolName: toolCall.toolId,
-      parameters: toolCall.parameters ?? {},
+      parameters,
       result: result.success ? (result.data ?? 'Success') : (result.error ?? 'Unknown error'),
       isError: !result.success,
-      duration: 1,
+      duration: config.toolResultDuration,
     });
 
     // Signal tool execution
     await hooks.toolExecuted.promise({
-      agentFrameworkContext,
+      workflowContext,
       toolResult: result,
-      toolInfo: { toolId: toolCall.toolId, parameters: toolCall.parameters ?? {}, originalText: toolCall.originalText },
+      toolInfo: { toolId: toolCall.toolId, parameters, originalText: toolCall.originalText },
       requestId,
     });
     if (!signal?.aborted) yieldToSelf();

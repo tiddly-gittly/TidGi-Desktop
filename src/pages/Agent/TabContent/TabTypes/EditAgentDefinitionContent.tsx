@@ -1,15 +1,16 @@
 import { Box, Button, CircularProgress, Container, Divider, TextField, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import type { RJSFSchema } from '@rjsf/utils';
-import { workflowHost } from '@services/agentDefinition/defaults';
-import { type AgentDefinition, type AgentFrameworkConfig } from 'memeloop';
+import type { DesktopAgentConfig } from '@services/agentInstance/interface';
+import type { AgentDefinition } from 'memeloop';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DesktopAgentChatTab } from '../../adapters';
+import { useConversationToolGroups } from '../../adapters/hooks/useConversationToolGroups';
 import { PromptEditor } from '../../components/PromptEditor';
+import { personaConfig } from '../../personaConfig';
 import type { IEditAgentDefinitionTab } from '../../types/tab';
 import { TabState, TabType } from '../../types/tab';
-import { createEditableAgentFrameworkConfig } from './agentDefinitionFrameworkConfig';
 import { createAgentDefinitionSaveQueue } from './agentDefinitionSaveQueue';
 import { AgentLoopScriptEditor } from './AgentLoopScriptEditor';
 import { ScheduledWakeupEditor } from './ScheduledWakeupEditor';
@@ -64,6 +65,7 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
   const [agentDefinition, setAgentDefinition] = useState<AgentDefinition | null>(null);
   const [agentName, setAgentName] = useState('');
   const [previewAgentId, setPreviewAgentId] = useState<string | null>(null);
+  const previewTools = useConversationToolGroups(previewAgentId ?? undefined, tab.agentDefId);
   const [isLoading, setIsLoading] = useState(false);
   const previewTabId = `preview-${tab.agentDefId}`;
   const [isSaving, setIsSaving] = useState(false);
@@ -74,8 +76,8 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
   const pendingSaveCountReference = useRef(0);
   // An autosave must never write an older workflow over an explicitly approved script.
   const [agentDefinitionSaveQueue] = useState(() =>
-    createAgentDefinitionSaveQueue(async ({ id, name, description, agentFrameworkConfig }) =>
-      await window.service.agentDefinition.updateAgentDef({ id, name, description, agentFrameworkConfig })
+    createAgentDefinitionSaveQueue(async definition =>
+      await window.service.agentDefinition.updateAgentDef({ id: definition.id, name: definition.name, description: definition.description, ...personaConfig(definition) })
     )
   );
   const saveAgentDefinition = useCallback(async (
@@ -94,8 +96,8 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
     }
   }, [agentDefinitionSaveQueue]);
 
-  const editableAgentFrameworkConfig = useMemo(
-    () => agentDefinition ? createEditableAgentFrameworkConfig(agentDefinition) : undefined,
+  const editableConfig = useMemo(
+    () => agentDefinition ? personaConfig(agentDefinition) : undefined,
     [agentDefinition],
   );
 
@@ -124,25 +126,22 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
     void loadAgentDefinition();
   }, [tab.agentDefId]);
 
-  const schemaLoopId = agentDefinition ? workflowHost(agentDefinition) : undefined;
+  const definitionId = agentDefinition?.id;
   useEffect(() => {
     const loadSchema = async () => {
-      if (!schemaLoopId) return;
+      if (!definitionId) return;
 
       try {
-        const schema = await window.service.agentInstance.getFrameworkConfigSchema(schemaLoopId);
+        const schema = await window.service.agentInstance.getPersonaContributionsSchema();
         setPromptSchema(schema);
       } catch (error) {
-        void window.service.native.log('error', 'EditAgentDefinitionContent: Failed to load framework config schema', {
-          error,
-          loopId: schemaLoopId,
-        });
-        console.error('Failed to load framework config schema:', error);
+        void window.service.native.log('error', 'EditAgentDefinitionContent: Failed to load persona schema', { error, definitionId });
+        setPromptSchema({});
       }
     };
 
     void loadSchema();
-  }, [schemaLoopId]);
+  }, [definitionId]);
 
   // Auto-save after edits settle. Cleanup is essential: a stale save must not
   // overwrite a newer prompt configuration after the preview has been created.
@@ -246,14 +245,14 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
     setAgentDefinition(previous => previous ? { ...previous, description } : null);
   }, []);
 
-  const handlePromptConfigChange = useCallback((formData: AgentFrameworkConfig) => {
+  const handlePromptConfigChange = useCallback((formData: DesktopAgentConfig) => {
     setAgentDefinition(
       previous => {
         if (!previous) return null;
 
         return {
           ...previous,
-          agentFrameworkConfig: formData,
+          ...formData,
         };
       },
     );
@@ -395,13 +394,13 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
             {t('EditAgent.EditPromptDescription')}
           </Typography>
 
-          {promptSchema && editableAgentFrameworkConfig
+          {promptSchema && editableConfig
             ? (
               <Box sx={{ mt: 2 }} data-testid='edit-agent-prompt-form'>
                 <PromptEditor
                   schema={promptSchema}
-                  config={editableAgentFrameworkConfig}
-                  definition={agentDefinition}
+                  config={editableConfig}
+                  toolCatalog={previewTools ?? undefined}
                   onChange={handlePromptConfigChange}
                 />
               </Box>
@@ -430,7 +429,7 @@ export const EditAgentDefinitionContent: React.FC<EditAgentDefinitionContentProp
               const saved = await saveAgentDefinition(agentDefinition, async ({ id }) => await window.service.agentDefinition.saveAgentLoopScript({ id, source, metadata }));
               setAgentDefinition(current =>
                 current?.id === saved.id
-                  ? { ...current, loopId: saved.loopId, scriptReference: saved.scriptReference, metadata: saved.metadata }
+                  ? { ...current, workflow: saved.workflow, metadata: saved.metadata }
                   : current
               );
             }}

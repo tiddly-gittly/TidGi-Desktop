@@ -18,8 +18,6 @@ export interface AgentLoopScriptInput {
   id: string;
   source: string;
   metadata?: Record<string, unknown>;
-  /** Compatibility with callers that still specify the host for an inline script. */
-  loopId?: string;
 }
 
 export interface WikiWorkflowInfo {
@@ -30,7 +28,6 @@ export interface WikiWorkflowInfo {
   title: string;
   entry: string;
   metadataTitle?: string;
-  loopId: 'agent-tool-loop' | 'agent-agent-loop';
   digest: string;
   version?: string;
   description?: string;

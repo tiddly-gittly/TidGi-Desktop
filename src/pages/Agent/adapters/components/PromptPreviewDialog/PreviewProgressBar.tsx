@@ -23,7 +23,7 @@ export const PreviewProgressBar: React.FC<PreviewProgressBarProps> = ({ show, st
     progress,
     currentStep,
     currentStepDisplay,
-    currentPlugin,
+    currentTool,
     loading,
   } = state;
 
@@ -61,13 +61,13 @@ export const PreviewProgressBar: React.FC<PreviewProgressBarProps> = ({ show, st
           }}
         >
           {t(stepTranslationKey(currentStep), {
-            plugin: currentPlugin ?? t('Prompt.Progress.UnknownTool'),
+            tool: currentTool ?? t('Prompt.Progress.UnknownTool'),
           })}
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          {currentPlugin && (
+          {currentTool && (
             <Chip
-              label={currentPlugin}
+              label={currentTool}
               size='small'
               variant='outlined'
               color='primary'
@@ -120,7 +120,7 @@ const STEP_TRANSLATION_KEYS: Record<PromptPreviewDialogState['currentStep'], str
   idle: 'Prompt.Progress.Starting',
   starting: 'Prompt.Progress.Starting',
   preparing: 'Prompt.Progress.Starting',
-  plugin: 'Prompt.Progress.ProcessingTool',
+  tool: 'Prompt.Progress.ProcessingTool',
   flatten: 'Prompt.Progress.Flattening',
   finalize: 'Prompt.Progress.Finalizing',
   completing: 'Prompt.Progress.Completing',

@@ -1,6 +1,5 @@
 // @vitest-environment node
 import 'reflect-metadata';
-import { mergeDesktopAgentToolsIntoFrameworkConfig } from '@services/agentDefinition/frameworkConfig';
 import { container } from '@services/container';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
 import {
@@ -25,7 +24,7 @@ import { appendLocalConversationEvent } from '../conversationEventStore';
 import { hydrateConversationIdentity } from '../conversationIdentity';
 import { getConversationMeta } from '../conversationListQueries';
 import * as conversationTitle from '../conversationTitle';
-import { publishLegacyToolSelections } from '../conversationToolSelection';
+import { conversationToolSelection } from '../conversationToolSelection';
 import { AgentInstanceService } from '../index';
 import { MemeLoopDesktopToolRegistry } from '../runtime/toolRegistry';
 
@@ -59,8 +58,6 @@ async function fixture({ title = 'Task', withQuestion = true } = {}) {
     id: 'definition',
     name: 'Definition',
     description: '',
-    systemPrompt: '',
-    tools: [],
     version: '1',
     createdAt: new Date(0),
     updatedAt: new Date(0),
@@ -175,19 +172,15 @@ it('preserves the selected host independently of metadata author and later title
   expect(await hydrateConversationIdentity(db, 'conversation')).toEqual({ executionPeerId: 'mac' });
 });
 
-it('backfills a legacy selection once without publishing the prompt or rewriting local settings', async () => {
-  const { db } = await fixture();
-  const agentFrameworkConfig = { disabledTools: ['wikiSearch', 'git'], prompts: [{ id: 'system', text: 'local only' }], plugins: [] };
-  await db.getRepository(AgentInstanceEntity).update('conversation', { agentFrameworkConfig });
-  const events = db.getRepository(ConversationEventEntity);
-  const previous = await events.count();
-  await publishLegacyToolSelections(db, 'desktop');
-  await publishLegacyToolSelections(db, 'desktop');
-  expect(await events.count()).toBe(previous + 1);
-  const event = await events.findOneByOrFail({ conversationId: 'conversation', originNodeId: 'desktop', originSequence: 3 });
-  expect(JSON.parse(event.eventJson)).toMatchObject({ kind: 'metadataPatch', patch: { disabledTools: ['git', 'wikiSearch'] } });
-  expect(event.eventJson).not.toContain('local only');
-  expect((await db.getRepository(AgentInstanceEntity).findOneByOrFail({ id: 'conversation' })).agentFrameworkConfig).toEqual(agentFrameworkConfig);
+it('distinguishes an absent selection from an explicit clear and canonicalizes IDs', async () => {
+  expect(conversationToolSelection({})).toBeUndefined();
+  expect(conversationToolSelection({ disabledTools: [] })).toEqual([]);
+  expect(conversationToolSelection({ disabledTools: ['wikiSearch', 'git', 'git'] })).toEqual(['git', 'wikiSearch']);
+  expect(() => conversationToolSelection({ disabledTools: [''] })).toThrow();
+  const { service } = await fixture();
+  await service.updateAgent('conversation', { toolPolicy: { disabledTools: ['git'] } });
+  await service.updateAgent('conversation', { toolPolicy: { disabledTools: [] } });
+  expect((await service.getConversationMeta('conversation'))?.disabledTools).toEqual([]);
 });
 
 it('asks the selected executor for tool groups without transmitting local prompts or settings', async () => {
@@ -199,17 +192,44 @@ it('asks the selected executor for tool groups without transmitting local prompt
   expect(sendRpc).toHaveBeenCalledWith('mwc', 'memeloop.chat.getConversationToolGroups', { conversationId: 'conversation' });
 });
 
+it('projects only registered call names and scopes remote metadata to advertised groups', async () => {
+  const { service } = await fixture();
+  const groups = ['wikiSearch', 'wiki-search', 'git', 'todoWrite', 'updateConversationIdentity'];
+  Object.assign(service, { memeLoopRuntime: { getCoreRuntime: async () => ({ getConversationToolGroups: async () => groups }) } });
+  const registry = new MemeLoopDesktopToolRegistry();
+  try {
+    const local = await service.getConversationToolGroups('conversation');
+    expect(local).toMatchObject({ remote: false, groups });
+    expect(local.callsByGroup?.wikiSearch).toEqual(registry.getToolCallNames('wikiSearch'));
+    expect(local.callsByGroup?.git).toEqual(registry.getToolCallNames('git'));
+    expect(local.callsByGroup).not.toHaveProperty('updateConversationIdentity');
+    const remoteGroups = ['git', 'wiki-search', 'todoWrite'];
+    Object.assign(service, { deviceNetworkService: { getLocalIdentity: async () => ({ peerId: 'desktop' }), sendRpc: async () => ({ groups: remoteGroups }) } });
+    await service.setConversationExecutionPeer('conversation', 'mwc');
+    expect(await service.getConversationToolGroups('conversation')).toEqual({
+      remote: true,
+      groups: remoteGroups,
+      callsByGroup: { git: registry.getToolCallNames('git') },
+    });
+  } finally {
+    registry.dispose();
+  }
+});
+
 it('publishes only tool IDs, preserves the selection across prompt edits and honors a remote clear', async () => {
   const { db, service } = await fixture();
-  const config = { disabledTools: ['wikiSearch', 'git'], prompts: [{ id: 'local', text: 'private draft' }], plugins: [] };
-  await service.updateAgent('conversation', { agentFrameworkConfig: config });
-  await service.updateAgent('conversation', { agentFrameworkConfig: { ...config, prompts: [] } });
+  const options = { git: { approval: { mode: 'confirm' } } };
+  const toolPolicy = { disabledTools: ['wikiSearch', 'git'], options };
+  const workflowInputs = { folder: 'private folder' };
+  await service.updateAgent('conversation', { contributions: { prompts: [{ id: 'local', text: 'private draft' }] }, toolPolicy, workflowInputs });
+  await service.updateAgent('conversation', { contributions: { prompts: [] }, toolPolicy });
   const events = await service.getConversationEventPage('conversation', {
     limit: 10,
     ranges: [{ originNodeId: 'desktop', fromExclusive: 2, toInclusive: 4 }],
   });
   expect(events.items.map(event => event.kind === 'metadataPatch' && event.patch)).toEqual([{ disabledTools: ['git', 'wikiSearch'] }]);
-  expect((await service.getAgentMetadata('conversation'))?.disabledTools).toEqual(['git', 'wikiSearch']);
+  expect((await service.getAgentMetadata('conversation'))?.toolPolicy?.disabledTools).toEqual(['git', 'wikiSearch']);
+  expect(await service.getConversationMeta('conversation')).not.toHaveProperty('instanceDelta');
   await appendLocalConversationEvent(db, {
     kind: 'metadataPatch',
     eventId: 'clear',
@@ -218,10 +238,9 @@ it('publishes only tool IDs, preserves the selection across prompt edits and hon
     timestamp: 5,
     patch: { disabledTools: [] },
   });
-  await publishLegacyToolSelections(db, 'desktop');
   expect((await getConversationMeta(db, 'desktop', 'conversation'))?.disabledTools).toEqual([]);
   const current = await service.getAgentMetadata('conversation');
-  expect(mergeDesktopAgentToolsIntoFrameworkConfig(current?.agentFrameworkConfig, [], current?.disabledTools).disabledTools).toEqual([]);
+  expect(current).toMatchObject({ contributions: { prompts: [] }, toolPolicy: { disabledTools: [], options }, workflowInputs });
 });
 
 it('leaves the opening title and algorithmic avatar alone on follow-ups, then regenerates only on request', async () => {
@@ -339,16 +358,14 @@ it('runs updateConversationIdentity from runToolScript in the current conversati
   const { service, external } = await fixture({ title: 'Definition', withQuestion: false });
   vi.spyOn(container, 'get').mockReturnValue(service);
   const tools = new MemeLoopDesktopToolRegistry();
-  const agentTools = [{ toolId: 'updateConversationIdentity', parameters: { updateConversationIdentityParam: {} } }];
   const definition: AgentDefinition = {
     id: 'definition',
     name: 'Definition',
     description: 'Conversation identity test',
     version: '1',
-    systemPrompt: 'Test',
-    tools: [],
-    agentTools,
-    agentFrameworkConfig: mergeDesktopAgentToolsIntoFrameworkConfig(undefined, agentTools),
+    workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+    contributions: { prompts: [{ id: 'system', role: 'system', text: 'Test' }] },
+    toolPolicy: { allowedTools: ['updateConversationIdentity'], options: { updateConversationIdentity: {} } },
   };
   vi.spyOn(service, 'getAgentDefinition').mockResolvedValue(definition);
   const requests: PortableLlmRequest[] = [];

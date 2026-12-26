@@ -2,7 +2,6 @@
 import 'reflect-metadata';
 
 import {
-  type AgentFrameworkContext,
   type AgentLoopInput,
   type AgentRunRecord,
   assertAtomicAgentRetryStoreConformance,
@@ -15,6 +14,7 @@ import {
   createMemeLoopRuntime,
   type MemeLoopRunState,
   type MemeLoopRuntime,
+  type WorkflowContext,
 } from 'memeloop';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -69,8 +69,8 @@ const ATOMIC_RETRY_ENTITIES = [
 ] as const;
 
 function createRuntimeContext(
-  runAgentToolLoop: NonNullable<AgentFrameworkContext['runAgentToolLoop']>,
-): AgentFrameworkContext & { storage: IAgentInstanceService } {
+  runAgentToolLoop: NonNullable<WorkflowContext['runAgentToolLoop']>,
+): WorkflowContext & { storage: IAgentInstanceService } {
   let sequence = 0;
   const messages = new Map<string, ChatMessage>();
   const storage = createInstanceService({
@@ -419,8 +419,6 @@ describe('DesktopAgentRunStateStore atomic retry', () => {
       id: 'definition-atomic-retry',
       name: 'Atomic retry',
       description: '',
-      systemPrompt: '',
-      tools: [],
       version: '1.0.0',
       revision: 0,
       totalMessages: 0,

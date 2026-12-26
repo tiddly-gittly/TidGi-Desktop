@@ -12,11 +12,11 @@ export async function seedDesktopCapabilityConversations(world: ApplicationWorld
       ...original,
       id: 'e2e-desktop-capabilities',
       name: 'Desktop capability fixture',
-      agentTools: [...(original.agentTools ?? []).filter(tool => tool.toolId !== 'spawnAgent'), {
-        toolId: 'spawnAgent',
-        enabled: true,
-        parameters: { spawnAgentParam: { toolListPosition: { targetId: 'builtin-system', position: 'after' } } },
-      }],
+      toolPolicy: {
+        ...original.toolPolicy,
+        ...(original.toolPolicy?.allowedTools && { allowedTools: [...new Set([...original.toolPolicy.allowedTools, 'spawnAgent'])] }),
+        disabledTools: original.toolPolicy?.disabledTools?.filter(id => id !== 'spawnAgent'),
+      },
     });
     const source = await window.service.agentInstance.createAgent(definition.id);
     await window.service.agentInstance.updateAgent(source.id, { name: 'Capability Source' });

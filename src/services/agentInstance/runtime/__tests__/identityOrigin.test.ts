@@ -44,8 +44,6 @@ function agent(): AgentInstanceModel {
     status: { state: 'working', modified: new Date(0) },
     created: new Date(0),
     description: '',
-    systemPrompt: '',
-    tools: [],
     version: '1',
   };
 }
@@ -179,7 +177,7 @@ describe('Desktop message origin identity', () => {
       originNodeId: 'desktop',
       originClock: 0,
       definitionId: 'definition-1',
-      instanceDelta: { systemPrompt: 'custom' },
+      instanceDelta: { modelConfig: { providerId: 'test', modelId: 'custom' } },
       isUserInitiated: true,
     });
     await storage.saveAgentInstance({
@@ -189,7 +187,7 @@ describe('Desktop message origin identity', () => {
       conversationId: 'conversation-1',
       createdAt: 1,
       updatedAt: 2,
-      definitionDelta: { systemPrompt: 'custom' },
+      definitionDelta: { modelConfig: { providerId: 'test', modelId: 'custom' } },
     });
 
     expect(appendLocalConversationEvent).toHaveBeenCalledTimes(2);
@@ -201,7 +199,7 @@ describe('Desktop message origin identity', () => {
         originNodeId: 'desktop',
         patch: expect.objectContaining({
           definitionId: 'definition-1',
-          instanceDelta: { systemPrompt: 'custom' },
+          instanceDelta: { modelConfig: { providerId: 'test', modelId: 'custom' } },
           title: 'Conversation',
         }),
       }),
@@ -214,7 +212,7 @@ describe('Desktop message origin identity', () => {
         timestamp: 2,
         patch: {
           definitionId: 'definition-1',
-          instanceDelta: { systemPrompt: 'custom' },
+          instanceDelta: { modelConfig: { providerId: 'test', modelId: 'custom' } },
         },
       }),
     );

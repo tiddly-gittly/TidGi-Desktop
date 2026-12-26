@@ -1,7 +1,7 @@
 import { WikiChannel } from '@/constants/channels';
 import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
-import type { AgentFrameworkContext, WorkflowSettings } from 'memeloop';
+import type { WorkflowContext, WorkflowSettings } from 'memeloop';
 import { writableKnowledgeWorkspace } from '../workflowSettings';
 
 /** A narrow, versioned note port. Never fall back to the active/default wiki. */
@@ -9,7 +9,7 @@ export function createWorkflowKnowledge(options: {
   authorize: (conversationId: string) => Promise<WorkflowSettings | undefined>;
   workspaces: Pick<IWorkspaceService, 'get'>;
   wiki: Pick<IWikiService, 'wikiOperationInServer'>;
-}): NonNullable<AgentFrameworkContext['workflowKnowledge']> {
+}): NonNullable<WorkflowContext['workflowKnowledge']> {
   return {
     async writeAndRead({ conversationId, title, text, signal }) {
       signal?.throwIfAborted();

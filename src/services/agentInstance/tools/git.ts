@@ -14,21 +14,7 @@ import type { ToolExecutionResult } from 'memeloop';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
 
-export const GitToolParameterSchema = z.object({
-  toolListPosition: z.object({
-    targetId: z.string().meta({
-      title: t('Schema.Common.ToolListPosition.TargetIdTitle'),
-      description: t('Schema.Common.ToolListPosition.TargetId'),
-    }),
-    position: z.enum(['before', 'after', 'child']).default('child').meta({
-      title: t('Schema.Common.ToolListPosition.PositionTitle'),
-      description: t('Schema.Common.ToolListPosition.Position'),
-    }),
-  }).optional().meta({
-    title: t('Schema.Common.ToolListPositionTitle'),
-    description: t('Schema.Common.ToolListPosition.Description'),
-  }),
-}).meta({
+export const GitToolParameterSchema = z.object({}).meta({
   title: t('Schema.Git.Title'),
   description: t('Schema.Git.Description'),
 });
@@ -227,23 +213,10 @@ export const gitToolDefinition = defineDesktopTool({
     'git-read-file': GitReadFileToolSchema,
   },
 
-  onProcessPrompts({ config, injectToolList, toolConfig }) {
-    const toolListPosition = config.toolListPosition;
-    if (!toolListPosition?.targetId) return;
-
-    injectToolList({
-      targetId: toolListPosition.targetId,
-      position: toolListPosition.position || 'child',
-      caption: 'Git Tools',
-    });
-
-    logger.debug('Git tool list injected', { targetId: toolListPosition.targetId, toolId: toolConfig.id });
-  },
-
-  async onResponseComplete({ toolCall, executeToolCall, agentFrameworkContext }) {
+  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
     if (!toolCall) return;
     if (!toolCall.found) return;
-    if (agentFrameworkContext.operationSignal?.aborted) return;
+    if (workflowContext.operationSignal?.aborted) return;
 
     if (toolCall.toolId === 'git-log') {
       await executeToolCall('git-log', executeGitLog);

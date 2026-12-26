@@ -36,7 +36,7 @@ export function createDesktopPromptPreviewController(
       const peer = createAgentDeviceRpcClient({ peerId, createRequestId, sendRpc: sendDesktopDeviceRpc });
       return createDevicePromptPreviewEndpoint(peer, conversationId, createRequestId);
     },
-    prepareExecutionModelRequest: async (conversationId, _agentFrameworkConfig, callOptions) => {
+    prepareExecutionModelRequest: async (conversationId, _config, callOptions) => {
       const requestId = createRequestId();
       const cancel = () => {
         void bridge.cancelPromptPreview(requestId).catch(() => undefined);

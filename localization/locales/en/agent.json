@@ -548,9 +548,8 @@
     "FailedToClearAIConfig": "Failed to clear the selected AI model",
     "FailedToLoadProviderCatalog": "Failed to load the provider model catalog",
     "FailedToSaveModelParameters": "Failed to save model parameters",
-    "FailedToLoadFrameworkConfig": "Failed to load workflow settings",
-    "FailedToUpdateFrameworkConfig": "Failed to save workflow settings",
-    "FailedToClearFrameworkConfig": "Failed to clear workflow settings",
+    "FailedToLoadPersonaConfig": "Failed to load persona settings",
+    "FailedToUpdatePersonaConfig": "Failed to save persona settings",
     "FailedToSaveSettings": "Failed to save settings",
     "FailedToUpdateModel": "Failed to update model",
     "FailedToUpdateProviderStatus": "Failed to update provider status",
@@ -705,7 +704,7 @@
       "Finalizing": "Finalizing prompts…",
       "Flattening": "Flattening prompt tree…",
       "LivePreview": "⚡ Live preview — still loading and not yet final",
-      "ProcessingTool": "Processing tool: {{plugin}}",
+      "ProcessingTool": "Processing tool: {{tool}}",
       "Starting": "Starting…",
       "Timeout": "Preview timed out",
       "UnknownTool": "unknown"
@@ -811,6 +810,20 @@
     "InvalidJson": "Enter a valid JSON array of prompts, each with a non-empty id."
   },
   "PromptConfig": {
+    "Slot": "Prompt slot: {{slot}}",
+    "Role": "Role",
+    "AddPrompt": "Add prompt",
+    "AddGroup": "Add group",
+    "Group": "Group",
+    "InsertAfter": "Insert after",
+    "MoveUp": "Move up",
+    "MoveDown": "Move down",
+    "Enable": "Enable",
+    "Disable": "Disable",
+    "DeleteSubtree": "Delete subtree",
+    "Caption": "Caption",
+    "Text": "Text",
+    "Inline": "Inline",
     "AddItem": "Add project",
     "Collapse": "fold",
     "EmptyArray": "No items have been added yet. Click the button below to add your first item.",
@@ -818,7 +831,6 @@
     "ItemCount": "{{count}} items",
     "ItemIndex": "Item {{index}}",
     "Tabs": {
-      "Plugins": "plugin",
       "Prompts": "prompt",
       "Response": "response"
     },
@@ -871,7 +883,6 @@
       "IdTitle": "Agent ID",
       "PromptConfig": {
         "Description": "Prompt configuration",
-        "Plugins": "Plugin Configuration List",
         "Prompts": "Prompt Configuration List",
         "Response": "Response Configuration List",
         "Title": "Prompt Configuration"
@@ -882,27 +893,9 @@
       "ModelParameters": "Model parameter configuration",
       "ModelParametersTitle": "model parameters"
     },
-    "Common": {
-      "ToolListPosition": {
-        "Description": "Configuration for tool list insertion position in prompts",
-        "Position": "Insertion position relative to target",
-        "PositionTitle": "Position",
-        "TargetId": "ID of target element",
-        "TargetIdTitle": "Target ID"
-      },
-      "ToolListPositionTitle": "Tool List Position"
-    },
     "DefaultAgents": {
       "Description": "Default Agent Configuration List",
       "Title": "default intelligent agent"
-    },
-    "FullReplacement": {
-      "Description": "Complete replacement of parameter configuration",
-      "SourceType": "source type",
-      "SourceTypeTitle": "source type",
-      "TargetId": "Target Element ID",
-      "TargetIdTitle": "Target ID",
-      "Title": "Fully replace parameters"
     },
     "Git": {
       "Description": "Search Git commit logs and read specific file contents",
@@ -992,15 +985,6 @@
       "ProviderTitle": "provider",
       "Title": "model selection"
     },
-    "Plugin": {},
-    "Position": {
-      "Description": "Position Parameter Configuration",
-      "TargetId": "target element ID",
-      "TargetIdTitle": "Target ID",
-      "Title": "positional arguments",
-      "Type": "Location Type",
-      "TypeTitle": "Location Type"
-    },
     "Prompt": {
       "Caption": "brief description",
       "CaptionTitle": "description",
@@ -1034,20 +1018,6 @@
       "Id": "Unique identifier for response configuration, facilitating reference.",
       "IdTitle": "ID",
       "Title": "response"
-    },
-    "Tool": {
-      "Caption": "Brief description (for UI display.",
-      "CaptionTitle": "Title",
-      "Content": "Plugin content or description",
-      "ContentTitle": "content",
-      "Enabled": "Determine whether this text is incorporated into the final prompt.",
-      "EnabledTitle": "enable",
-      "ForbidOverrides": "Is it prohibited to override the parameters of this plugin at runtime?",
-      "ForbidOverridesTitle": "Do not overwrite",
-      "Id": "Plugin instance ID (unique within the same handler)",
-      "IdTitle": "Plugin instance ID",
-      "ToolId": "Select the type of tool to use",
-      "ToolIdTitle": "Tool Type"
     },
     "WikiOperation": {
       "Description": "Execute Tiddler operations (add, delete, or set text) in wiki workspaces",
@@ -1136,11 +1106,7 @@
       "ToolResultDurationTitle": "Tool Result Duration Rounds"
     },
     "WorkspacesList": {
-      "Description": "Inject the list of available Wiki workspaces into the prompt",
-      "Position": "Insertion position: 'before' means prepend, 'after' means append.",
-      "PositionTitle": "insertion position",
-      "TargetId": "The ID of the target prompt word, the list will be inserted relative to this prompt word.",
-      "TargetIdTitle": "Target ID",
+      "Description": "List available wiki workspaces on demand. Each entry contains an id and a name. Use the name as workspaceName in wiki tools.",
       "Title": "Workspace List"
     }
   },

@@ -1,6 +1,6 @@
 import type { IWikiService } from '@services/wiki/interface';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
-import type { ConversationTool } from 'memeloop';
+import type { ConversationTool, ToolPolicy } from 'memeloop';
 import { createHash } from 'node:crypto';
 import type { IAgentInstanceService } from '../interface';
 import type { WikiToolAccess, WikiToolConsent } from './consent';
@@ -10,6 +10,7 @@ export type ScopedTool = ConversationTool & { revision: string };
 
 export interface WikiToolServices {
   instances: Pick<IAgentInstanceService, 'getConversationWorkspace' | 'getAgentMetadata'>;
+  getToolPolicy: (conversationId: string) => Promise<ToolPolicy | null>;
   workspaces: Pick<IWorkspaceService, 'get'>;
   wiki: Pick<IWikiService, 'getWorker' | 'wikiOperationInServer'>;
   consent: WikiToolConsent;
@@ -17,6 +18,11 @@ export interface WikiToolServices {
   execute?: typeof executeWikiTool;
   discoverHooks?: typeof listWikiHooks;
   executeHook?: typeof executeWikiHook;
+}
+
+export function permitsWikiTool(policy: ToolPolicy | null, name: string): boolean {
+  return policy !== null && !policy.disabledTools?.includes(name) &&
+    (policy.allowedTools === undefined || policy.allowedTools.includes(name));
 }
 
 /** Both tools and hooks are bound to a running Wiki, not the currently visible tab. */
@@ -87,18 +93,25 @@ export async function conversationCatalog(
   const { workspaceId, workspace, checkBinding, approve } = binding;
   const [items, guide] = await Promise.all([workspace.readOnlyMode ? [] : discover(workspaceId), wiki.wikiOperationInServer('listWikiGuides', workspaceId, [])]);
   const current = await checkBinding();
-  const tools: ScopedTool[] = current.readOnlyMode ? [] : items.map(tool => ({
+  const policy = await services.getToolPolicy(conversationId);
+  const requireTool = async (name: string, signal?: AbortSignal) => {
+    if (!permitsWikiTool(await services.getToolPolicy(conversationId), name)) throw new Error('rpc_permission_denied');
+    signal?.throwIfAborted();
+  };
+  const tools: ScopedTool[] = current.readOnlyMode ? [] : items.filter(tool => permitsWikiTool(policy, tool.name)).map(tool => ({
     name: tool.name,
     description: tool.description,
     parameters: tool.parameters,
     revision: tool.revision,
     async execute(arguments_, invocation) {
       const { signal } = invocation;
+      await requireTool(tool.name, signal);
       await approve(tool, signal);
+      await requireTool(tool.name, signal);
       return execute(workspaceId, tool, arguments_, signal, invocation.tools);
     },
   }));
-  if (guide.summary) {
+  if (guide.summary && permitsWikiTool(policy, 'wiki_plugin_guide')) {
     tools.push({
       name: 'wiki_plugin_guide',
       description: 'Read a Wiki plugin’s data filters and actions. Use its full identifier from the workspace reference as pluginTitle.',
@@ -108,6 +121,7 @@ export async function conversationCatalog(
       async execute({ pluginTitle }, { signal }) {
         if (typeof pluginTitle !== 'string' || !pluginTitle.trim()) throw new TypeError('Expected a Wiki plugin identifier');
         await checkBinding(signal);
+        await requireTool('wiki_plugin_guide', signal);
         return wiki.wikiOperationInServer('readWikiGuide', workspaceId, [pluginTitle, guide.revision], signal);
       },
     });

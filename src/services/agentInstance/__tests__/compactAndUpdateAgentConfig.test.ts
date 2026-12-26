@@ -7,8 +7,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { AgentInstanceService } from '../index';
 import { AgentInstanceServiceIPCDescriptor } from '../interface';
 
-const original = { prompts: [{ id: 'system', text: 'Old' }], plugins: [] };
-const draft = { prompts: [{ id: 'system', text: 'New' }], plugins: [] };
+const original = { contributions: { prompts: [{ id: 'system', text: 'Old' }] }, toolPolicy: { allowedTools: ['git'] }, workflowInputs: { scope: 'old' } };
+const draft = { contributions: { prompts: [], promptTrees: { extra: [] } }, toolPolicy: { allowedTools: [] }, workflowInputs: { scope: 'new' } };
 const conversationId = 'chat';
 const definitionId = 'assistant';
 const hostField = { conversationId, field: 'executionPeerId' };
@@ -30,9 +30,9 @@ async function fixture() {
   const messages = db.getRepository(AgentInstanceMessageEntity);
   const hosts = db.getRepository(ConversationMetadataFieldEntity);
   for (const id of [definitionId, 'other']) {
-    await db.getRepository(AgentDefinitionEntity).insert({ id, name: id, description: '', systemPrompt: '', tools: [], version: '1' });
+    await db.getRepository(AgentDefinitionEntity).insert({ id, name: id, description: '', version: '1' });
   }
-  await instances.insert({ id: conversationId, agentDefId: definitionId, status: { state: 'idle' }, agentFrameworkConfig: original });
+  await instances.insert({ id: conversationId, agentDefId: definitionId, status: { state: 'idle' }, ...original });
   await hosts.insert({ ...hostField, originNodeId: 'desktop', lamportClock: 1, eventId: 'create', valueJson: '"desktop"' });
   const compactBeforeEdit = vi.fn<Compact>(async ({ apply }) => apply());
   const getCoreRuntime = vi.fn<() => Promise<{ compactBeforeEdit?: Compact }>>(async () => ({ compactBeforeEdit }));
@@ -47,9 +47,21 @@ async function fixture() {
   });
   const refresh = vi.spyOn(service, 'refreshConversationMetadata');
   const save = () => service.compactAndUpdateAgentConfig(conversationId, definitionId, draft);
-  const read = async () => (await instances.findOneByOrFail({ id: conversationId })).agentFrameworkConfig;
-  return { instances, hosts, messages, compactBeforeEdit, getCoreRuntime, save, read, refresh };
+  const read = async () => {
+    const { contributions, toolPolicy, workflowInputs } = await instances.findOneByOrFail({ id: conversationId });
+    return { contributions, toolPolicy, workflowInputs };
+  };
+  return { service, instances, hosts, messages, compactBeforeEdit, getCoreRuntime, save, read, refresh };
 }
+
+it('rejects invalid edits before compaction', async () => {
+  const f = await fixture();
+  for (const input of [{ status: {} }, { contributions: { settings: { invalid: [] } } }, { toolPolicy: { allowedTools: 'git' } }, { workflowInputs: { invalid: false } }]) {
+    await expect(f.service.compactAndUpdateAgentConfig(conversationId, definitionId, input as never)).rejects.toThrow();
+  }
+  expect(f.getCoreRuntime).not.toHaveBeenCalled();
+  expect(await f.read()).toEqual(original);
+});
 
 it('exposes the IPC and only changes the idle local instance inside Core apply, without synthetic messages', async () => {
   const ipc = AgentInstanceServiceIPCDescriptor.properties;

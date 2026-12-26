@@ -1,6 +1,6 @@
 /**
  * Wiki Operation Tool
- * Handles wiki operation tool list injection, tool calling detection and response processing
+ * Handles Wiki operation calls and their results.
  * Supports creating, updating, and deleting tiddlers in wiki workspaces
  */
 import { WikiChannel } from '@/constants/channels';
@@ -14,25 +14,11 @@ import type { IWorkspaceService } from '@services/workspaces/interface';
 import type { ToolExecutionResult } from 'memeloop';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
-import { createNativeModelToolDefinitions } from './nativeModelTools';
 
 /**
  * Wiki Operation Config Schema (user-configurable in UI)
  */
 export const WikiOperationParameterSchema = z.object({
-  toolListPosition: z.object({
-    targetId: z.string().meta({
-      title: t('Schema.Common.ToolListPosition.TargetIdTitle'),
-      description: t('Schema.Common.ToolListPosition.TargetId'),
-    }),
-    position: z.enum(['before', 'after']).meta({
-      title: t('Schema.Common.ToolListPosition.PositionTitle'),
-      description: t('Schema.Common.ToolListPosition.Position'),
-    }),
-  }).optional().meta({
-    title: t('Schema.Common.ToolListPositionTitle'),
-    description: t('Schema.Common.ToolListPosition.Description'),
-  }),
   toolResultDuration: z.number().optional().default(1).meta({
     title: t('Schema.WikiOperation.ToolResultDurationTitle'),
     description: t('Schema.WikiOperation.ToolResultDuration'),
@@ -202,38 +188,15 @@ export const wikiOperationDefinition = defineDesktopTool({
     'wiki-operation': WikiOperationToolSchema,
   },
 
-  onProcessPrompts({ config, toolConfig, injectToolList, registerModelTool }) {
-    for (
-      const tool of createNativeModelToolDefinitions({
-        'wiki-operation': WikiOperationToolSchema,
-      })
-    ) registerModelTool(tool);
-
-    const toolListPosition = config.toolListPosition;
-    if (!toolListPosition?.targetId) return;
-
-    injectToolList({
-      targetId: toolListPosition.targetId,
-      position: toolListPosition.position || 'child',
-      caption: 'Wiki Operation Tool',
-    });
-
-    logger.debug('Wiki operation tool list injected', {
-      targetId: toolListPosition.targetId,
-      position: toolListPosition.position,
-      toolId: toolConfig.id,
-    });
-  },
-
-  async onResponseComplete({ toolCall, executeToolCall, agentFrameworkContext }) {
+  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
     if (!toolCall || !toolCall.found || toolCall.toolId !== 'wiki-operation') return;
 
     // Check cancellation
-    if (agentFrameworkContext.operationSignal?.aborted) {
-      logger.debug('Wiki operation cancelled', { agentId: agentFrameworkContext.agent.id });
+    if (workflowContext.operationSignal?.aborted) {
+      logger.debug('Wiki operation cancelled', { agentId: workflowContext.agent.id });
       return;
     }
 
-    await executeToolCall('wiki-operation', (parameters) => executeWikiOperation(parameters, agentFrameworkContext.operationSignal));
+    await executeToolCall('wiki-operation', (parameters) => executeWikiOperation(parameters, workflowContext.operationSignal));
   },
 });

@@ -1,6 +1,6 @@
 import { WIKI_TOOL_CATALOG_RUNS } from '@/constants/agent';
 import type { IDeviceNetworkService } from '@services/deviceNetwork/interface';
-import type { AgentFrameworkContext, ConversationTool } from 'memeloop';
+import type { ConversationTool, WorkflowContext } from 'memeloop';
 import {
   CONVERSATION_TOOLS_RPC_METHODS,
   type ConversationToolsRpcContext,
@@ -11,7 +11,7 @@ import {
 } from 'memeloop/device-network';
 import type { DataSource } from 'typeorm';
 import { DesktopAgentRunStateStore } from '../runtime/agentRunStateStore';
-import { conversationCatalog, conversationHooks, type WikiToolServices } from './catalog';
+import { conversationCatalog, conversationHooks, permitsWikiTool, type WikiToolServices } from './catalog';
 import { WikiToolConsent } from './consent';
 import { executeOnce } from './receipts';
 import { isOwnerRequestedRun } from './remoteRun';
@@ -46,7 +46,7 @@ export function createWikiToolRuntime(host: Host) {
     if (!run || run.conversationId !== conversationId || run.state !== 'running' || run.cancelRequestedAt !== undefined || run.finishedAt !== undefined) return;
     return run.requestPeerId === peerId ? { peerId } : { peerId, owner: createPairedConversationToolsResolver(runs, peerId, bridge) };
   }
-  const resolveHooks: NonNullable<AgentFrameworkContext['resolveWorkflowHookHandlers']> = async scope => {
+  const resolveHooks: NonNullable<WorkflowContext['resolveWorkflowHookHandlers']> = async scope => {
     const source = await sourceFor(scope.conversationId, scope.runId);
     if (!source) return [];
     if (source.owner) return source.owner.resolveHooks(scope);
@@ -99,7 +99,8 @@ export function createWikiToolRuntime(host: Host) {
       ) {
         throw new Error('rpc_permission_denied');
       }
-      return tools.map(({ name, description, parameters, revision, guide }) => ({
+      const policy = await services.getToolPolicy(conversationId);
+      return tools.filter(tool => permitsWikiTool(policy, tool.name)).map(({ name, description, parameters, revision, guide }) => ({
         name,
         description,
         parameters,
@@ -112,6 +113,7 @@ export function createWikiToolRuntime(host: Host) {
       const workspaceId = await instances.getConversationWorkspace(conversationId);
       if (!workspaceId) throw new Error('rpc_permission_denied');
       signal?.throwIfAborted();
+      if (!permitsWikiTool(await services.getToolPolicy(conversationId), call.name)) throw new Error('rpc_permission_denied');
       return executeOnce(database, call, workspaceId, async () => {
         const tools = await remoteCatalog(call, workspaceId);
         const tool = tools.find(item => item.name === call.name && item.revision === call.expectedRevision);
@@ -134,7 +136,17 @@ export function createWikiToolRuntime(host: Host) {
     async resolve(conversationId: string, runId?: string): Promise<readonly ConversationTool[]> {
       const source = await sourceFor(conversationId, runId);
       if (!source) return [];
-      if (source.owner) return source.owner(conversationId, runId);
+      if (source.owner) {
+        const tools = await source.owner(conversationId, runId);
+        const policy = await services.getToolPolicy(conversationId);
+        return tools.filter(tool => permitsWikiTool(policy, tool.name)).map(tool => ({
+          ...tool,
+          async execute(arguments_, invocation) {
+            if (!permitsWikiTool(await services.getToolPolicy(conversationId), tool.name)) throw new Error('rpc_permission_denied');
+            return tool.execute(arguments_, invocation);
+          },
+        }));
+      }
       return conversationCatalog(services, conversationId, source.peerId);
     },
   };

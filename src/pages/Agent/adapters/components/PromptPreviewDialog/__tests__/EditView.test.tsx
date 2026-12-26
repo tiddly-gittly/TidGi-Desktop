@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { AgentDefinition, PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
+import type { PromptPreviewController, PromptPreviewDialogState } from 'memeloop';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EditView } from '../EditView';
@@ -33,7 +33,7 @@ vi.mock('../../AgentSwitcher', () => ({
 }));
 
 vi.mock('@memeloop/react-ui/agent/prompts', () => ({
-  PromptConfigForm: (
+  PromptTreeEditor: (
     { formFieldsToScrollTo, onChange, onFieldReveal }: {
       formFieldsToScrollTo?: string[];
       onChange?(value: unknown): void;
@@ -51,18 +51,18 @@ vi.mock('@memeloop/react-ui/agent/prompts', () => ({
       <button
         type='button'
         data-testid='initialize-defaults'
-        onClick={() => onChange?.({ prompts: [{ id: 'system', text: 'inherited', enabled: true }], plugins: [{ id: 'wiki-search', toolId: 'wikiSearch', enabled: true }] })}
+        onClick={() => onChange?.({ prompts: [{ id: 'system', text: 'inherited', enabled: true }] })}
       >
         initialize
       </button>
       <button
         type='button'
         data-testid='edit-prompt'
-        onClick={() => onChange?.({ prompts: [{ id: 'system', text: 'latest template' }], plugins: [] })}
+        onClick={() => onChange?.({ prompts: [{ id: 'system', text: 'latest template' }] })}
       >
         edit
       </button>
-      <button type='button' data-testid='revert-prompt' onClick={() => onChange?.({ prompts: [], plugins: [] })}>
+      <button type='button' data-testid='revert-prompt' onClick={() => onChange?.({ prompts: [] })}>
         revert
       </button>
     </div>
@@ -85,13 +85,13 @@ describe('EditView tree selection', () => {
         isFullScreen={false}
         inputText=''
         agentId='conversation-1'
-        state={previewState({ formFieldsToScrollTo: ['plugins', 'search-plugin'] })}
+        state={previewState({ formFieldsToScrollTo: ['prompts', 'system'] })}
         controller={controller}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={{ prompts: [], plugins: [{ id: 'search-plugin', toolId: 'search' }] }}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={{ contributions: { prompts: [{ id: 'system' }] } }}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{ type: 'object' }}
-        persistAgentFrameworkConfig={vi.fn()}
+        persistDesktopAgentConfig={vi.fn()}
       />,
     );
 
@@ -110,11 +110,11 @@ describe('EditView tree selection', () => {
         agentId='conversation-1'
         state={previewState()}
         controller={{ generate: vi.fn(), setFormFieldsToScrollTo: vi.fn() } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={{ prompts: [{ id: 'system', text: 'inherited' }], plugins: [{ id: 'wiki-search', toolId: 'wikiSearch' }] }}
-        setAgentFrameworkConfig={setConfig}
+        personaConfigLoading={false}
+        personaConfig={{ contributions: { prompts: [{ id: 'system', text: 'inherited' }] }, toolPolicy: { allowedTools: ['wikiSearch'] } }}
+        setDesktopAgentConfig={setConfig}
         handlerSchema={{}}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
       />,
     );
     fireEvent.click(screen.getByTestId('initialize-defaults'));
@@ -146,11 +146,11 @@ describe('EditView tree selection', () => {
         agentId='conversation-1'
         state={previewState()}
         controller={controller}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={{ prompts: [], plugins: [] }}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={{ contributions: { prompts: [] } }}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{ type: 'object' }}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
       />,
     );
 
@@ -166,7 +166,7 @@ describe('EditView tree selection', () => {
 
     expect(order).toEqual(['persist', 'preview']);
     expect(controller.generate).toHaveBeenCalledWith(
-      { prompts: [{ id: 'system', text: 'latest template' }], plugins: [] },
+      { prompts: [{ id: 'system', text: 'latest template' }] },
       'conversation-1',
       'current turn',
     );
@@ -195,11 +195,11 @@ describe('EditView tree selection', () => {
           }),
           setFormFieldsToScrollTo: vi.fn(),
         } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={{ prompts: [], plugins: [] }}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={{ contributions: { prompts: [] } }}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
       />,
     );
     fireEvent.click(screen.getByTestId('edit-prompt'));
@@ -228,11 +228,11 @@ describe('EditView tree selection', () => {
         onSwitchAssistant={switchAssistant}
         state={previewState()}
         controller={{ generate: vi.fn(), setFormFieldsToScrollTo: vi.fn() } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={{ prompts: [], plugins: [] }}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={{ contributions: { prompts: [] } }}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
-        persistAgentFrameworkConfig={vi.fn().mockRejectedValue(new Error('disk unavailable'))}
+        persistDesktopAgentConfig={vi.fn().mockRejectedValue(new Error('disk unavailable'))}
       />,
     );
     fireEvent.click(screen.getByTestId('edit-prompt'));
@@ -255,11 +255,11 @@ describe('EditView tree selection', () => {
         agentId='conversation-1'
         state={previewState()}
         controller={{ generate: vi.fn(), setFormFieldsToScrollTo: vi.fn() } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={{ prompts: [], plugins: [] }}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={{ contributions: { prompts: [] } }}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{ type: 'object' }}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
       />,
     );
 
@@ -283,11 +283,11 @@ describe('EditView tree selection', () => {
         agentId='conversation-1'
         state={previewState()}
         controller={{ generate } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={{ prompts: [], plugins: [] }}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={{ contributions: { prompts: [] } }}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
       />,
     );
     fireEvent.click(screen.getByTestId('edit-prompt'));
@@ -316,11 +316,11 @@ describe('EditView tree selection', () => {
         agentId='conversation'
         state={previewState()}
         controller={{ generate } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={{ prompts: [], plugins: [] }}
-        setAgentFrameworkConfig={applied}
+        personaConfigLoading={false}
+        personaConfig={{ contributions: { prompts: [] } }}
+        setDesktopAgentConfig={applied}
         handlerSchema={{}}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
         compactAndPersistConfig={compact}
       />,
     );
@@ -339,7 +339,7 @@ describe('EditView tree selection', () => {
       await handoff.promise;
     });
     expect(compact).toHaveBeenCalledTimes(2);
-    expect(compact).toHaveBeenLastCalledWith({ prompts: [{ id: 'system', text: 'latest template' }], plugins: [] });
+    expect(compact).toHaveBeenLastCalledWith({ contributions: { prompts: [{ id: 'system', text: 'latest template' }] } });
     expect(applied).toHaveBeenCalledOnce();
     expect(generate).toHaveBeenCalledOnce();
     expect(persist).not.toHaveBeenCalled();
@@ -348,13 +348,11 @@ describe('EditView tree selection', () => {
   it('uses real tool group IDs, including updateConversationIdentity and previously disabled groups', async () => {
     const persist = vi.fn();
     const config = {
-      prompts: [],
-      disabledTools: ['custom-group', 'updateConversationIdentity'],
-      plugins: [
-        { id: 'legacy', toolId: 'fullReplacement' },
-        { id: 'wiki-search-agent-tool', toolId: 'wikiSearch' },
-        { id: 'identity-instance', toolId: 'updateConversationIdentity', enabled: false },
-      ],
+      contributions: { prompts: [] },
+      toolPolicy: {
+        disabledTools: ['custom-group', 'updateConversationIdentity'],
+        options: { wikiSearch: { sourceType: 'custom-wiki' } },
+      },
       workflowInputs: { notes: 'kept' },
     };
     render(
@@ -364,12 +362,17 @@ describe('EditView tree selection', () => {
         agentId='conversation'
         state={previewState()}
         controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={config}
-        definition={{ tools: ['conversation_send', 'wikiSearch'], agentTools: [{ toolId: 'updateConversationIdentity' }] } as AgentDefinition}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={config}
+        definition={{
+          id: 'persona',
+          name: 'Assistant',
+          description: '',
+          toolPolicy: { allowedTools: ['conversation_send', 'wikiSearch', 'updateConversationIdentity', 'blocked'], disabledTools: ['blocked'] },
+        }}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
       />,
     );
     const checkbox = (name: string) => screen.getByRole('checkbox', { name });
@@ -377,6 +380,9 @@ describe('EditView tree selection', () => {
     expect(checkbox('updateConversationIdentity')).not.toBeChecked();
     expect(checkbox('conversation_send')).toBeChecked();
     expect(checkbox('wikiSearch')).toBeChecked();
+    expect(checkbox('blocked')).not.toBeChecked();
+    expect(checkbox('blocked')).toBeDisabled();
+    expect(checkbox('custom-group')).toBeDisabled();
     expect(screen.queryByText('fullReplacement')).toBeNull();
     fireEvent.click(checkbox('updateConversationIdentity'));
     fireEvent.click(checkbox('wikiSearch'));
@@ -385,11 +391,11 @@ describe('EditView tree selection', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Prompt.Apply' }));
     });
     expect(persist).toHaveBeenCalledWith(expect.objectContaining({
-      disabledTools: ['custom-group', 'wikiSearch'],
+      toolPolicy: { ...config.toolPolicy, disabledTools: ['custom-group', 'wikiSearch'] },
       workflowInputs: { notes: 'kept' },
-      prompts: [{ id: 'system', text: 'latest template' }],
+      contributions: { prompts: [{ id: 'system', text: 'latest template' }] },
     }));
-    expect(persist.mock.calls[0][0].plugins).not.toContainEqual(expect.objectContaining({ toolId: 'updateConversationIdentity', enabled: false }));
+    expect(persist.mock.calls[0][0].toolPolicy.disabledTools).not.toContain('updateConversationIdentity');
   });
 
   it('hides compaction for tool-only edits, including after reverting a prompt with compaction selected', async () => {
@@ -402,11 +408,11 @@ describe('EditView tree selection', () => {
         agentId='conversation'
         state={previewState()}
         controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={{ prompts: [], plugins: [{ id: 'instance', toolId: 'updateConversationIdentity' }] }}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={{ contributions: { prompts: [] }, toolPolicy: { allowedTools: ['updateConversationIdentity'] } }}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
         compactAndPersistConfig={compact}
       />,
     );
@@ -422,15 +428,16 @@ describe('EditView tree selection', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Prompt.Apply' }));
     });
     expect(compact).not.toHaveBeenCalled();
-    expect(persist).toHaveBeenCalledWith(expect.objectContaining({ disabledTools: ['updateConversationIdentity'] }));
+    expect(persist).toHaveBeenCalledWith(expect.objectContaining({
+      toolPolicy: { allowedTools: ['updateConversationIdentity'], disabledTools: ['updateConversationIdentity'] },
+    }));
   });
 
   it('merges live tools without duplicating handler calls or overwriting the draft on refresh', async () => {
     const persist = vi.fn();
     const config = {
-      prompts: [],
-      plugins: [{ id: 'host', toolId: 'wikiSearch' }],
-      disabledTools: ['wiki-search', 'conversation_readMessages', 'wiki_removed'],
+      contributions: { prompts: [] },
+      toolPolicy: { options: { wikiSearch: {} }, disabledTools: ['wiki-search', 'conversation_readMessages', 'wiki_removed'] },
     };
     const view = (runtimeToolIds: string[], remote = false) => (
       <EditView
@@ -439,12 +446,12 @@ describe('EditView tree selection', () => {
         agentId='conversation'
         state={previewState()}
         controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={config}
-        toolCatalog={{ remote, groups: runtimeToolIds }}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={config}
+        toolCatalog={{ remote, groups: runtimeToolIds, callsByGroup: { wikiSearch: ['wiki-search', 'wiki-update-embeddings'] } }}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
       />
     );
     const inbox = ['conversation_send', 'conversation_readMessages', 'updateAvatar'];
@@ -456,6 +463,17 @@ describe('EditView tree selection', () => {
     expect(checkbox('conversation_readMessages')).not.toBeChecked();
     expect(checkbox('wiki_removed')).not.toBeChecked();
     expect(checkbox('updateAvatar')).toBeChecked();
+    rerender(view(['wikiSearch', 'wiki-search', 'wiki-update-embeddings', 'todoWrite'], true));
+    expect(checkbox('wikiSearch')).toBePartiallyChecked();
+    expect(screen.queryByText('wiki-search')).toBeNull();
+    expect(screen.queryByText('wiki-update-embeddings')).toBeNull();
+    expect(checkbox('todoWrite')).toBeChecked();
+    fireEvent.click(checkbox('todoWrite'));
+    expect(checkbox('todoWrite')).not.toBeChecked();
+    fireEvent.click(checkbox('todoWrite'));
+    rerender(view(['wiki-search'], true));
+    expect(checkbox('wiki-search')).not.toBeChecked();
+    expect(screen.queryByText('wikiSearch')).toBeNull();
     rerender(view(['bash', 'conversation_readMessages'], true));
     expect(checkbox('bash')).toBeChecked();
     expect(checkbox('conversation_readMessages')).not.toBeChecked();
@@ -481,16 +499,18 @@ describe('EditView tree selection', () => {
     });
     expect(persist).toHaveBeenCalledWith({
       ...config,
-      disabledTools: ['conversation_readMessages', 'wiki_removed', 'conversation_send', 'generateImage', 'wiki_two'],
+      toolPolicy: { ...config.toolPolicy, disabledTools: ['conversation_readMessages', 'wiki_removed', 'conversation_send', 'generateImage', 'wiki_two'] },
     });
   });
 
-  it('keeps incomplete JSON editable and excludes plugins and insertion settings from the JSON document', async () => {
+  it('keeps incomplete JSON editable and excludes tool policy and host parameters from the JSON document', async () => {
     const persist = vi.fn();
     const config = {
-      prompts: [{ id: 'system', children: [{ id: 'child', dynamicPosition: 'deferToEnd' as const }] }],
-      disabledTools: ['updateConversationIdentity'],
-      plugins: [{ id: 'host', toolId: 'wikiSearch', wikiSearchParam: { toolListPosition: { targetId: 'system' } } }],
+      contributions: { prompts: [{ id: 'system', children: [{ id: 'child' }] }] },
+      toolPolicy: {
+        disabledTools: ['updateConversationIdentity'],
+        options: { wikiSearch: { sourceType: 'wiki' } },
+      },
     };
     render(
       <EditView
@@ -499,18 +519,18 @@ describe('EditView tree selection', () => {
         agentId='conversation'
         state={previewState()}
         controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
-        agentFrameworkConfigLoading={false}
-        agentFrameworkConfig={config}
-        setAgentFrameworkConfig={vi.fn()}
+        personaConfigLoading={false}
+        personaConfig={config}
+        setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
-        persistAgentFrameworkConfig={persist}
+        persistDesktopAgentConfig={persist}
       />,
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Prompt.CodeEditor' }));
     const json = await screen.findByLabelText('json');
     expect(json).toHaveValue(JSON.stringify([{ id: 'system', children: [{ id: 'child' }] }], null, 2));
     const apply = screen.getByRole('button', { name: 'Prompt.Apply' });
-    for (const value of ['[', '{}', '[{"id":"system","children":[null]}]']) {
+    for (const value of ['[', '{}', '[{"id":"system","children":[null]}]', '[{"id":"system","dynamicPosition":"deferToEnd"}]']) {
       fireEvent.change(json, { target: { value } });
       expect(json).toHaveValue(value);
       expect(apply).toBeDisabled();
@@ -523,7 +543,7 @@ describe('EditView tree selection', () => {
     await act(async () => {
       fireEvent.click(apply);
     });
-    expect(persist).toHaveBeenCalledWith({ ...config, prompts });
+    expect(persist).toHaveBeenCalledWith({ ...config, contributions: { prompts } });
   });
 });
 
@@ -536,7 +556,7 @@ function previewState(overrides: Partial<PromptPreviewDialogState> = {}): Prompt
     progress: 0,
     currentStep: 'idle',
     currentStepDisplay: null,
-    currentPlugin: null,
+    currentTool: null,
     result: null,
     lastUpdated: null,
     formFieldsToScrollTo: [],

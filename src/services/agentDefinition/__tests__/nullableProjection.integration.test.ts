@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 import 'reflect-metadata';
 
-import type { AgentDefinition, PromptNode } from 'memeloop';
+import type { AgentDefinition } from 'memeloop';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,14 +15,11 @@ import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity 
 import { getDefaultAgentDefinitionId } from '../defaults';
 import { AgentDefinitionService } from '../index';
 
-const optionalFields = ['avatarUrl', 'loopId', 'agentFrameworkConfig', 'agentTools', 'heartbeat'] as const;
+const optionalFields = ['avatarUrl', 'version', 'workflow', 'contributions', 'toolPolicy', 'workflowInputs', 'heartbeat'] as const;
 const baseDefinition: AgentDefinition = {
   id: 'sqlite-definition',
   name: 'SQLite definition',
   description: 'Persistence regression fixture',
-  systemPrompt: '',
-  tools: [],
-  version: '1',
 };
 
 let directory: string;
@@ -75,88 +72,42 @@ afterEach(async () => {
 });
 
 describe('SQLite nullable AgentDefinition projection', () => {
-  it('upgrades a v0.15.1 installation only where the original single system node is unchanged', async () => {
-    const templates = (await definitions.getAgentTemplates()).slice(0, 5);
-    expect(templates).toHaveLength(5);
-    const disabledTools = ['wikiSearch'];
-    const installed = templates.map((template, index) => {
-      const { id, name, description, version, loopId, scriptReference, systemPrompt } = template;
-      const original = { id: 'builtin-system', role: 'system' as const, text: systemPrompt };
-      // v0.15.1 / memeloop 0.4.1 persisted the flattened system text in both places.
-      const prompts: PromptNode[] = [
-        [original],
-        [{ ...original, enabled: true }],
-        [{ ...original, text: `${systemPrompt} (my edit)` }],
-        [{ ...original, enabled: false }],
-        [],
-      ][index];
-      return {
-        id,
-        name,
-        description,
-        version,
-        loopId,
-        scriptReference,
-        systemPrompt,
-        tools: [],
-        isCustomized: index !== 0,
-        agentFrameworkConfig: { prompts, plugins: [], disabledTools },
-      };
-    });
-    await database.getRepository(AgentDefinitionEntity).save(installed);
-    for (let boot = 0; boot < 2; boot++) {
-      await reopenDatabase();
-      Object.assign(definitions, { databaseService: { initializeDatabase: async () => {}, getDatabase: async () => database } });
-      await definitions.initialize();
-      for (const [index, row] of installed.entries()) {
-        const stored = await database.getRepository(AgentDefinitionEntity).findOneByOrFail({ id: row.id });
-        const expected = index < 2 ? templates[index].agentFrameworkConfig!.prompts : row.agentFrameworkConfig.prompts;
-        if (index < 2) expect(expected[0].children?.length).toBeGreaterThan(0);
-        expect(stored.agentFrameworkConfig).toEqual({ ...row.agentFrameworkConfig, prompts: expected });
-        expect(stored.systemPrompt).toBe(row.systemPrompt);
-      }
-    }
-  });
-
-  it.each([
-    { customized: false, disabled: false, available: true },
-    { customized: false, disabled: true, available: false },
-    // Editing a persona's prompt no longer freezes the host's tool catalog.
-    { customized: true, disabled: false, available: true },
-    { customized: true, disabled: true, available: false },
-  ])('resolves a pre-zx conversation after bundled profile refresh: %o', async ({ customized, disabled, available }) => {
+  it('resolves a chat override after restart without writing host defaults back to SQLite', async () => {
     const definitionId = getDefaultAgentDefinitionId();
-    const builtin = (await definitions.getAgentTemplates()).find(definition => definition.id === definitionId)!;
-    const savedConfig = {
-      prompts: [{ id: 'builtin-system', text: 'Saved conversation prompt' }],
-      plugins: disabled ? [{ id: 'saved-zx', toolId: 'zxScript', enabled: false }] : [],
-    };
-    await database.getRepository(AgentDefinitionEntity).save({
+    const builtin = (await definitions.getAgentTemplates()).find(item => item.id === definitionId)!;
+    await definitions.createAgentDef({
       ...builtin,
-      agentTools: builtin.agentTools?.filter(tool => tool.toolId !== 'zxScript'),
-      isCustomized: customized,
+      toolPolicy: { disabledTools: ['wikiSearch'] },
+      workflowInputs: { shared: 'original', inherited: 'from definition' },
     });
+    const overrides = {
+      contributions: { prompts: [], settings: { mode: 'chat' } },
+      toolPolicy: { disabledTools: ['git'], allowedTools: ['wikiSearch', 'webFetch'] },
+      workflowInputs: { shared: 'chat' },
+    };
     const agentId = 'existing-conversation';
     await database.getRepository(AgentInstanceEntity).save({
       id: agentId,
       agentDefId: definitionId,
       status: { state: 'idle' },
-      agentFrameworkConfig: savedConfig,
+      ...overrides,
     });
-    await reopenDatabase();
-    Object.assign(definitions, { databaseService: { initializeDatabase: async () => {}, getDatabase: async () => database } });
-    await definitions.initialize();
     await reopenDatabase();
     const instances = new AgentInstanceService();
     const repository = database.getRepository(AgentInstanceEntity);
     vi.spyOn(instances, 'getAgentMetadata').mockImplementation(id => getAgentMetadata(repository, id));
     const resolved = await resolveDesktopAgentDefinition({ agentId, definitionId, agentDefinitionService: definitions, agentInstanceService: instances });
-    const plugin = resolved?.agentFrameworkConfig?.plugins.find(item => item.toolId === 'zxScript');
-    if (available) expect(plugin).toMatchObject({ enabled: true, approval: { mode: 'confirm' } });
-    else expect(plugin).toMatchObject({ enabled: false });
-    expect(resolved?.agentTools?.some(tool => tool.toolId === 'zxScript')).toBe(available);
-    expect(resolved?.agentFrameworkConfig?.prompts).toEqual(savedConfig.prompts);
-    expect((await repository.findOneByOrFail({ id: agentId })).agentFrameworkConfig).toEqual(savedConfig);
+    expect(resolved).toMatchObject({
+      contributions: overrides.contributions,
+      toolPolicy: { disabledTools: ['wikiSearch', 'git'], allowedTools: ['webFetch'], options: { webFetch: {} } },
+      workflowInputs: { shared: 'chat', inherited: 'from definition' },
+    });
+    expect(resolved?.toolPolicy?.options).not.toHaveProperty('zxScript');
+    expect(resolved?.toolPolicy?.options).not.toHaveProperty('wikiSearch');
+    const stored = await repository.findOneByOrFail({ id: agentId });
+    expect(stored.toolPolicy).toEqual(overrides.toolPolicy);
+    expect(stored.contributions).toEqual(overrides.contributions);
+    expect(stored.workflowInputs).toEqual(overrides.workflowInputs);
   });
 
   it('projects omitted fields after disk reload and resolves the definition for execution', async () => {
@@ -167,8 +118,8 @@ describe('SQLite nullable AgentDefinition projection', () => {
     for (const field of optionalFields) expect(stored[field], field).toBeNull();
 
     const resolved = await resolveDefinition();
-    expect(resolved).toMatchObject({ id: baseDefinition.id, agentFrameworkConfig: { prompts: [], plugins: [] } });
-    expect(resolved).not.toHaveProperty('agentTools');
+    expect(resolved?.id).toBe(baseDefinition.id);
+    expect(resolved?.contributions).toBeUndefined();
     expectOmittedOptionalFields(created);
     expectOmittedOptionalFields(await definitions.getAgentDef(baseDefinition.id));
     expectOmittedOptionalFields((await definitions.getAgentDefs())[0]);
@@ -184,41 +135,38 @@ describe('SQLite nullable AgentDefinition projection', () => {
     const source = 'export default function run(ctx) { ctx.finish("saved"); }';
     const scripted = await definitions.saveAgentLoopScript({
       id: baseDefinition.id,
-      loopId: 'agent-tool-loop',
       source,
     });
-    expectOmittedOptionalFields(scripted, 'loopId');
+    expectOmittedOptionalFields(scripted, 'workflow');
     expect(scripted).toMatchObject({
-      loopId: 'agent-tool-loop',
-      scriptReference: { kind: 'source', source },
+      workflow: { kind: 'source', source },
     });
 
     await reopenDatabase();
-    expectOmittedOptionalFields(await definitions.getAgentDef(baseDefinition.id), 'loopId');
-    expectOmittedOptionalFields((await definitions.getAgentDefs())[0], 'loopId');
+    expectOmittedOptionalFields(await definitions.getAgentDef(baseDefinition.id), 'workflow');
+    expectOmittedOptionalFields((await definitions.getAgentDefs())[0], 'workflow');
     expect(await resolveDefinition()).toMatchObject({
       id: baseDefinition.id,
-      loopId: 'agent-tool-loop',
-      scriptReference: { kind: 'source', source },
-      agentFrameworkConfig: { prompts: [], plugins: [] },
+      workflow: { kind: 'source', source },
     });
   });
 
-  it.each([
+  it.each<Partial<AgentDefinition>>([
     {
       avatarUrl: '',
-      agentFrameworkConfig: { prompts: [], plugins: [] },
-      agentTools: [],
+      contributions: { prompts: [] },
+      toolPolicy: { allowedTools: [] },
+      workflowInputs: {},
       heartbeat: { enabled: false, intervalSeconds: 60, message: '' },
     },
     {
       avatarUrl: 'https://example.test/avatar.png',
-      loopId: 'agent-tool-loop',
-      agentFrameworkConfig: { prompts: [{ id: 'system', role: 'system' as const, text: 'Configured prompt' }], plugins: [] },
-      agentTools: [{ toolId: 'wikiSearch', enabled: false, parameters: { limit: 3 } }],
+      contributions: { prompts: [{ id: 'system', role: 'system' as const, text: 'Configured prompt' }] },
+      toolPolicy: { disabledTools: ['wikiSearch'], options: { wikiSearch: { limit: 3 } } },
+      workflowInputs: { note: 'test' },
       heartbeat: { enabled: true, intervalSeconds: 60, message: 'Review the calendar' },
     },
-  ])('preserves explicit optional configuration after disk reload: $loopId', async optionalConfiguration => {
+  ])('preserves explicit optional configuration after disk reload: $avatarUrl', async optionalConfiguration => {
     await definitions.createAgentDef({ ...baseDefinition, ...optionalConfiguration });
     await reopenDatabase();
     expect(await definitions.getAgentDef(baseDefinition.id)).toMatchObject(optionalConfiguration);

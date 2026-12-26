@@ -2,7 +2,6 @@
 import 'reflect-metadata';
 import { AgentRunExecutionLeaseEntity, AgentRunStateEntity } from '@/services/database/schema/conversationEvent';
 import {
-  type AgentFrameworkContext,
   buildConversationFullContentMessagePage,
   buildConversationMessagePage,
   type ChatMessage,
@@ -14,6 +13,7 @@ import {
   type ILLMProvider,
   type PortableLlmRequest,
   ProviderRegistry,
+  type WorkflowContext,
 } from 'memeloop';
 import { createAgentToolLoopRunner } from 'memeloop/loop-api';
 import { DataSource } from 'typeorm';
@@ -59,11 +59,10 @@ describe('Desktop conversation inbox admission and real model requests', () => {
         id: 'test-agent',
         name: 'Test',
         description: '',
-        systemPrompt: 'Stable system policy',
-        tools: [],
+        contributions: { prompts: [{ id: 'system', role: 'system' as const, text: 'Stable system policy' }] },
         version: '1',
         ...(options.noInboxTemplate
-          ? { agentFrameworkConfig: { prompts: [{ id: 'system', role: 'system' as const, text: 'Template without inbox selector' }], plugins: [] } }
+          ? { contributions: { prompts: [{ id: 'system', role: 'system' as const, text: 'Template without inbox selector' }] } }
           : {}),
       }),
       getMessageById: async (conversationId: string, messageId: string) =>
@@ -126,7 +125,7 @@ describe('Desktop conversation inbox admission and real model requests', () => {
     };
     const registry = new ProviderRegistry();
     registry.register({ ownerId: 'host', kind: 'host' }, provider, { models: [{ modelId: 'model', wireModelId: 'model', apiMode: 'chat-completions' }] });
-    const context: AgentFrameworkContext = {
+    const context: WorkflowContext = {
       logger: {
         error: (...args: unknown[]) => {
           errors.push(args);

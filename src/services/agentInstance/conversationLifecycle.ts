@@ -58,7 +58,7 @@ export async function applyConversationLifecycle(manager: EntityManager, events:
     await manager.query('DELETE FROM conversation_branches WHERE rootConversationId = ? OR variantConversationId = ?', [id, id]);
     await manager.query(
       `UPDATE agent_instances SET name = NULL, avatarUrl = NULL, modelConfig = NULL,
-      agentFrameworkConfig = NULL, status = '{"state":"completed"}', closed = 1 WHERE id = ?`,
+      contributions = NULL, toolPolicy = NULL, workflowInputs = NULL, status = '{"state":"completed"}', closed = 1 WHERE id = ?`,
       [id],
     );
   }

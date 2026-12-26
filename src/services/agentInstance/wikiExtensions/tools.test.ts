@@ -276,6 +276,7 @@ describe('workspace Wiki tools with real TW and MemeLoop script workers', () => 
       title: 'Workflow',
       type: 'application/json',
       tags: ['$:/tags/AI/Workflow'],
+      'ai-workflow': 'mjs@1',
       text: '{"metadata":"Options"}',
     });
     expect(changed('Workflow')).toBe(true);

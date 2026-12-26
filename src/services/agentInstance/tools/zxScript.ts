@@ -3,7 +3,6 @@
  * Uses the existing NativeService.executeZxScript$ infrastructure.
  */
 import { container } from '@services/container';
-import { t } from '@services/libs/i18n/placeholder';
 import { logger } from '@services/libs/log';
 import type { INativeService } from '@services/native/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
@@ -17,10 +16,6 @@ import { defineDesktopTool } from './defineToolDefinition';
 import { createNativeModelToolDefinitions } from './nativeModelTools';
 
 export const ZxScriptParameterSchema = z.object({
-  toolListPosition: z.object({
-    targetId: z.string().meta({ title: t('Schema.Common.ToolListPosition.TargetIdTitle'), description: t('Schema.Common.ToolListPosition.TargetId') }),
-    position: z.enum(['before', 'after']).meta({ title: t('Schema.Common.ToolListPosition.PositionTitle'), description: t('Schema.Common.ToolListPosition.Position') }),
-  }).optional().meta({ title: t('Schema.Common.ToolListPositionTitle'), description: t('Schema.Common.ToolListPosition.Description') }),
   toolResultDuration: z.number().optional().default(1).meta({ title: 'Tool result duration', description: 'Rounds this result stays in context' }),
   defaultTimeoutMs: z.number().int().positive().optional().meta({ title: 'Timeout (ms)', description: 'Optional time limit for scripts' }),
 }).meta({ title: 'ZX Script Config', description: 'Configuration for zx script execution tool' });
@@ -53,7 +48,7 @@ const ZxScriptToolSchema = z.object({
   ],
 });
 
-type ScriptContext = ToolHandlerContext<typeof ZxScriptParameterSchema>['agentFrameworkContext'];
+type ScriptContext = ToolHandlerContext<typeof ZxScriptParameterSchema>['workflowContext'];
 
 interface ScriptTarget {
   id: string;
@@ -121,26 +116,22 @@ export const zxScriptDefinition = defineDesktopTool({
   configSchema: ZxScriptParameterSchema,
   llmToolSchemas: { 'zx-script': ZxScriptToolSchema },
 
-  async onProcessPrompts({ config, toolConfig, agentFrameworkContext, injectToolList, registerModelTool }) {
-    if (toolConfig.enabled === false) return;
-    const targets = await localScriptTargets(agentFrameworkContext);
+  async onProcessPrompts({ workflowContext, registerModelTool }) {
+    const targets = await localScriptTargets(workflowContext);
     if (targets.size === 0) return;
     const schema = ZxScriptToolSchema.extend({
       workspaceName: z.enum([...targets.keys()]).meta(ZxScriptToolSchema.shape.workspaceName.meta()!),
     }).meta(ZxScriptToolSchema.meta()!);
     for (const tool of createNativeModelToolDefinitions({ 'zx-script': schema })) registerModelTool(tool, { scriptCallable: true });
-    const pos = config.toolListPosition;
-    if (!pos?.targetId) return;
-    injectToolList({ targetId: pos.targetId, position: pos.position || 'after', toolSchemas: [schema] });
   },
 
-  async onResponseComplete({ config, toolConfig, toolCall, executeToolCall, agentFrameworkContext, requestId, addToolResult, yieldToSelf }) {
-    if (!config || toolConfig.enabled === false) return;
+  async onResponseComplete({ config, toolConfig, toolCall, executeToolCall, workflowContext, requestId, addToolResult, yieldToSelf }) {
+    if (!config) return;
     if (!toolCall || !toolCall.found || toolCall.toolId !== 'zx-script') return;
-    if (agentFrameworkContext.operationSignal?.aborted) return;
+    if (workflowContext.operationSignal?.aborted) return;
     const name = toolCall.parameters.workspaceName;
     const target = toolConfig.approval?.mode === 'confirm' && !toolConfig.approval.allowPatterns?.length &&
-      typeof name === 'string' && await isLocalRun(agentFrameworkContext, requestId) && (await localScriptTargets(agentFrameworkContext)).get(name);
+      typeof name === 'string' && await isLocalRun(workflowContext, requestId) && (await localScriptTargets(workflowContext)).get(name);
     if (!target) {
       addToolResult({
         toolName: 'zx-script',
@@ -153,8 +144,8 @@ export const zxScriptDefinition = defineDesktopTool({
     }
     await executeToolCall('zx-script', async (parameters, signal) => {
       // Do not transfer approval across a peer change, rename or worker restart.
-      if (!await isLocalRun(agentFrameworkContext, requestId)) return { success: false, error: 'The local run is no longer active.' };
-      const current = (await localScriptTargets(agentFrameworkContext)).get(parameters.workspaceName);
+      if (!await isLocalRun(workflowContext, requestId)) return { success: false, error: 'The local run is no longer active.' };
+      const current = (await localScriptTargets(workflowContext)).get(parameters.workspaceName);
       if (current?.id !== target.id || current.worker !== target.worker) {
         return { success: false, error: 'The local Wiki execution target changed during approval.' };
       }

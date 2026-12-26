@@ -1,17 +1,17 @@
-import { Box, Button, Container, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import type { RJSFSchema } from '@rjsf/utils';
-import { workflowHost } from '@services/agentDefinition/defaults';
-import type { AgentDefinition, AgentFrameworkConfig } from 'memeloop';
+import type { AgentDefinition } from 'memeloop';
 import { nanoid } from 'nanoid';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DesktopAgentChatTab } from '../../adapters';
+import { useConversationToolGroups } from '../../adapters/hooks/useConversationToolGroups';
 import { PromptEditor } from '../../components/PromptEditor';
 import { TemplateSearch } from '../../components/Search/TemplateSearch';
+import { personaConfig } from '../../personaConfig';
 import { useTabStore } from '../../store/tabStore';
 import { ICreateNewAgentTab, TabState, TabType } from '../../types/tab';
-import { createEditableAgentFrameworkConfig } from './agentDefinitionFrameworkConfig';
 import { createAgentDefinitionSaveQueue } from './agentDefinitionSaveQueue';
 
 interface CreateNewAgentContentProps {
@@ -62,20 +62,19 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   const [selectedTemplate, setSelectedTemplate] = useState<AgentDefinition | null>(null);
   const [temporaryAgentDefinition, setTemporaryAgentDefinition] = useState<AgentDefinition | null>(null);
   const [previewAgentId, setPreviewAgentId] = useState<string | null>(null);
+  const previewTools = useConversationToolGroups(previewAgentId ?? undefined, temporaryAgentDefinition?.id ?? '');
   const [isLoading, setIsLoading] = useState(false);
+  const [templateError, setTemplateError] = useState(false);
   const [promptSchema, setPromptSchema] = useState<RJSFSchema | null>(null);
   const latestTemporaryAgentDefinitionReference = useRef<AgentDefinition | null>(null);
   const temporaryAgentDefinitionIdReference = useRef<string | null>(tab.agentDefId ?? null);
   const previewAgentIdReference = useRef<string | null>(null);
+  const unmounted = useRef(false);
   const [agentDefinitionSaveQueue] = useState(() => createAgentDefinitionSaveQueue(async definition => await window.service.agentDefinition.updateAgentDef(definition)));
 
   useEffect(() => {
     temporaryAgentDefinitionIdReference.current = temporaryAgentDefinition?.id ?? tab.agentDefId ?? null;
   }, [tab.agentDefId, temporaryAgentDefinition?.id]);
-
-  useEffect(() => {
-    previewAgentIdReference.current = previewAgentId;
-  }, [previewAgentId]);
 
   // Restore state from backend when component mounts
   useEffect(() => {
@@ -111,59 +110,46 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   }, [tab.agentDefId, tab.templateAgentDefId]);
 
   // Load schema when temporaryAgentDefinition is available
-  const schemaLoopId = temporaryAgentDefinition ? workflowHost(temporaryAgentDefinition) : undefined;
+  const definitionId = temporaryAgentDefinition?.id;
   useEffect(() => {
     const loadSchema = async () => {
-      if (schemaLoopId) {
+      if (definitionId) {
         try {
-          const schema = await window.service.agentInstance.getFrameworkConfigSchema(schemaLoopId);
+          const schema = await window.service.agentInstance.getPersonaContributionsSchema();
           setPromptSchema(schema);
         } catch (error) {
-          console.error('Failed to load framework config schema:', error);
-          setPromptSchema(null);
+          console.error('Failed to load persona schema:', error);
+          setPromptSchema({});
         }
       }
     };
 
     void loadSchema();
-  }, [schemaLoopId]);
+  }, [definitionId]);
 
-  // Create preview agent when entering step 3
+  // The registry is conversation-scoped. Share one volatile preview across
+  // editing and testing; handleNext flushes definition edits before chat opens.
+  const previewDefinitionId = currentStep === 1 || currentStep === 2 ? definitionId : undefined;
   useEffect(() => {
+    if (!previewDefinitionId) return;
     let cancelled = false;
     const createPreviewAgent = async () => {
-      const latestTemporaryAgentDefinition = latestTemporaryAgentDefinitionReference.current;
-      if (currentStep === 2 && latestTemporaryAgentDefinition && !previewAgentId) {
-        try {
-          setIsLoading(true);
-          // Save the definition from this render before creating the preview.
-          // The background auto-save is only a fallback and may still be pending.
-          await agentDefinitionSaveQueue.save(latestTemporaryAgentDefinition);
-          if (cancelled) return;
-          const previewAgent = await window.service.agentInstance.createAgent(
-            latestTemporaryAgentDefinition.id,
-            { preview: true },
-          );
-          // Keep the cleanup identity synchronous with the backend result. A
-          // tab can unmount before React commits the state update below.
-          previewAgentIdReference.current = previewAgent.id;
-          if (cancelled) {
-            await window.service.agentInstance.discardVolatileAgentPreview({
-              agentId: previewAgent.id,
-              ...(latestTemporaryAgentDefinition.id.startsWith('temp-')
-                ? { temporaryDefinitionId: latestTemporaryAgentDefinition.id }
-                : {}),
-            });
-            return;
-          }
-          setPreviewAgentId(previewAgent.id);
-        } catch (error) {
-          if (cancelled) return;
-          console.error('Failed to create preview agent:', error);
-          void window.service.native.log('error', 'CreateNewAgentContent: Failed to create preview agent', { error });
-        } finally {
-          if (!cancelled) setIsLoading(false);
+      try {
+        setIsLoading(true);
+        const preview = await window.service.agentInstance.createAgent(previewDefinitionId, { preview: true });
+        if (cancelled) {
+          await window.service.agentInstance.discardVolatileAgentPreview({
+            agentId: preview.id,
+            ...(unmounted.current && previewDefinitionId.startsWith('temp-') ? { temporaryDefinitionId: previewDefinitionId } : {}),
+          });
+          return;
         }
+        previewAgentIdReference.current = preview.id;
+        setPreviewAgentId(preview.id);
+      } catch (error) {
+        void window.service.native.log('error', 'CreateNewAgentContent: Failed to create preview agent', { error });
+      } finally {
+        if (!cancelled) setIsLoading(false);
       }
     };
 
@@ -171,7 +157,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
     return () => {
       cancelled = true;
     };
-  }, [agentDefinitionSaveQueue, currentStep, temporaryAgentDefinition, previewAgentId]);
+  }, [previewDefinitionId]);
 
   // Auto-save to the backend after edits settle. Cancelling the previous timer
   // prevents an older definition from overwriting a newer prompt configuration.
@@ -202,7 +188,9 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
 
   // Cleanup when component unmounts or tab closes
   useEffect(() => {
+    unmounted.current = false;
     return () => {
+      unmounted.current = true;
       // Cleanup temporary agent definition and preview agent when tab closes.
       // Delete preview agent instance BEFORE definition to avoid FK constraint failures.
       const cleanup = async () => {
@@ -249,15 +237,23 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   const handleBack = () => {
     if (currentStep > 0) {
       const previousStep = currentStep - 1;
+      if (previousStep === 0 && previewAgentId) {
+        previewAgentIdReference.current = null;
+        setPreviewAgentId(null);
+        void window.service.agentInstance.discardVolatileAgentPreview({ agentId: previewAgentId }).catch((error: unknown) => {
+          void window.service.native.log('error', 'Failed to discard the template preview', { error });
+        });
+      }
       setCurrentStep(previousStep);
       updateTabData(tab.id, { currentStep: previousStep });
     }
   };
 
   const handleTemplateSelect = useCallback(async (template: AgentDefinition) => {
+    if (isLoading) return;
     try {
       setIsLoading(true);
-      setSelectedTemplate(template);
+      setTemplateError(false);
 
       // Create temporary agent definition based on template
       const temporaryId = `temp-${nanoid()}`;
@@ -268,6 +264,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
       };
 
       const createdDefinition = await window.service.agentDefinition.createAgentDef(newAgentDefinition);
+      setSelectedTemplate(template);
       latestTemporaryAgentDefinitionReference.current = createdDefinition;
       setTemporaryAgentDefinition(createdDefinition);
 
@@ -282,11 +279,12 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
         templateAgentDefId: template.id,
       });
     } catch (error) {
+      setTemplateError(true);
       console.error('Failed to create temporary agent definition:', error);
     } finally {
       setIsLoading(false);
     }
-  }, [agentName, tab.id, updateTabData]);
+  }, [agentName, isLoading, tab.id, updateTabData]);
 
   const handleAgentDefinitionChange = (updatedDefinition: AgentDefinition) => {
     // Immediately update React state
@@ -324,7 +322,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   const canProceed = () => {
     switch (STEPS[currentStep]) {
       case 'SetupAgent':
-        return selectedTemplate !== null && agentName.trim().length > 0;
+        return !isLoading && !templateError && !!temporaryAgentDefinition && !!selectedTemplate && agentName.trim().length > 0;
       case 'EditPrompt':
         return temporaryAgentDefinition !== null;
       case 'ImmediateUse':
@@ -392,6 +390,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
                 onTemplateSelect={handleTemplateSelect}
                 testId='template-search-input'
               />
+              {templateError && <Alert severity='error'>{t('Preference.FailedToUpdatePersonaConfig')}</Alert>}
               {selectedTemplate && (
                 <Box sx={{ marginTop: 2, padding: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
                   <Typography variant='subtitle2'>{t('CreateAgent.SelectedTemplate')}: {selectedTemplate.name}</Typography>
@@ -431,13 +430,13 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
                 <Box sx={{ mt: 2, height: 400, overflow: 'auto' }} data-testid='prompt-config-form'>
                   <PromptEditor
                     schema={promptSchema}
-                    config={createEditableAgentFrameworkConfig(temporaryAgentDefinition)}
-                    definition={temporaryAgentDefinition}
-                    onChange={(updatedConfig: AgentFrameworkConfig) => {
+                    config={personaConfig(temporaryAgentDefinition)}
+                    toolCatalog={previewTools ?? undefined}
+                    onChange={updatedConfig => {
                       const latestDefinition = latestTemporaryAgentDefinitionReference.current ?? temporaryAgentDefinition;
                       handleAgentDefinitionChange({
                         ...latestDefinition,
-                        agentFrameworkConfig: updatedConfig,
+                        ...updatedConfig,
                       });
                     }}
                   />

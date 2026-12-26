@@ -15,7 +15,7 @@ describe('createDesktopPromptPreviewController', () => {
       previewClient: previewClient(),
       createRequestId: () => 'request-source-1',
     });
-    const config = { prompts: [], plugins: [] };
+    const config = { prompts: [] };
     await expect(controller.generate(config, 'conversation', 'unsent draft', 'last-request')).resolves.toBeNull();
     expect(bridge.preparePromptPreviewExecutionModelRequest).toHaveBeenCalledExactlyOnceWith({
       requestId: 'request-source-1',
@@ -42,7 +42,7 @@ describe('createDesktopPromptPreviewController', () => {
       createRequestId: () => 'request-scale-1',
     });
 
-    const result = await controller.generate({ prompts: [], plugins: [] }, 'conversation-long');
+    const result = await controller.generate({ prompts: [] }, 'conversation-long');
 
     expect(client.generatePreview).not.toHaveBeenCalled();
     expect(result?.audit.route).toEqual({
@@ -75,8 +75,8 @@ describe('createDesktopPromptPreviewController', () => {
       createRequestId: () => identifiers.shift()!,
     });
 
-    const stale = controller.generate({ prompts: [], plugins: [] }, 'conversation-long');
-    const current = controller.generate({ prompts: [], plugins: [] }, 'conversation-long');
+    const stale = controller.generate({ prompts: [] }, 'conversation-long');
+    const current = controller.generate({ prompts: [] }, 'conversation-long');
     resolveFirst!(oldExecution);
 
     await expect(stale).resolves.toBeNull();
@@ -109,7 +109,7 @@ describe('createDesktopPromptPreviewController', () => {
       createRequestId: () => 'request-close-1',
     });
     controller.open();
-    const pending = controller.generate({ prompts: [], plugins: [] }, 'conversation-long');
+    const pending = controller.generate({ prompts: [] }, 'conversation-long');
     await vi.waitFor(() => {
       expect(signalObserved).toBe(true);
     });
@@ -137,7 +137,7 @@ describe('default Desktop prompt preview routing', () => {
       .mockResolvedValueOnce(encodePromptPreviewRpcDetail(store.getDetail(detail)))
       .mockResolvedValueOnce({ released: true });
     const controller = createDesktopPromptPreviewController();
-    const config = { prompts: [], plugins: [] };
+    const config = { prompts: [] };
     const result = await controller.generate(config, 'conversation', 'unsent draft', 'last-request');
     expect(result?.audit).toEqual(execution);
 
@@ -184,7 +184,7 @@ describe('default Desktop prompt preview routing', () => {
     deviceNetwork.sendRpc.mockReturnValueOnce(response.promise);
     const controller = createDesktopPromptPreviewController();
     controller.open();
-    const pending = controller.generate({ prompts: [], plugins: [] }, 'conversation', undefined, 'last-request');
+    const pending = controller.generate({ prompts: [] }, 'conversation', undefined, 'last-request');
     await vi.waitFor(() => {
       expect(deviceNetwork.sendRpc).toHaveBeenCalledOnce();
     });
@@ -210,7 +210,7 @@ describe('default Desktop prompt preview routing', () => {
     deviceNetwork.sendRpc.mockRejectedValueOnce(new Error(`Error invoking remote method: ${code}`));
     const controller = createDesktopPromptPreviewController();
 
-    await expect(controller.generate({ prompts: [], plugins: [] }, 'conversation', 'draft', 'last-request')).resolves.toBeNull();
+    await expect(controller.generate({ prompts: [] }, 'conversation', 'draft', 'last-request')).resolves.toBeNull();
 
     expect(controller.getState()).toMatchObject({ currentStep: 'error', result: null, lastRequestUnavailable: missing });
     expect(deviceNetwork.sendRpc).toHaveBeenCalledOnce();

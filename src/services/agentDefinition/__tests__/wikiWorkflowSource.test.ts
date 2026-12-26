@@ -22,7 +22,7 @@ it('reads effective tagged shadows, overrides and metadata through the real Wiki
     const title = `${plugin}/Review.mjs`;
     const source = 'throw new Error("not imported"); export default () => 1';
     const tags = ['$:/tags/AI/Workflow'];
-    const shadow = { title, tags, text: source, metadata: 'Review metadata' };
+    const shadow = { title, tags, 'ai-workflow': 'mjs@1', text: source, metadata: 'Review metadata', creator: 'Editor', category: 'example' };
     tw.preloadTiddler({
       title: plugin,
       type: 'application/json',
@@ -33,9 +33,11 @@ it('reads effective tagged shadows, overrides and metadata through the real Wiki
       tw.boot.boot(resolve);
     });
     tw.wiki.addTiddlers([
-      { title: 'Review metadata', type: 'application/json', text: JSON.stringify({ caption: 'Review', version: '2', loopId: 'agent-agent-loop' }) },
-      { title: 'Draft', tags, 'draft.of': 'Review', text: source },
-      { title: 'Invalid', tags, text: source, 'loop-id': 'unknown' },
+      { title: 'Review metadata', type: 'application/json', text: JSON.stringify({ caption: 'Review', version: '2' }) },
+      { title: 'Draft', tags, 'ai-workflow': 'mjs@1', 'draft.of': 'Review', text: source },
+      { title: 'Missing protocol', tags, text: source },
+      { title: 'Unsupported protocol', tags, 'ai-workflow': 'mjs@2', text: source },
+      { title: 'Manifest only', tags, type: 'application/json', text: JSON.stringify({ 'ai-workflow': 'mjs@1', entry: title }) },
     ]);
     const worker = new WikiOperationsInWikiWorker();
     worker.setWikiInstance(tw, 'test');
@@ -52,9 +54,10 @@ it('reads effective tagged shadows, overrides and metadata through the real Wiki
     const initial = await list();
     expect(await list(title)).toEqual(initial);
     expect(initial).toMatchObject([{
+      protocol: 'mjs@1',
       label: 'Review',
       origins: [`shadow:${plugin}`, 'local'],
-      info: { entry: title, plugin, version: '2', loopId: 'agent-agent-loop', digest: wikiDigest(source), override: false },
+      info: { entry: title, plugin, version: '2', digest: wikiDigest(source), override: false },
     }]);
     tw.wiki.addTiddler(shadow);
     const overridden = await list();
@@ -70,6 +73,7 @@ it('reads effective tagged shadows, overrides and metadata through the real Wiki
     const earlier = Array.from({ length: 128 }, (_, index) => ({
       title: `${plugin}/Flow-${String(index).padStart(3, '0')}.mjs`,
       tags,
+      'ai-workflow': 'mjs@1',
       text: `export default () => ${index}`,
     }));
     tw.wiki.addTiddlers(earlier.toReversed());
@@ -91,9 +95,42 @@ it('reads effective tagged shadows, overrides and metadata through the real Wiki
     expect((await list(title))[0].key).not.toBe(initial[0].key);
     tw.wiki.addTiddler({ ...shadow, 'draft.of': title });
     expect(await list(title)).toEqual([]);
+
+    const example = tw.loadTiddlersFromFile(path.resolve('features/fixtures/wiki-workflow.tid'));
+    tw.wiki.addTiddlers(example.tiddlers);
+    expect(await list('Review example')).toMatchObject([{
+      protocol: 'mjs@1',
+      label: 'Review',
+      origins: ['local'],
+      source: expect.stringContaining('ctx.finish("Review complete")'),
+      info: { approved: false, entry: 'Review example' },
+    }]);
   } finally {
     await rmdir(directory);
   }
+});
+
+it('skips a full page of unsupported declarations without reading any of their references', async () => {
+  const tags = ['$:/tags/AI/Workflow'];
+  const protocols = [undefined, 'mjs@2', 'mjs', 'MJS@1', ' mjs@1 ', ['mjs@1']];
+  const invalid = Array.from({ length: 64 }, (_, index) => ({
+    title: `Unsupported ${index}`,
+    tags,
+    'ai-workflow': protocols[index % protocols.length],
+    type: 'application/json',
+    text: '{"ai-workflow":"mjs@1","metadata":"Details","entry":"Program"}',
+  }));
+  const valid = { title: 'Valid', tags, 'ai-workflow': 'mjs@1', text: 'export default () => 1' };
+  const reads: string[] = [];
+  const wiki = {
+    async wikiOperationInServer(channel: WikiChannel, _workspace: string, [query]: string[]) {
+      if (channel === WikiChannel.getTiddlersAsJson) return query.includes('rest[64]') ? [valid] : invalid;
+      reads.push(query);
+      return [];
+    },
+  } as unknown as IWikiService;
+  expect(await readWikiOfferings(wiki, { workspaceId: 'test', workspaceName: 'Test Wiki' })).toMatchObject([{ label: 'Valid' }]);
+  expect(reads).toEqual([expect.stringContaining('[[Valid]')]);
 });
 
 it('stops on a repeated worker page without processing the same workflow twice', async () => {
@@ -101,6 +138,7 @@ it('stops on a repeated worker page without processing the same workflow twice',
   const page = Array.from({ length: 64 }, (_, index) => ({
     title: `Workflow ${index}`,
     tags: ['$:/tags/AI/Workflow'],
+    'ai-workflow': 'mjs@1',
     text: `export default () => ${index}`,
   }));
   const wiki = {

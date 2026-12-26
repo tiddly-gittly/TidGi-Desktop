@@ -11,13 +11,13 @@ describe('agentRepository.createAgent', () => {
     id: 'agent-def-1',
     name: 'Test Agent',
     description: '',
-    systemPrompt: '',
-    tools: [],
     version: '1',
     avatarUrl: 'avatar.png',
     modelConfig: { providerId: 'openai', modelId: 'gpt-5.3-codex' },
-    loopId: 'agent-tool-loop',
-    agentFrameworkConfig: { prompts: [], plugins: [] },
+    workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+    contributions: { prompts: [] },
+    toolPolicy: { allowedTools: [], disabledTools: ['git'] },
+    workflowInputs: { folder: 'definition' },
   };
 
   const createMockRepo = () => {
@@ -36,6 +36,15 @@ describe('agentRepository.createAgent', () => {
   const createMockDefinitionService = (): IAgentDefinitionService => ({
     getAgentDef: vi.fn(async () => mockDefinition),
   } as unknown as IAgentDefinitionService);
+
+  it('keeps all three overrides absent instead of pinning or syncing resolved definition defaults', async () => {
+    const { repo, createMock } = createMockRepo();
+    const created = await createAgent(repo, createMockDefinitionService(), mockDefinition.id);
+    for (const field of ['contributions', 'toolPolicy', 'workflowInputs']) {
+      expect(createMock.mock.calls[0][0]).not.toHaveProperty(field);
+      expect(created).not.toHaveProperty(field);
+    }
+  });
 
   it('reports the committed instance even when storage takes longer than five seconds', async () => {
     const { repo, saveMock } = createMockRepo();

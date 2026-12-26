@@ -14,18 +14,9 @@ import type { IDatabaseService } from '@services/database/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
 import type { AgentConversationUpdate, AgentDefinition, AgentInstanceLatestStatus, AgentRuntimeView } from 'memeloop';
-import { getBuiltinLoopProfiles } from 'memeloop';
+import { getBuiltinPersona } from 'memeloop';
 import { nanoid } from 'nanoid';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-
-function toAgentDefinition(profile: ReturnType<typeof getBuiltinLoopProfiles>[number]): AgentDefinition {
-  return {
-    systemPrompt: '',
-    tools: [],
-    version: '1',
-    ...profile,
-  };
-}
 
 describe('AgentInstanceService Streaming Behavior', () => {
   let agentInstanceService: IAgentInstanceService;
@@ -45,15 +36,12 @@ describe('AgentInstanceService Streaming Behavior', () => {
     await definitionService.initialize();
     await agentInstanceService.initialize();
 
-    const profile = getBuiltinLoopProfiles().find(candidate => candidate.id === 'memeloop:general-assistant');
+    const profile = getBuiltinPersona('memeloop:general-assistant');
     if (!profile) throw new Error('Missing built-in general assistant profile');
-    const definition = {
-      ...toAgentDefinition(profile),
-      loopId: 'agent-tool-loop',
-      tools: [],
-      plugins: [],
-      agentTools: [],
-      agentFrameworkConfig: { prompts: [], plugins: [] },
+    const definition: AgentDefinition = {
+      ...profile,
+      toolPolicy: { allowedTools: [] },
+      contributions: { prompts: [] },
       modelConfig: {
         providerId: 'mock',
         modelId: 'mock-model',

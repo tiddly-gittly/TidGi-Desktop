@@ -11,7 +11,7 @@ import { AgentRunStateEntity, ConversationMetadataFieldEntity } from '@services/
 import { WikiWorkflowBindingEntity } from '@services/database/schema/wikiWorkflowBinding';
 import type { IWikiService } from '@services/wiki/interface';
 import type { IWikiWorkspace } from '@services/workspaces/interface';
-import { createAgentInstanceFromDefinition, createAgentLoopRunner, loadAgentAgentLoopScript } from 'memeloop';
+import { createAgentInstanceFromDefinition, createAgentLoopRunner, loadAgentToolLoopScript } from 'memeloop';
 import { DataSource } from 'typeorm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentDefinitionService } from '../index';
@@ -98,10 +98,10 @@ beforeEach(async () => {
   override = false;
   activeWiki = 'a';
   plugin = '$:/plugins/example';
-  declarations = [{ title: 'Review', entry, metadata: 'Review settings' }];
+  declarations = [{ title: 'Review', 'ai-workflow': 'mjs@1', entry, metadata: 'Review settings' }];
   fields = new Map([
     [entry, getFields(entry, source)],
-    ['Review settings', getFields('Review settings', JSON.stringify({ caption: 'Peer review', loopId: 'agent-agent-loop', version: '1', permissions: ['read'] }))],
+    ['Review settings', getFields('Review settings', JSON.stringify({ caption: 'Peer review', version: '1', permissions: ['read'] }))],
   ]);
   database = await new DataSource({
     type: 'better-sqlite3',
@@ -132,11 +132,9 @@ beforeEach(async () => {
     name: 'My prompt',
     description: 'Saved assistant',
     version: '1',
-    tools: ['test'],
-    systemPrompt: 'Original',
-    agentTools: [{ toolId: 'test' }],
-    loopId: 'agent-tool-loop',
-    scriptReference: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+    toolPolicy: { allowedTools: ['test'] },
+    contributions: { prompts: [{ id: 'system', role: 'system', text: 'Original' }] },
+    workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
   });
   await database.getRepository(AgentInstanceEntity).save({ ...createAgentInstanceFromDefinition(base, { id: conversationId }), preview: false, volatile: false });
   await database.getRepository(ConversationWorkspaceChoiceEntity).save({ conversationId, workspaceId: 'a' });
@@ -169,7 +167,7 @@ describe('Wiki workflow bindings', () => {
       const script = `export default () => "${owner === 'copy' ? 'one' : owner}"`;
       await definitions.createAgentDef({ ...original, id: owner, name: 'Same label' });
       await definitions.saveAgentLoopScript({ id: owner, source: script });
-      await definitions.updateAgentDef({ id: owner, scriptReference: { kind: 'source', source: script, name: 'same.mjs' } });
+      await definitions.updateAgentDef({ id: owner, workflow: { kind: 'source', source: script, name: 'same.mjs' } });
     }
     const choose = async (targetDefinitionId: string) => {
       const options = await list();
@@ -194,17 +192,21 @@ describe('Wiki workflow bindings', () => {
       prompts: [{ id: 'custom', text: 'Keep these exact instructions' }],
       settings: { mode: 'brief' },
       promptTrees: { notes: [{ id: 'extra', text: 'My notes' }] },
-      plugins: [],
-      disabledTools: ['test'],
     };
-    const base = await definitions.updateAgentDef({ id, agentFrameworkConfig: config, metadata: { persona: 'me' } });
+    const base = await definitions.updateAgentDef({
+      id,
+      contributions: config,
+      toolPolicy: { disabledTools: ['test'] },
+      workflowInputs: { topic: 'private' },
+      metadata: { persona: 'me' },
+    });
     await definitions.createAgentDef({
       ...base,
       id: 'other',
       name: 'Another Persona',
-      systemPrompt: 'Other prompt',
-      agentFrameworkConfig: { prompts: [], plugins: [] },
-      agentTools: [{ toolId: 'other' }],
+      contributions: { prompts: [] },
+      toolPolicy: { allowedTools: ['other'] },
+      workflowInputs: { topic: 'not inherited' },
     });
     const other = await definitions.saveAgentLoopScript({
       id: 'other',
@@ -223,13 +225,13 @@ describe('Wiki workflow bindings', () => {
     expect(changed).toHaveBeenCalledWith(id);
     const selected = (await resolve())!;
     expect(desktopWorkflowId(selected)).toBe('profile:other');
-    expect(selected).toEqual({ ...base, scriptReference: { ...other.scriptReference, name: expect.any(String) } });
-    await expect(definitions.updateAgentDef({ id, scriptReference: selected.scriptReference })).rejects.toThrow('Reserved');
+    expect(selected).toEqual({ ...base, workflow: { ...other.workflow, name: expect.any(String) } });
+    await expect(definitions.updateAgentDef({ id, workflow: selected.workflow })).rejects.toThrow('Reserved');
     expect(await definitions.getAgentDef(other.id)).toEqual(other);
     expect(await definitions.hasLocalWikiWorkflow(conversationId, id)).toBe(false);
     expect((await database.manager.findOneByOrFail(WikiWorkflowBindingEntity, { conversationId })).snapshot).not.toHaveProperty('source');
     await definitions.selectWikiWorkflow(await selection());
-    expect(await resolve()).toMatchObject({ id, agentFrameworkConfig: config, scriptReference: { source } });
+    expect(await resolve()).toMatchObject({ id, contributions: config, workflow: { source } });
     expect(confirm).toHaveBeenCalledOnce();
     const fromWiki = (await list()).find(option => option.current)!;
     await definitions.selectWorkflow({ ...request, currentKey: fromWiki.key });
@@ -244,7 +246,7 @@ describe('Wiki workflow bindings', () => {
   it('does not borrow another copy’s approval after the chosen source is revoked', async () => {
     declarations = [];
     for (const other of ['first', 'second']) {
-      await definitions.createAgentDef({ id: other, name: other, description: '', version: '1', tools: [], systemPrompt: 'Different' });
+      await definitions.createAgentDef({ id: other, name: other, description: '', contributions: { prompts: [{ id: 'system', text: 'Different' }] } });
       await definitions.saveAgentLoopScript({ id: other, source });
     }
     const options = await list();
@@ -267,15 +269,22 @@ describe('Wiki workflow bindings', () => {
     expect((await list())[0]).toMatchObject({ current: true, unavailable: true });
     await definitions.selectWikiWorkflow(await selection(true));
     await expect(definitions.selectWorkflow(request)).rejects.toThrow('workflow has changed');
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
   });
 
   it('keeps a binding on page two, rejects earlier aliases and stops scanning at a distinct target', async () => {
     const request = await selection();
     await definitions.selectWikiWorkflow(request);
     const approved = await resolve();
-    const alias = { title: 'Alias', text: source, 'loop-id': 'agent-agent-loop' };
-    declarations.unshift(alias, ...Array.from({ length: 63 }, (_, index) => ({ title: `Flow ${index}`, text: `export default () => ${index}` })));
+    const alias = { title: 'Alias', 'ai-workflow': 'mjs@1', text: source };
+    declarations.unshift(
+      alias,
+      ...Array.from({ length: 63 }, (_, index) => ({
+        title: `Flow ${index}`,
+        'ai-workflow': 'mjs@1',
+        text: `export default () => ${index}`,
+      })),
+    );
     const choices = await list();
     expect(choices[0]).toMatchObject({ current: true, key: request.targetKey, wiki: { approved: true } });
     expect(choices.some(choice => choice.wiki?.title === alias.title)).toBe(false);
@@ -326,7 +335,7 @@ describe('Wiki workflow bindings', () => {
     await database.getRepository(ConversationWorkspaceChoiceEntity).save({ conversationId: other.id, workspaceId: 'a' });
     await definitions.selectWikiWorkflow({ ...request, conversationId: other.id });
     const second = (await definitions.getAgentDef(id, other.id))!;
-    expect(second.scriptReference).not.toEqual(first.scriptReference);
+    expect(second.workflow).not.toEqual(first.workflow);
     expect(desktopWorkflowId(second)).toBe(workflowId);
     expect(await preferences()).toMatchObject([{
       workflowId,
@@ -398,7 +407,7 @@ describe('Wiki workflow bindings', () => {
     await definitions.selectWikiWorkflow({ ...await selection(true), tabId: 'tab' });
     await definitions.selectWikiWorkflow(desktop);
     await definitions.selectWikiWorkflow(await selection(true));
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
@@ -420,11 +429,11 @@ describe('Wiki workflow bindings', () => {
     expect(steps).toContainEqual({ type: 'message', data: 'from Wiki' });
     await database.getRepository(AgentInstanceEntity).update(conversationId, { agentDefId: 'other' });
     expect(await definitions.hasLocalWikiWorkflow(conversationId, id)).toBe(false);
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
   });
 
   it('lists metadata, not code, and imports via Core only after host consent without changing the assistant', async () => {
-    declarations.push({ title: 'Duplicate', text: source, 'loop-id': 'agent-agent-loop' }, { title: 'Broken', entry: 'missing' });
+    declarations.push({ title: 'Duplicate', 'ai-workflow': 'mjs@1', text: source }, { title: 'Broken', 'ai-workflow': 'mjs@1', entry: 'missing' });
     const choices = await list();
     expect(choices).toHaveLength(2);
     expect(JSON.stringify(choices)).not.toContain(source);
@@ -435,34 +444,77 @@ describe('Wiki workflow bindings', () => {
     const request = await selection();
     confirm.mockResolvedValueOnce(false);
     expect(await definitions.selectWikiWorkflow(request)).toBe(false);
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
     const changed = vi.fn();
     const subscription = definitions.workflowChanged$.subscribe(changed);
     expect(await definitions.selectWikiWorkflow(request)).toBe(true);
     expect(changed).toHaveBeenCalledWith(id);
     subscription.unsubscribe();
     const effective = (await resolve())!;
-    expect(effective).toMatchObject({ id, loopId: 'agent-agent-loop', tools: ['test'], agentTools: [{ toolId: 'test' }], systemPrompt: 'Original' });
-    expect((await definitions.getAgentDef(id))?.scriptReference?.kind).toBe('builtin');
+    expect(effective).toMatchObject({ id, toolPolicy: { allowedTools: ['test'] }, contributions: { prompts: [{ text: 'Original' }] } });
+    expect((await definitions.getAgentDef(id))?.workflow?.kind).toBe('builtin');
     expect((await list())[0]).toMatchObject({ current: true, wiki: { approved: true } });
     expect(await database.getRepository(AgentInstanceEntity).find()).toMatchObject([{ id: conversationId, agentDefId: id }]);
     const policy = definitions.getLoopScriptPolicy();
-    expect(typeof await loadAgentAgentLoopScript(effective.scriptReference!, policy)).toBe('function');
+    expect(typeof await loadAgentToolLoopScript(effective.workflow!, policy)).toBe('function');
     await expect(definitions.createAgentDef({ ...effective, id: 'copy' })).rejects.toThrow('Reserved');
-    await expect(definitions.updateAgentDef({ id, scriptReference: effective.scriptReference })).rejects.toThrow('Reserved');
-    await expect(loadAgentAgentLoopScript({ kind: 'source', source, name: 'copy.mjs' }, policy)).rejects.toThrow();
+    await expect(definitions.updateAgentDef({ id, workflow: effective.workflow })).rejects.toThrow('Reserved');
+    await expect(loadAgentToolLoopScript({ kind: 'source', source, name: 'copy.mjs' }, policy)).rejects.toThrow();
     await definitions.selectWikiWorkflow(await selection(true));
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
-    await expect(loadAgentAgentLoopScript(effective.scriptReference!, policy)).rejects.toThrow();
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
+    await expect(loadAgentToolLoopScript(effective.workflow!, policy)).rejects.toThrow();
   });
 
   it('prefers a Wiki workflow over switching to an unrelated assistant with the same script', async () => {
-    await definitions.createAgentDef({ id: 'other', name: 'Other', description: '', version: '1', tools: [], systemPrompt: 'Different' });
-    await definitions.saveAgentLoopScript({ id: 'other', loopId: 'agent-agent-loop', source });
+    await definitions.createAgentDef({ id: 'other', name: 'Other', description: '', contributions: { prompts: [{ id: 'system', text: 'Different' }] } });
+    await definitions.saveAgentLoopScript({ id: 'other', source });
     expect(await list()).toMatchObject([{ current: true }, { definitionId: id, wiki: { approved: false } }]);
     await definitions.selectWikiWorkflow(await selection());
     expect(confirm).toHaveBeenCalledOnce();
-    expect(await resolve()).toMatchObject({ id, systemPrompt: 'Original' });
+    expect(await resolve()).toMatchObject({ id, contributions: { prompts: [{ text: 'Original' }] } });
+  });
+
+  it('requires an explicit protocol before and after native consent and on subsequent admission', async () => {
+    const request = await selection();
+    const declaration = declarations[0];
+    delete declaration['ai-workflow'];
+    await expect(definitions.selectWikiWorkflow(request)).rejects.toThrow('changed');
+    declaration['ai-workflow'] = 'mjs@2';
+    expect(await list()).toEqual([]);
+    await expect(definitions.selectWikiWorkflow(request)).rejects.toThrow('changed');
+    expect(confirm).not.toHaveBeenCalled();
+
+    declaration['ai-workflow'] = 'mjs@1';
+    confirm.mockImplementationOnce(async () => {
+      delete declaration['ai-workflow'];
+      return true;
+    });
+    await expect(definitions.selectWikiWorkflow(request)).rejects.toThrow('changed');
+    expect(await database.manager.count(WikiWorkflowBindingEntity)).toBe(0);
+
+    declaration['ai-workflow'] = 'mjs@1';
+    await definitions.selectWikiWorkflow(request);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    const reference = (await resolve())!.workflow!;
+    declaration['ai-workflow'] = 'mjs@2';
+    await expect(bindings().admit(reference)).rejects.toThrow('changed');
+    await expect(resolve()).rejects.toThrow('changed');
+    expect((await list())[0]).toMatchObject({ current: true, unavailable: true, wiki: { approved: false } });
+    await definitions.selectWikiWorkflow(await selection(true));
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
+  });
+
+  it('never treats a pinned snapshot without the approved protocol as executable', async () => {
+    await definitions.selectWikiWorkflow(await selection());
+    await startRun();
+    const reference = (await resolve())!.workflow!;
+    const repository = database.getRepository(WikiWorkflowBindingEntity);
+    const bound = await repository.findOneByOrFail({ conversationId });
+    expect(bound).toMatchObject({ pinnedRun: 'run', snapshot: { protocol: 'mjs@1' } });
+    Reflect.deleteProperty(bound.snapshot, 'protocol');
+    await repository.save(bound);
+    await expect(bindings().admit(reference)).rejects.toThrow('changed');
+    await expect(resolve()).rejects.toThrow('changed');
   });
 
   it('rechecks exact content, provenance and workspace after consent and rejects stale UI', async () => {
@@ -484,7 +536,7 @@ describe('Wiki workflow bindings', () => {
       return true;
     });
     await expect(definitions.selectWikiWorkflow(local)).rejects.toThrow('changed');
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
   });
 
   it('pins a running turn, blocks stale code on the next turn, reapproves changes and recovers from removal', async () => {
@@ -494,14 +546,14 @@ describe('Wiki workflow bindings', () => {
     fields.set(entry, getFields(entry, `${source}\n// updated`));
     await expect(definitions.selectWikiWorkflow(await selection())).rejects.toThrow('current response');
     expect(await resolve()).toEqual(pinned);
-    expect(typeof await loadAgentAgentLoopScript(pinned!.scriptReference!, definitions.getLoopScriptPolicy())).toBe('function');
+    expect(typeof await loadAgentToolLoopScript(pinned!.workflow!, definitions.getLoopScriptPolicy())).toBe('function');
     await runs.delete('run');
-    await expect(loadAgentAgentLoopScript(pinned!.scriptReference!, definitions.getLoopScriptPolicy())).rejects.toThrow('changed');
+    await expect(loadAgentToolLoopScript(pinned!.workflow!, definitions.getLoopScriptPolicy())).rejects.toThrow('changed');
     await expect(resolve()).rejects.toThrow('changed');
     expect((await list())[0]).toMatchObject({ unavailable: true, current: true, wiki: { version: '1', digest: wikiDigest(source) } });
     await definitions.selectWikiWorkflow(await selection());
     expect(confirm).toHaveBeenCalledTimes(2);
-    expect((await resolve())?.scriptReference).toMatchObject({ source: `${source}\n// updated` });
+    expect((await resolve())?.workflow).toMatchObject({ source: `${source}\n// updated` });
     declarations = [];
     await expect(resolve()).rejects.toThrow('changed');
     await definitions.selectWikiWorkflow(await selection(true));
@@ -518,9 +570,9 @@ describe('Wiki workflow bindings', () => {
     await definitions.selectWikiWorkflow(request);
     const choices = database.getRepository(ConversationWorkspaceChoiceEntity);
     await choices.update(conversationId, { workspaceId: 'b' });
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
     await choices.update(conversationId, { workspaceId: 'a' });
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
     await definitions.selectWikiWorkflow(request);
     await choices.delete(conversationId);
     expect(await database.getRepository(WikiWorkflowBindingEntity).count()).toBe(0);
@@ -528,17 +580,17 @@ describe('Wiki workflow bindings', () => {
 
   it('suspends the local binding on remote execution and revalidates it on return without exporting consent', async () => {
     await definitions.selectWikiWorkflow(await selection());
-    const reference = (await resolve())!.scriptReference!;
+    const reference = (await resolve())!.workflow!;
     const peers = database.getRepository(ConversationMetadataFieldEntity);
     await peers.save({ conversationId, field: 'executionPeerId', valueJson: '"remote"', lamportClock: 1, originNodeId: 'local', eventId: 'event' });
     wikiOperation.mockClear();
     expect(await definitions.hasLocalWikiWorkflow(conversationId, id)).toBe(true);
     expect(await list()).toEqual([]);
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
-    await expect(loadAgentAgentLoopScript(reference, definitions.getLoopScriptPolicy())).rejects.toThrow();
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
+    await expect(loadAgentToolLoopScript(reference, definitions.getLoopScriptPolicy())).rejects.toThrow();
     expect(wikiOperation).not.toHaveBeenCalled();
     await peers.update({ conversationId, field: 'executionPeerId' }, { valueJson: '"local"' });
-    expect((await resolve())?.scriptReference).toEqual(reference);
+    expect((await resolve())?.workflow).toEqual(reference);
     fields.set(entry, getFields(entry, `${source}\n// newer`));
     await expect(resolve()).rejects.toThrow('changed');
   });
@@ -560,7 +612,7 @@ describe('Wiki workflow bindings', () => {
     });
     expect(await resolve()).toEqual(pinned);
     await runs.delete('run');
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
     expect(await definitions.hasLocalWikiWorkflow(conversationId, id)).toBe(false);
   });
 
@@ -569,10 +621,10 @@ describe('Wiki workflow bindings', () => {
     const original = await resolve();
     await database.synchronize();
     Object.assign(definitions, { wikiWorkflows: bindings('another-device') });
-    expect((await resolve())?.scriptReference?.kind).toBe('builtin');
+    expect((await resolve())?.workflow?.kind).toBe('builtin');
     Object.assign(definitions, { wikiWorkflows: bindings() });
     expect(await resolve()).toEqual(original);
-    fields.set('Review settings', getFields('Review settings', JSON.stringify({ caption: 'Peer review', loopId: 'agent-agent-loop', version: '2' })));
+    fields.set('Review settings', getFields('Review settings', JSON.stringify({ caption: 'Peer review', version: '2' })));
     await expect(resolve()).rejects.toThrow('changed');
     confirm.mockResolvedValueOnce(false);
     expect(await definitions.selectWikiWorkflow(await selection())).toBe(false);

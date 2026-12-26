@@ -25,7 +25,7 @@ beforeEach(async () => {
     synchronize: true,
   });
   await database.initialize();
-  await database.getRepository(AgentDefinitionEntity).save({ id: 'definition', name: 'Test', description: '', systemPrompt: '', tools: [], version: '1' });
+  await database.getRepository(AgentDefinitionEntity).save({ id: 'definition', name: 'Test', description: '', version: '1' });
   await appendLocalConversationEvent(database, {
     kind: 'metadataPatch',
     eventId: 'meta',

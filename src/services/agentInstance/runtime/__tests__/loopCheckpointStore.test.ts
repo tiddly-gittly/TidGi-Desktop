@@ -63,8 +63,6 @@ describe('DesktopLoopCheckpointStore', () => {
       id: 'definition',
       name: 'Definition',
       description: 'Definition',
-      systemPrompt: '',
-      tools: [],
       version: '1',
       isCustomized: false,
       createdAt: new Date(0),

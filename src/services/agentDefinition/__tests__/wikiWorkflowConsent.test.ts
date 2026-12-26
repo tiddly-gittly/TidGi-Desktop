@@ -12,6 +12,7 @@ vi.mock('@services/libs/i18n', () => ({ i18n: { t: (key: string) => key } }));
 it('defaults to cancellation and shows host provenance and exact code revision before approval', async () => {
   const review = () =>
     confirmWikiWorkflow({
+      protocol: 'mjs@1',
       label: 'Review\n\u202Euntrusted',
       key: 'key',
       identity: 'identity',
@@ -22,7 +23,6 @@ it('defaults to cancellation and shows host provenance and exact code revision b
         title: 'Declaration',
         entry: 'review.mjs',
         metadataTitle: 'Details',
-        loopId: 'agent-agent-loop',
         approved: false,
         digest: '012345',
         version: '2',
@@ -41,7 +41,7 @@ it('defaults to cancellation and shows host provenance and exact code revision b
     buttons: ['Cancel', 'agent:Workflow.TrustVersion'],
     detail: [
       'Wiki: Notes (one)',
-      'agent:Workflow.Label: Review  untrusted · agent-agent-loop',
+      'agent:Workflow.Label: Review  untrusted',
       'SHA-256: 012345',
       'review.mjs — override:$:/plugins/test',
       'Declaration — shadow:$:/plugins/test',

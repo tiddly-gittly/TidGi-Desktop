@@ -573,9 +573,8 @@
     "FailedToClearAIConfig": "選択したAIモデルの削除に失敗しました",
     "FailedToLoadProviderCatalog": "プロバイダーモデルカタログの読み込みに失敗しました",
     "FailedToSaveModelParameters": "モデルパラメーターの保存に失敗しました",
-    "FailedToLoadFrameworkConfig": "ワークフローの設定を読み込めませんでした",
-    "FailedToUpdateFrameworkConfig": "ワークフローの設定を保存できませんでした",
-    "FailedToClearFrameworkConfig": "ワークフローの設定をクリアできませんでした",
+    "FailedToLoadPersonaConfig": "ペルソナ設定の読み込みに失敗しました",
+    "FailedToUpdatePersonaConfig": "ペルソナ設定の保存に失敗しました",
     "FailedToSaveSettings": "設定の保存に失敗しました",
     "FailedToUpdateModel": "モデルを更新できません",
     "FailedToUpdateProviderStatus": "プロバイダーのステータス更新に失敗しました",
@@ -722,7 +721,7 @@
       "Finalizing": "プロンプトを確定中…",
       "Flattening": "プロンプトツリーを展開中…",
       "LivePreview": "⚡ ライブプレビュー — 読み込み中のため、まだ確定していません",
-      "ProcessingTool": "ツールを処理中: {{plugin}}",
+      "ProcessingTool": "ツールを処理中: {{tool}}",
       "Starting": "開始中…",
       "Timeout": "プレビューがタイムアウトしました",
       "UnknownTool": "不明"
@@ -828,6 +827,20 @@
     "InvalidJson": "各項目に空でない id を含む、有効なプロンプトの JSON 配列を入力してください。"
   },
   "PromptConfig": {
+    "Slot": "プロンプトスロット：{{slot}}",
+    "Role": "ロール",
+    "AddPrompt": "プロンプトを追加",
+    "AddGroup": "グループを追加",
+    "Group": "グループ",
+    "InsertAfter": "下に挿入",
+    "MoveUp": "上へ移動",
+    "MoveDown": "下へ移動",
+    "Enable": "有効にする",
+    "Disable": "無効にする",
+    "DeleteSubtree": "サブツリーを削除",
+    "Caption": "見出し",
+    "Text": "本文",
+    "Inline": "インライン",
     "AddItem": "プロジェクトを追加",
     "Collapse": "折りたたみ",
     "EmptyArray": "まだアイテムが追加されていません。下のボタンをクリックして最初のアイテムを追加してください。",
@@ -835,7 +848,6 @@
     "ItemCount": "{{count}} 件",
     "ItemIndex": "第 {{index}} 項",
     "Tabs": {
-      "Plugins": "プラグイン",
       "Prompts": "プロンプト",
       "Response": "応答"
     },
@@ -888,7 +900,6 @@
       "IdTitle": "エージェントID",
       "PromptConfig": {
         "Description": "プロンプト設定",
-        "Plugins": "プラグイン設定リスト",
         "Prompts": "プロンプト設定リスト",
         "Response": "応答設定リスト",
         "Title": "プロンプト設定"
@@ -899,27 +910,9 @@
       "ModelParameters": "モデルパラメータ設定",
       "ModelParametersTitle": "モデルパラメータ"
     },
-    "Common": {
-      "ToolListPosition": {
-        "Description": "プロンプト内でのツールリスト挿入位置の設定",
-        "Position": "ターゲットに対する挿入位置",
-        "PositionTitle": "挿入",
-        "TargetId": "ターゲット要素のID",
-        "TargetIdTitle": "ターゲットID"
-      },
-      "ToolListPositionTitle": "ツールリスト位置"
-    },
     "DefaultAgents": {
       "Description": "デフォルトのインテリジェントエージェント設定リスト",
       "Title": "デフォルトエージェント"
-    },
-    "FullReplacement": {
-      "Description": "完全置換パラメータ設定",
-      "SourceType": "ソースタイプ",
-      "SourceTypeTitle": "ソースタイプ",
-      "TargetId": "ターゲット要素ID",
-      "TargetIdTitle": "ターゲットID",
-      "Title": "完全置換パラメータ"
     },
     "Git": {
       "Description": "Gitのコミットログを検索し、特定のファイル内容を読み取る",
@@ -1009,15 +1002,6 @@
       "ProviderTitle": "プロバイダー",
       "Title": "モデル選択"
     },
-    "Plugin": {},
-    "Position": {
-      "Description": "位置パラメータ設定",
-      "TargetId": "ターゲット要素ID",
-      "TargetIdTitle": "ターゲットID",
-      "Title": "位置引数",
-      "Type": "位置タイプ",
-      "TypeTitle": "位置タイプ"
-    },
     "Prompt": {
       "Caption": "簡単な説明",
       "CaptionTitle": "説明",
@@ -1051,20 +1035,6 @@
       "Id": "応答設定の一意の識別子。参照用に便利です。",
       "IdTitle": "ID",
       "Title": "応答"
-    },
-    "Tool": {
-      "Caption": "短い説明（UI表示用）",
-      "CaptionTitle": "タイトル",
-      "Content": "プラグインの内容または説明",
-      "ContentTitle": "内容",
-      "Enabled": "このテキストが最終的なプロンプトに組み込まれるかどうかを決定する",
-      "EnabledTitle": "有効化",
-      "ForbidOverrides": "このプラグインのパラメータを実行時に上書きすることを禁止しますか？",
-      "ForbidOverridesTitle": "上書き禁止",
-      "Id": "プラグインインスタンスID（同一ハンドラ内で一意）",
-      "IdTitle": "プラグインインスタンスID",
-      "ToolId": "使用するツールの種類を選択",
-      "ToolIdTitle": "ツールタイプ"
     },
     "WikiOperation": {
       "Description": "Wiki ワークスペースで Tiddler 操作を実行する（追加、削除、またはテキストの設定）",
@@ -1153,11 +1123,7 @@
       "ToolResultDurationTitle": "ツール結果の継続ラウンド数"
     },
     "WorkspacesList": {
-      "Description": "利用可能なWikiワークスペースのリストをプロンプトに注入する",
-      "Position": "挿入位置：before は前挿入、after は後挿入",
-      "PositionTitle": "挿入位置",
-      "TargetId": "ターゲットプロンプトのID、リストはこのプロンプトに対して挿入されます",
-      "TargetIdTitle": "ターゲットID",
+      "Description": "必要に応じて利用可能な Wiki ワークスペースの ID（id）と名前（name）を一覧表示します。Wiki ツールの workspaceName には名前を指定してください。",
       "Title": "ワークスペースリスト"
     }
   },
