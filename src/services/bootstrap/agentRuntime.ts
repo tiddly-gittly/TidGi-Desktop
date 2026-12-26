@@ -104,6 +104,7 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
     getMainConversationId: async () => (await preferenceService.get('mainAgentConversationId')) || null,
     setMainConversationId: conversationId => preferenceService.set('mainAgentConversationId', conversationId),
     scheduledTaskHandler: createDesktopScheduledTaskRpcHandler(agentInstanceService, identity.peerId),
+    backgroundTasks: agentInstanceService.getBackgroundTaskHost(),
     retryTurn: (request, requestPeerId) => durableRuntime.retryTurn({ ...request, requestPeerId }),
     getAgentDefinitions: () => agentDefinitionService.getAgentDefs(),
     localNodeId: identity.peerId,

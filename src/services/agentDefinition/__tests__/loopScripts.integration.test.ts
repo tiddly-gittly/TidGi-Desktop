@@ -4,6 +4,7 @@ import 'reflect-metadata';
 import {
   type AgentDefinition,
   type AgentLoopStep,
+  buildConversationMessagePage,
   BUILTIN_AGENT_AGENT_LOOP_QUALITY_GATE_SCRIPT_ID,
   type ChatMessage,
   type ConversationEventDraft,
@@ -12,6 +13,7 @@ import {
   createAgentLoopRunner,
   digestNormalizedScript,
   getBuiltinPersonas,
+  type GetMessagePageOptions,
   loadAgentAgentLoopScript,
   normalizeScript,
   resolveAgentLoopCapabilities,
@@ -238,6 +240,7 @@ describe('Desktop loop definition persistence and execution', () => {
       metadata: { childProfile: 'child' },
       source: `export default async function run(ctx) {
         const child = await ctx.tools.call('runChildAgent', {profileId: 'child', conversationId: 'child-conversation', prompt: ctx.input.message});
+        if (child.conversationRef?.conversationId !== 'child-conversation' || !child.conversationRef.messageId) throw new Error('Missing final child message reference');
         ctx.finish('parent:' + child.text);
       }`,
     });
@@ -258,6 +261,8 @@ describe('Desktop loop definition persistence and execution', () => {
     Object.assign(storage, {
       getAgentDefinition: async (id: string) => await reloaded.getAgentDef(id) ?? null,
       getConversationMeta: async (id: string) => conversations.get(id) ?? null,
+      getMessagePage: async (id: string, options: GetMessagePageOptions) =>
+        buildConversationMessagePage([...messages.values()].filter(message => message.conversationId === id), id, options, String(clock)),
       getMessageById: async (conversationId: string, messageId: string) => messages.get(`${conversationId}:${messageId}`) ?? null,
       appendLocalEvent: async (draft: ConversationEventDraft) => {
         clock += 1;

@@ -11,7 +11,6 @@ import { desktopBuiltinToolDefinitions } from '../builtinToolDefinitions';
 import { defineDesktopTool } from '../defineToolDefinition';
 import { mcpDefinition } from '../modelContextProtocol';
 import { createNativeModelToolDefinitions } from '../nativeModelTools';
-import { summaryDefinition } from '../summary';
 import { wikiSearchDefinition } from '../wikiSearch';
 import { zxScriptDefinition } from '../zxScript';
 
@@ -135,7 +134,6 @@ describe('Desktop tool request localization', () => {
   it.each(
     [
       ['ask-question', askQuestionDefinition, { question: 'Which workspace?' }],
-      ['summary', summaryDefinition, { text: 'Done' }],
       ['mcp-lookup', mcpDefinition, { topic: 'example' }],
     ] as const,
   )('enforces per-call approval outside the static executor: %s', async (toolId, definition, parameters) => {

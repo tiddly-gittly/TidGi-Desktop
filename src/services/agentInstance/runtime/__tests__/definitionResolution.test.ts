@@ -41,6 +41,22 @@ function fixture(base: Partial<AgentDefinition> = {}, local: Partial<AgentRuntim
 }
 
 describe('Desktop Persona resolution', () => {
+  it.each(['spawnAgent', 'spawn-agent'])('applies saved %s permissions before intersecting with current selections', async oldName => {
+    const approval = { mode: 'confirm' as const };
+    const f = fixture({
+      toolPolicy: { allowedTools: [oldName], options: { [oldName]: { approval } } },
+    }, {
+      toolPolicy: { allowedTools: ['runChildAgent'], options: { runChildAgent: { approval: { mode: 'auto' } } } },
+    });
+    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: ['runChildAgent'], options: { runChildAgent: { approval } } });
+    f.instance.toolPolicy = { disabledTools: [oldName] };
+    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: [], disabledTools: ['runChildAgent'], options: {} });
+    f.definition.toolPolicy = { disabledTools: [oldName] };
+    f.instance.toolPolicy = { allowedTools: ['runChildAgent'] };
+    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: [], disabledTools: ['runChildAgent'], options: {} });
+    expect(f.definition.toolPolicy.disabledTools).toEqual([oldName]);
+  });
+
   it('inherits by key, treats empty trees as intentional and keeps host fields out of the script projection', async () => {
     const f = fixture({}, {
       contributions: { prompts: [], settings: { enabled: false }, promptTrees: { notes: [] } },

@@ -10,6 +10,26 @@ Feature: Desktop persistent conversations and portable tool capabilities
     Then I should see a "pinned source conversation" element with selector "text='Capability Source'"
     Then I should see a "message input" element with selector "[data-testid='agent-message-input']"
 
+  @backgroundTasks
+  Scenario: A script reads a completed terminal task and cancels only the other task
+    Given I add mock OpenAI responses:
+      | response | stream | toolName | toolScriptFile |
+      | | false | runToolScript | backgroundTerminal.mjs |
+      | BACKGROUND_CHECK_FINISHED | false | | |
+    When I type "BACKGROUND_TERMINAL_CHECK" in "chat input" element with selector "[data-testid='agent-message-input']"
+    And I press "Enter" key
+    Then the background terminal script should return to the mock provider
+    And I should see "BACKGROUND_CHECK_FINISHED" text in "[data-testid='message-bubble']" or its frames
+    And I should not see a "running assistant" element with selector "[data-testid='assistant-run-status']"
+    When I click on a "background tasks" element with selector "button:has(:text-matches('后台任务|背景工作|Background tasks'))"
+    Then I should see a "short command" element with selector "[role='dialog'] [role='button']:has-text('E2E finish')"
+    And the mock provider should have received one paired "runToolScript" result in exactly two requests
+    And the last AI request tool message should contain "TIDGI_42; exit=0; finished=1; cancelled=1"
+    And I should see a "successful command" element with selector "[role='dialog'] [role='button']:has-text('E2E finish'):has(:text-matches('成功|Succeeded'))"
+    And I should see a "cancelled command" element with selector "[role='dialog'] [role='button']:has-text('E2E cancel'):has(:text-matches('已取消|Cancelled'))"
+    And I wait for 0.5 seconds for "the task dialog to finish fading in before the screenshot"
+    And I capture the current window as "desktop-background-terminals.png"
+
   Scenario: A packaged tool script calls a real wiki tool and avatar generation stays a draft
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments |
@@ -71,7 +91,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
   Scenario: Clicking a completed child conversation name locates its real answer
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments |
-      | | false | spawn-agent | {"task":"Child answer anchor task","agentDefinitionId":"e2e-desktop-capabilities"} |
+      | | false | runChildAgent | {"prompt":"Child answer anchor task","profileId":"e2e-desktop-capabilities","background":false} |
       | CHILD_ANCHOR_ANSWER | false | | |
       | CHILD_ANCHOR_ANSWER | false | | |
       | CHILD_ANCHOR_ANSWER | false | | |

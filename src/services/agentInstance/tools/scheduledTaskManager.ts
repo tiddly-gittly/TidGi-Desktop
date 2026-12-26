@@ -14,6 +14,7 @@ import type {
   ScheduledTaskRpcScopedTaskRequest,
   ScheduledTaskRpcUpdatePatch,
   ScheduledTaskState,
+  ScheduleHeartbeat,
 } from 'memeloop';
 import { nanoid } from 'nanoid';
 import { In, Repository } from 'typeorm';
@@ -23,6 +24,7 @@ import { ScheduledTaskEntity } from '@services/database/schema/agent';
 import { logger } from '@services/libs/log';
 import type { IAgentInstanceService } from '../interface';
 import { desktopScheduledExecution } from './scheduledExecution';
+import { createScheduledFence } from './scheduledFence';
 
 interface DurableScheduledTaskPagePosition {
   updatedAt: string;
@@ -41,7 +43,9 @@ export type { CreateScheduledTaskInput, ScheduledTask } from 'memeloop';
 
 interface RuntimeEntry {
   task: Pick<ScheduledTaskEntity, 'id' | 'agentInstanceId'>;
-  /** Pending heartbeat. */
+  heartbeat: ScheduleHeartbeat;
+  controller: AbortController;
+  running?: Promise<void>;
   timeoutHandle?: ReturnType<typeof setTimeout>;
 }
 
@@ -60,14 +64,14 @@ function entityToScheduledTask(entity: ScheduledTaskEntity): ScheduledTask {
     activeHoursStart: entity.activeHoursStart ?? undefined,
     activeHoursEnd: entity.activeHoursEnd ?? undefined,
     lastRunAt: entity.lastRunAt?.toISOString(),
-    lastRunStatus: entity.lastRunStatus,
+    lastRunStatus: entity.lastRunStatus ?? undefined,
     lastError: entity.lastError ?? undefined,
     lastFailureAt: entity.lastFailureAt?.toISOString(),
     consecutiveFailures: entity.consecutiveFailures,
     nextRetryAt: entity.nextRetryAt?.toISOString(),
     nextRunAt: entity.nextRunAt?.toISOString(),
     runCount: entity.runCount,
-    maxRuns: entity.maxRuns,
+    maxRuns: entity.maxRuns ?? undefined,
     createdBy: entity.createdBy,
     updatedAt: entity.updated.toISOString(),
     state: entity.state,
@@ -77,7 +81,7 @@ function entityToScheduledTask(entity: ScheduledTaskEntity): ScheduledTask {
     executionRevision: entity.executionRevision,
     occurrenceId: entity.occurrenceId ?? undefined,
     occurrenceScheduledFor: entity.occurrenceScheduledFor ?? undefined,
-    occurrenceAttempt: entity.occurrenceAttempt,
+    occurrenceAttempt: entity.occurrenceAttempt ?? 0,
   };
 }
 
@@ -85,6 +89,7 @@ function entityToScheduledTask(entity: ScheduledTaskEntity): ScheduledTask {
 
 const activeEntries = new Map<string, RuntimeEntry>();
 let execution: ReturnType<typeof desktopScheduledExecution> | undefined;
+let fence: ReturnType<typeof createScheduledFence>;
 
 let scheduledTaskRepo: Repository<ScheduledTaskEntity> | null = null;
 let agentInstanceServiceReference: IAgentInstanceService | null = null;
@@ -105,11 +110,11 @@ export function initScheduledTaskManager(
   agentInstanceService: IAgentInstanceService,
   identityProvider: () => Promise<{ peerId: string; deviceName?: string }>,
 ): void {
+  stopAllScheduledTasks();
+  fence = createScheduledFence(repo.manager.dataSource);
   scheduledTaskRepo = repo;
   agentInstanceServiceReference = agentInstanceService;
   getLocalSchedulingIdentity = identityProvider;
-  execution?.stopAll();
-  execution = undefined;
 }
 
 async function getExecution(canSchedule?: (id: string) => Promise<boolean>) {
@@ -124,6 +129,7 @@ async function getExecution(canSchedule?: (id: string) => Promise<boolean>) {
       const agent = await agentInstanceServiceReference!.getAgentMetadata(id);
       return !!agent && !agent.volatile && !agent.closed;
     }),
+    id => fence?.blocked(id) ?? false,
   );
 }
 
@@ -176,6 +182,7 @@ function cancelEntry(taskId: string): void {
   if (!entry) return;
   if (entry.timeoutHandle) clearTimeout(entry.timeoutHandle);
   activeEntries.delete(taskId);
+  entry.controller.abort();
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
@@ -188,6 +195,10 @@ export async function restoreScheduledTasks(
   canSchedule: (agentInstanceId: string) => Promise<boolean>,
 ): Promise<void> {
   await (await getExecution(canSchedule)).restore();
+  for (const beat of fence?.heartbeats() ?? []) {
+    if (!beat.config.enabled || activeEntries.has(`__heartbeat:${beat.conversationId}`)) continue;
+    if (await canSchedule(beat.conversationId)) resumeHeartbeat(beat);
+  }
 }
 
 /** Add a new task (persists to DB + starts timer). */
@@ -691,38 +702,60 @@ export async function cancelTasksForAgent(agentInstanceId: string): Promise<void
   }
 }
 
-// ── Heartbeat (in-memory only, not persisted) ──────────────────────────────
-// Heartbeats are derived from AgentDefinition config and do NOT create DB rows.
-// They use the same internal timer infrastructure but with a separate namespace.
+// Definition heartbeats keep their completion-relative cadence. Migrated
+// conversations restore the transferred cursor instead of deriving another timer.
 
 import type { AgentHeartbeatConfig } from 'memeloop';
 
 /**
- * Start a heartbeat for an agent instance. Not persisted — derived from definition config.
+ * Start a heartbeat for an agent instance.
  */
 export function startHeartbeat(
   agentId: string,
   agentDefinitionId: string,
   config: AgentHeartbeatConfig,
   agentInstanceService: IAgentInstanceService,
-  options?: { createdBy?: string },
+  options?: { createdBy?: string; nextRunAt?: string },
 ): void {
-  stopHeartbeat(agentId);
-  if (!config.enabled) return;
+  const scope = fence?.scope(agentId);
+  if (scope && (scope.phase !== 'committed' || options?.createdBy === 'agent-definition')) return;
+  cancelEntry(`__heartbeat:${agentId}`);
+  if (!config.enabled) {
+    fence?.rememberHeartbeat(agentId);
+    return;
+  }
 
   const intervalMs = Math.max(config.intervalSeconds, 60) * 1000;
   const message = config.message || '[Heartbeat] Periodic check-in. Review your tasks and take any pending actions.';
 
   const entry: RuntimeEntry = {
     task: { id: `__heartbeat:${agentId}`, agentInstanceId: agentId },
+    controller: new AbortController(),
+    heartbeat: {
+      conversationId: agentId,
+      agentDefinitionId,
+      config: { ...config },
+      nextRunAt: options?.nextRunAt ?? new Date(Date.now() + intervalMs).toISOString(),
+    },
   };
   activeEntries.set(entry.task.id, entry);
 
-  const scheduleNext = (): void => {
-    if (activeEntries.get(entry.task.id) !== entry) return;
+  const scheduleNext = (first = false): void => {
+    if (activeEntries.get(entry.task.id) !== entry || fence?.blocked(agentId)) return;
+    if (!first) entry.heartbeat.nextRunAt = new Date(Date.now() + intervalMs).toISOString();
+    fence?.rememberHeartbeat(agentId, entry.heartbeat);
+    const delay = Math.max(0, Date.parse(entry.heartbeat.nextRunAt) - Date.now());
     entry.timeoutHandle = setTimeout(() => {
-      void run();
-    }, intervalMs);
+      if (activeEntries.get(entry.task.id) !== entry || fence?.blocked(agentId)) return;
+      if (Date.parse(entry.heartbeat.nextRunAt) > Date.now()) {
+        scheduleNext(true);
+        return;
+      }
+      entry.running = run().finally(() => {
+        entry.running = undefined;
+        scheduleNext();
+      });
+    }, Math.min(delay, 2_147_000_000));
     entry.timeoutHandle.unref?.();
   };
 
@@ -730,7 +763,7 @@ export function startHeartbeat(
     if (activeEntries.get(entry.task.id) !== entry) return;
     try {
       if (!withinActiveHours(config, new Date())) return;
-      const fireIdentity = new Date().toISOString();
+      const fireIdentity = entry.heartbeat.nextRunAt;
       await agentInstanceService.executeLocalAgentMessage({
         target: { kind: 'local' },
         provenance: {
@@ -740,19 +773,43 @@ export function startHeartbeat(
           turnId: `heartbeat:${agentId}:${fireIdentity}:turn`,
         },
         message: `[Heartbeat] ${message}`,
-      });
+      }, { signal: entry.controller.signal });
     } catch (error: unknown) {
-      logger.error('Heartbeat failed to send message', { error, agentId });
-    } finally {
-      scheduleNext();
+      if (!entry.controller.signal.aborted) logger.error('Heartbeat failed to send message', { error, agentId });
     }
   };
 
-  scheduleNext();
+  scheduleNext(true);
   logger.info('Heartbeat started', { agentId, intervalMs, createdBy: options?.createdBy ?? 'agent-definition' });
 }
 
 /** Stop heartbeat for an agent instance. */
 export function stopHeartbeat(agentId: string): void {
   cancelEntry(`__heartbeat:${agentId}`);
+  fence?.rememberHeartbeat(agentId);
+}
+
+function resumeHeartbeat(beat: ScheduleHeartbeat) {
+  startHeartbeat(beat.conversationId, beat.agentDefinitionId, beat.config, agentInstanceServiceReference!, { createdBy: 'handoff', nextRunAt: beat.nextRunAt });
+}
+
+/** Private host port; not registered as a model tool or remotely callable RPC. */
+export function desktopScheduleRuntime() {
+  if (!scheduledTaskRepo || !fence || !getLocalSchedulingIdentity) throw new Error('schedule_handoff_storage_unavailable');
+  return {
+    repository: scheduledTaskRepo,
+    fence,
+    identity: getLocalSchedulingIdentity,
+    project: entityToScheduledTask,
+    getExecution,
+    requireDurableAgentInstance,
+    resumeHeartbeat,
+    heartbeat: (id: string) => activeEntries.get(`__heartbeat:${id}`),
+    interrupted: (task: ScheduledTask) => execution?.interrupted(task) ?? false,
+    stop: async (id: string) => {
+      const beat = activeEntries.get(`__heartbeat:${id}`);
+      cancelEntry(`__heartbeat:${id}`);
+      await Promise.all([execution?.stopConversation(id), beat?.running]);
+    },
+  };
 }
