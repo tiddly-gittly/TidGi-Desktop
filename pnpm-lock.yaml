@@ -273,8 +273,8 @@ importers:
         specifier: 7.8.2
         version: 7.8.2
       semver:
-        specifier: 7.8.5
-        version: 7.8.5
+        specifier: 7.8.6
+        version: 7.8.6
       serialize-error:
         specifier: ^13.0.1
         version: 13.0.1
@@ -1331,7 +1331,7 @@ packages:
     engines: {node: '>=22.12.0'}
 
   '@electron/node-gyp@https://codeload.github.com/electron/node-gyp/tar.gz/06b29aafb7708acef8b3669835c8a7857ebc92d2':
-    resolution: {gitHosted: true, tarball: https://codeload.github.com/electron/node-gyp/tar.gz/06b29aafb7708acef8b3669835c8a7857ebc92d2}
+    resolution: {gitHosted: true, integrity: sha512-MXgzlTDEEndJB3TBbvd5uFQO/8gaINo1Hfen8vef5rq/VHVPeB63uuv/uO5+8GFsAJ/rauu6XB79S6K4+aXc+w==, tarball: https://codeload.github.com/electron/node-gyp/tar.gz/06b29aafb7708acef8b3669835c8a7857ebc92d2}
     version: 10.2.0-electron.1
     engines: {node: '>=12.13.0'}
     hasBin: true
@@ -8271,6 +8271,11 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
+    engines: {node: '>=10'}
+    hasBin: true
+
   send@1.2.1:
     resolution: {integrity: sha512-1gnZf7DFcoIcajTjTwjwuDjzuz4PPcY2StKPlsGAQ1+YH20IRVrBaXSWmdjowTJ6u8Rc01PoYOGHXfP1mYcZNQ==}
     engines: {node: '>= 18'}
@@ -10356,7 +10361,7 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
       fs-extra: 10.1.0
       listr2: 7.0.2
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -10368,7 +10373,7 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
       fs-extra: 10.1.0
       parse-author: 2.0.0
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -10581,7 +10586,7 @@ snapshots:
       env-paths: 3.0.0
       graceful-fs: 4.2.11
       progress: 2.0.3
-      semver: 7.8.5
+      semver: 7.8.6
       sumchecker: 3.0.1(supports-color@10.2.2)
     optionalDependencies:
       undici: 7.27.2
@@ -10597,7 +10602,7 @@ snapshots:
       make-fetch-happen: 10.2.1(bluebird@3.7.2)(supports-color@10.2.2)
       nopt: 6.0.0
       proc-log: 2.0.1
-      semver: 7.8.5
+      semver: 7.8.6
       tar: 6.2.1
       which: 2.0.2
     transitivePeerDependencies:
@@ -10635,7 +10640,7 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
       isbinaryfile: 4.0.10
       plist: 3.1.1
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -10658,7 +10663,7 @@ snapshots:
       plist: 3.1.1
       resedit: 2.0.0
       resolve: 1.22.12
-      semver: 7.8.5
+      semver: 7.8.6
       yargs-parser: 21.1.1
     transitivePeerDependencies:
       - supports-color
@@ -10680,7 +10685,7 @@ snapshots:
       junk: 4.0.1
       plist: 3.1.1
       resedit: 2.0.3
-      semver: 7.8.5
+      semver: 7.8.6
       yargs-parser: 22.0.0
     transitivePeerDependencies:
       - supports-color
@@ -10698,7 +10703,7 @@ snapshots:
       node-api-version: 0.2.1
       ora: 5.1.0
       read-binary-file-arch: 1.0.6(supports-color@10.2.2)
-      semver: 7.8.5
+      semver: 7.8.6
       tar: 6.2.1
       yargs: 17.7.2
     transitivePeerDependencies:
@@ -11741,7 +11746,7 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
       electron-installer-common: 0.10.4(supports-color@10.2.2)
       lodash: 4.18.1
-      semver: 7.8.5
+      semver: 7.8.6
       yargs: 16.2.0
     transitivePeerDependencies:
       - supports-color
@@ -12050,11 +12055,11 @@ snapshots:
   '@npmcli/fs@2.1.2':
     dependencies:
       '@gar/promisify': 1.1.3
-      semver: 7.8.5
+      semver: 7.8.6
 
   '@npmcli/fs@3.1.0':
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   '@npmcli/move-file@2.0.1':
     dependencies:
@@ -12888,7 +12893,7 @@ snapshots:
       '@electron-forge/maker-base': 7.11.2(bluebird@3.7.2)(supports-color@10.2.2)
       '@reforged/maker-types': 2.1.0
       '@spacingbat3/lss': 1.2.0
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - bluebird
       - supports-color
@@ -13512,7 +13517,7 @@ snapshots:
       '@typescript-eslint/visitor-keys': 8.60.1
       debug: 4.4.3(supports-color@10.2.2)
       minimatch: 10.2.5
-      semver: 7.8.5
+      semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@6.0.3)
       typescript: 6.0.3
@@ -13527,7 +13532,7 @@ snapshots:
       '@typescript-eslint/visitor-keys': 8.61.0
       debug: 4.4.3(supports-color@10.2.2)
       minimatch: 10.2.5
-      semver: 7.8.5
+      semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@6.0.3)
       typescript: 6.0.3
@@ -14801,7 +14806,7 @@ snapshots:
       glob: 7.2.3
       lodash: 4.18.1
       parse-author: 2.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       tmp-promise: 3.0.3
     optionalDependencies:
       '@types/fs-extra': 9.0.13
@@ -14844,7 +14849,7 @@ snapshots:
       fs-extra: 9.1.0
       js-yaml: 3.10.0
       lodash: 4.18.1
-      semver: 7.8.5
+      semver: 7.8.6
       tmp-promise: 3.0.3
       which: 2.0.1
       yargs: 16.2.0
@@ -15260,7 +15265,7 @@ snapshots:
       eslint-import-context: 0.1.9(unrs-resolver@1.12.2)
       is-glob: 4.0.3
       minimatch: 10.2.5
-      semver: 7.8.5
+      semver: 7.8.6
       stable-hash-x: 0.2.0
       unrs-resolver: 1.12.2
     optionalDependencies:
@@ -15426,7 +15431,7 @@ snapshots:
       jsesc: 3.1.0
       pluralize: 8.0.0
       regjsparser: 0.13.1
-      semver: 7.8.5
+      semver: 7.8.6
       strip-indent: 4.1.1
 
   eslint-plugin-unused-imports@4.4.1(@typescript-eslint/eslint-plugin@8.61.0(@typescript-eslint/parser@8.61.0(eslint@10.4.1(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.4.1(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3))(eslint@10.4.1(jiti@2.7.0)(supports-color@10.2.2)):
@@ -15998,7 +16003,7 @@ snapshots:
       es6-error: 4.1.1
       matcher: 3.0.0
       roarr: 2.15.3
-      semver: 7.8.5
+      semver: 7.8.6
       serialize-error: 7.0.1
     optional: true
 
@@ -16334,7 +16339,7 @@ snapshots:
 
   is-bun-module@2.0.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   is-callable@1.2.7:
     optional: true
@@ -16959,7 +16964,7 @@ snapshots:
 
   make-dir@4.0.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   make-error@1.3.6: {}
 
@@ -17059,7 +17064,7 @@ snapshots:
       ajv: 8.20.0
       croner: 9.1.0
       json5: 2.2.3
-      semver: 7.8.5
+      semver: 7.8.6
       unicode-segmenter: 0.17.3
       zod: 4.4.3
     optionalDependencies:
@@ -17267,17 +17272,17 @@ snapshots:
 
   node-abi@3.92.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   node-abi@4.31.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   node-addon-api@7.1.1: {}
 
   node-api-version@0.2.1:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   node-domexception@1.0.0: {}
 
@@ -17302,7 +17307,7 @@ snapshots:
       graceful-fs: 4.2.11
       nopt: 9.0.0
       proc-log: 6.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       tar: 7.5.16
       tinyglobby: 0.2.17
       undici: 6.26.0
@@ -17335,7 +17340,7 @@ snapshots:
   normalize-package-data@8.0.0:
     dependencies:
       hosted-git-info: 9.0.3
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-url@4.1.0: {}
@@ -17346,7 +17351,7 @@ snapshots:
     dependencies:
       hosted-git-info: 8.0.0
       proc-log: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-name: 6.0.0
 
   npm-registry-fetch@18.0.2(supports-color@10.2.2):
@@ -18359,6 +18364,8 @@ snapshots:
 
   semver@7.8.5: {}
 
+  semver@7.8.6: {}
+
   send@1.2.1(supports-color@10.2.2):
     dependencies:
       debug: 4.4.3(supports-color@10.2.2)
@@ -19153,7 +19160,7 @@ snapshots:
       lilconfig: 3.1.3
       npm-registry-fetch: 18.0.2(supports-color@10.2.2)
       picospinner: 3.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       tinyglobby: 0.2.17
       yaml: 2.9.0
     transitivePeerDependencies:
