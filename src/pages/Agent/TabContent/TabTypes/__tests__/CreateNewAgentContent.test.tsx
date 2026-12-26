@@ -20,6 +20,7 @@ const mockUpdateAgentDef = vi.fn();
 const mockDeleteAgentDef = vi.fn();
 const mockGetAgentDef = vi.fn();
 const mockGetAgentDefs = vi.fn();
+const mockGetAgentTemplates = vi.fn();
 const mockUpdateTab = vi.fn();
 const mockGetAllTabs = vi.fn();
 const mockGetActiveTabId = vi.fn();
@@ -37,6 +38,7 @@ Object.defineProperty(window, 'service', {
       deleteAgentDef: mockDeleteAgentDef,
       getAgentDef: mockGetAgentDef,
       getAgentDefs: mockGetAgentDefs,
+      getAgentTemplates: mockGetAgentTemplates,
     },
     agentInstance: {
       getPersonaContributionsSchema: mockGetPersonaContributionsSchema,
@@ -123,6 +125,7 @@ const TestComponent: React.FC<{ tab: ICreateNewAgentTab }> = ({ tab }) => (
 describe('CreateNewAgentContent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetAgentTemplates.mockResolvedValue([]);
     mockGetAgentDefs.mockResolvedValue([
       { id: 'agent1', name: 'Code Assistant', description: 'Helps with coding' },
       { id: 'agent2', name: 'Writing Helper', description: 'Helps with writing' },
@@ -169,15 +172,15 @@ describe('CreateNewAgentContent', () => {
     expect(nextButton).toBeDisabled();
   });
 
-  it('should advance to step 2 when template is selected', async () => {
-    const mockTemplate = {
+  it('copies the selected Persona without autocomplete fields and advances only after a successful save', async () => {
+    const mockTemplate: AgentDefinition = {
       id: 'template-1',
       name: 'Test Template',
-      description: 'Test Description',
+      description: 'Use <strong>literal</strong> markup',
       version: '1',
       contributions: { prompts: [{ id: 'system', text: 'Test prompt', role: 'system' }] },
     };
-
+    mockGetAgentTemplates.mockResolvedValue([mockTemplate]);
     mockCreateAgentDef.mockResolvedValue({
       ...mockTemplate,
       id: 'temp-123',
@@ -186,9 +189,38 @@ describe('CreateNewAgentContent', () => {
 
     render(<TestComponent tab={mockTab} />);
 
-    // Simulate template selection - this would normally happen via the TemplateSearch component
-    // We'll test the handleTemplateSelect function indirectly by checking state changes
-    expect(screen.getByRole('heading', { name: '选择模板' })).toBeInTheDocument();
+    const input = screen.getByRole('searchbox');
+    fireEvent.focus(input);
+    expect(await screen.findByText(mockTemplate.description)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(mockTemplate.name));
+    await waitFor(() => {
+      expect(mockCreateAgentDef).toHaveBeenCalledExactlyOnceWith({
+        ...mockTemplate,
+        id: expect.stringMatching(/^temp-/),
+        name: 'Test Template (Copy)',
+      });
+    });
+    const next = screen.getByTestId('next-button');
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    expect(await screen.findByRole('heading', { name: '编辑提示词' })).toBeInTheDocument();
+  });
+
+  it('keeps a failed template selection on the setup step and allows retrying', async () => {
+    const template = { id: 'template', name: 'Retry Template', description: 'Example' };
+    mockGetAgentTemplates.mockResolvedValue([template]);
+    mockCreateAgentDef.mockRejectedValueOnce(new Error('Save failed')).mockResolvedValueOnce({ ...template, id: 'temp-retry' });
+    render(<TestComponent tab={mockTab} />);
+    fireEvent.change(screen.getByLabelText('智能体名称'), { target: { value: 'New name' } });
+    const input = screen.getByRole('searchbox');
+    fireEvent.focus(input);
+    fireEvent.click(await screen.findByText(template.name));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByTestId('next-button')).toBeDisabled();
+    fireEvent.focus(input);
+    fireEvent.click(await screen.findByText(template.name));
+    await waitFor(() => expect(screen.getByTestId('next-button')).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('should show step 2 (edit prompt) when currentStep is 1', () => {

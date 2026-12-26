@@ -1,4 +1,4 @@
-import { AutocompletePlugin } from '@algolia/autocomplete-js';
+import type { AutocompletePlugin } from '@algolia/autocomplete-js';
 import type { AgentDefinition } from 'memeloop';
 import { getI18n } from 'react-i18next';
 
@@ -7,7 +7,11 @@ interface AgentsPluginOptions {
   sourceTitle: string;
 }
 
-export const createAgentsPlugin = (options: AgentsPluginOptions): AutocompletePlugin<AgentDefinition & Record<string, unknown>, unknown> => {
+// Autocomplete decorates its hits with bookkeeping fields. Keep those fields
+// outside the definition that will be cloned and persisted by the editor.
+type TemplateHit = { definition: AgentDefinition };
+
+export const createAgentsPlugin = (options: AgentsPluginOptions): AutocompletePlugin<TemplateHit, unknown> => {
   // Get translation function, but fallback gracefully in test environment
   let t: (key: string) => string;
   let errorMessage: string | undefined;
@@ -28,15 +32,10 @@ export const createAgentsPlugin = (options: AgentsPluginOptions): AutocompletePl
               const agents = await window.service.agentDefinition.getAgentTemplates();
               errorMessage = undefined;
 
-              if (!query) {
-                return agents as (AgentDefinition & Record<string, unknown>)[];
-              }
-
               const lowerCaseQuery = query.toLowerCase();
-              return (agents as (AgentDefinition & Record<string, unknown>)[]).filter(agent =>
-                (agent.name && agent.name.toLowerCase().includes(lowerCaseQuery)) ||
-                (agent.description && agent.description.toLowerCase().includes(lowerCaseQuery))
-              );
+              return agents
+                .filter(agent => !query || agent.name.toLowerCase().includes(lowerCaseQuery) || agent.description.toLowerCase().includes(lowerCaseQuery))
+                .map(definition => ({ definition }));
             } catch (error) {
               errorMessage = t('Search.FailedToFetchAgents');
               void window.service.native.log('error', 'Failed to load agent templates', { error });
@@ -51,7 +50,7 @@ export const createAgentsPlugin = (options: AgentsPluginOptions): AutocompletePl
                 </div>
               );
             },
-            item({ item, state }) {
+            item({ item: { definition: item }, state }) {
               return (
                 <div className='aa-ItemWrapper' data-agent-definition-id={item.id}>
                   <div className='aa-ItemContent'>
@@ -84,27 +83,11 @@ export const createAgentsPlugin = (options: AgentsPluginOptions): AutocompletePl
                     </div>
                     <div className='aa-ItemContentBody'>
                       <div className='aa-ItemContentTitle'>
-                        <span
-                          dangerouslySetInnerHTML={{
-                            __html: highlightHits({
-                              hit: item,
-                              attribute: 'name',
-                              query: state.query,
-                            }),
-                          }}
-                        />
+                        {highlightHit(item.name, state.query)}
                       </div>
                       {item.description && (
                         <div className='aa-ItemContentDescription'>
-                          <span
-                            dangerouslySetInnerHTML={{
-                              __html: highlightHits({
-                                hit: item,
-                                attribute: 'description',
-                                query: state.query,
-                              }),
-                            }}
-                          />
+                          {highlightHit(item.description, state.query)}
                         </div>
                       )}
                     </div>
@@ -121,62 +104,26 @@ export const createAgentsPlugin = (options: AgentsPluginOptions): AutocompletePl
             },
           },
           onSelect: ({ item }) => {
-            options.onSelect(item);
+            options.onSelect(item.definition);
           },
         },
       ];
     },
-  } satisfies AutocompletePlugin<AgentDefinition & Record<string, unknown>, unknown>;
+  } satisfies AutocompletePlugin<TemplateHit, unknown>;
 
   return plugin;
 };
 
-function highlightHits({
-  hit,
-  attribute,
-  query,
-}: {
-  hit: AgentDefinition & Record<string, unknown>;
-  attribute: string;
-  query: string;
-}): string {
-  // Get attribute value and convert to string
-  const attributeValue = hit[attribute];
-  let value = '';
-
-  if (typeof attributeValue === 'string') {
-    value = attributeValue;
-  } else if (attributeValue === null || attributeValue === undefined) {
-    // Handle empty value
-  } else {
-    // Try to safely convert to string
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-base-to-string
-      const stringValue = String(attributeValue);
-      if (stringValue !== '[object Object]') {
-        value = stringValue;
-      } else {
-        value = JSON.stringify(attributeValue);
-      }
-    } catch (error) {
-      // Conversion failed; retain an empty value and make the failure observable in the native log.
-      void window.service.native.log('warn', 'AgentsPlugin: failed to format a search hit', { attribute, error });
-    }
-  }
-
-  // If no query or value is empty, return value directly
-  if (!query || !value) return value;
-
-  // Perform search and highlighting
-  const lowerCaseValue = value.toLowerCase();
-  const lowerCaseQuery = query.toLowerCase();
-  const startIndex = lowerCaseValue.indexOf(lowerCaseQuery);
-
-  if (startIndex === -1) return value;
-
-  const endIndex = startIndex + lowerCaseQuery.length;
-
-  return value.substring(0, startIndex) +
-    `<mark>${value.substring(startIndex, endIndex)}</mark>` +
-    value.substring(endIndex);
+function highlightHit(value: string, query: string) {
+  if (!query) return value;
+  const start = value.toLowerCase().indexOf(query.toLowerCase());
+  if (start < 0) return value;
+  const end = start + query.length;
+  return (
+    <>
+      {value.slice(0, start)}
+      <mark>{value.slice(start, end)}</mark>
+      {value.slice(end)}
+    </>
+  );
 }

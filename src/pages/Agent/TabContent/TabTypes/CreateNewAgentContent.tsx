@@ -1,4 +1,4 @@
-import { Box, Button, Container, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
 import type { RJSFSchema } from '@rjsf/utils';
 import type { AgentDefinition } from 'memeloop';
@@ -64,6 +64,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   const [previewAgentId, setPreviewAgentId] = useState<string | null>(null);
   const previewTools = useConversationToolGroups(previewAgentId ?? undefined, temporaryAgentDefinition?.id ?? '');
   const [isLoading, setIsLoading] = useState(false);
+  const [templateError, setTemplateError] = useState(false);
   const [promptSchema, setPromptSchema] = useState<RJSFSchema | null>(null);
   const latestTemporaryAgentDefinitionReference = useRef<AgentDefinition | null>(null);
   const temporaryAgentDefinitionIdReference = useRef<string | null>(tab.agentDefId ?? null);
@@ -249,9 +250,10 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   };
 
   const handleTemplateSelect = useCallback(async (template: AgentDefinition) => {
+    if (isLoading) return;
     try {
       setIsLoading(true);
-      setSelectedTemplate(template);
+      setTemplateError(false);
 
       // Create temporary agent definition based on template
       const temporaryId = `temp-${nanoid()}`;
@@ -262,6 +264,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
       };
 
       const createdDefinition = await window.service.agentDefinition.createAgentDef(newAgentDefinition);
+      setSelectedTemplate(template);
       latestTemporaryAgentDefinitionReference.current = createdDefinition;
       setTemporaryAgentDefinition(createdDefinition);
 
@@ -276,11 +279,12 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
         templateAgentDefId: template.id,
       });
     } catch (error) {
+      setTemplateError(true);
       console.error('Failed to create temporary agent definition:', error);
     } finally {
       setIsLoading(false);
     }
-  }, [agentName, tab.id, updateTabData]);
+  }, [agentName, isLoading, tab.id, updateTabData]);
 
   const handleAgentDefinitionChange = (updatedDefinition: AgentDefinition) => {
     // Immediately update React state
@@ -318,7 +322,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
   const canProceed = () => {
     switch (STEPS[currentStep]) {
       case 'SetupAgent':
-        return selectedTemplate !== null && agentName.trim().length > 0;
+        return !isLoading && !templateError && !!temporaryAgentDefinition && !!selectedTemplate && agentName.trim().length > 0;
       case 'EditPrompt':
         return temporaryAgentDefinition !== null;
       case 'ImmediateUse':
@@ -386,6 +390,7 @@ export const CreateNewAgentContent: React.FC<CreateNewAgentContentProps> = ({ ta
                 onTemplateSelect={handleTemplateSelect}
                 testId='template-search-input'
               />
+              {templateError && <Alert severity='error'>{t('Preference.FailedToUpdatePersonaConfig')}</Alert>}
               {selectedTemplate && (
                 <Box sx={{ marginTop: 2, padding: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
                   <Typography variant='subtitle2'>{t('CreateAgent.SelectedTemplate')}: {selectedTemplate.name}</Typography>
