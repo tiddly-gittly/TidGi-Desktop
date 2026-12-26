@@ -2,7 +2,7 @@ import { DataTable, Then, When } from '@cucumber/cucumber';
 import { backOff } from 'exponential-backoff';
 import assert from 'node:assert/strict';
 import { parseDataTableRows } from '../supports/dataTable';
-import { CUCUMBER_GLOBAL_TIMEOUT } from '../supports/timeouts';
+import { CUCUMBER_GLOBAL_TIMEOUT, PLAYWRIGHT_SHORT_TIMEOUT } from '../supports/timeouts';
 import {
   clickElement,
   clickElementWithText,
@@ -25,6 +25,49 @@ const BACKOFF_OPTIONS = {
 };
 
 const BROWSER_VIEW_RETRY_DELAY_MS = 100;
+
+Then('the Wiki chat selectors should fit inside the narrow sidebar', async function(this: ApplicationWorld) {
+  assert(this.app);
+  const layout = await executeTiddlyWikiCode<{ sidebar: number; full: number; clipped: string[] }>(
+    this.app,
+    `(() => {
+      const sidebar = document.querySelector('[data-testid="memeloop-wiki-agent-sidebar"]');
+      const bounds = sidebar.getBoundingClientRect();
+      const full = document.querySelector('[data-testid="memeloop-wiki-agent-full"]').getBoundingClientRect();
+      const clipped = ['model-selector-button', 'conversation-workspace-select', 'execution-target-select'].filter(id => {
+        const picker = sidebar.querySelector('[data-testid="' + id + '"]');
+        const box = picker?.getBoundingClientRect();
+        return !box || !box.width || !box.height || box.left < bounds.left - 1 || box.right > bounds.right + 1;
+      });
+      return { sidebar: bounds.width, full: full.width, clipped };
+    })()`,
+    this.currentWindow,
+  );
+  assert(layout && layout.sidebar > 0 && layout.sidebar <= 480 && layout.sidebar < layout.full, 'Expected a narrow sidebar next to the full Wiki chat');
+  assert.deepEqual(layout.clipped, [], 'Wiki selectors should fit without horizontal clipping');
+});
+
+Then('both Wiki chats should show the latest assistant reply {string}', async function(this: ApplicationWorld, expected: string) {
+  assert(this.app);
+  // The shared chat may render formatted answers in a same-origin frame. The
+  // attachment preview and previous replies must never satisfy this check.
+  const script = `(() => {
+    const expected = ${JSON.stringify(expected)};
+    return ['full', 'sidebar'].filter(surface => {
+      const root = document.querySelector('[data-testid="memeloop-wiki-agent-' + surface + '"]');
+      const reply = Array.from(root.querySelectorAll('[data-testid="assistant-message"]')).at(-1);
+      if (!reply?.getClientRects().length) return false;
+      return reply.innerText.includes(expected) || Array.from(reply.querySelectorAll('iframe')).some(frame => {
+        const box = frame.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && frame.contentDocument?.body?.innerText.includes(expected);
+      });
+    });
+  })()`;
+  await backOff(async () => {
+    const visible = await executeTiddlyWikiCode<string[]>(this.app!, script, this.currentWindow);
+    assert.deepEqual(visible, ['full', 'sidebar'], `Expected latest Wiki reply: ${expected}`);
+  }, { ...BACKOFF_OPTIONS, numOfAttempts: Math.ceil(PLAYWRIGHT_SHORT_TIMEOUT / BACKOFF_OPTIONS.startingDelay) });
+});
 
 When('I drag tiddler {string} from {string} to {string} in browser view', async function(this: ApplicationWorld, title: string, source: string, target: string) {
   assert(this.app);
