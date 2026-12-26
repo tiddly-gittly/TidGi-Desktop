@@ -1,5 +1,6 @@
 import { DataTable, Given, Then, When } from '@cucumber/cucumber';
 import { backOff } from 'exponential-backoff';
+import type { Page } from 'playwright';
 
 import { DND_DRAG_OVERLAY_TEST_ID } from '../../src/constants/testIds';
 import type { IWorkspaceGroup } from '../../src/services/workspaces/interface';
@@ -183,19 +184,67 @@ async function waitForGroupedWorkspaceDomState(world: ApplicationWorld, groupId:
   }, BACKOFF_OPTIONS);
 }
 
-/**
- * Perform a pointer drag from `sourceSelector` to a target whose center is
- * resolved by `resolveTargetCoordinates`.  Waits for dnd-kit to acknowledge
- * the drag (DragOverlay appears) and, when `targetWorkspaceId` is provided,
- * for the target workspace to show the expected drag intent before dropping.
- *
- * When `expectedIntent` is provided the helper waits for that exact value
- * (e.g. 'reorder-before', 'group').  Otherwise it falls back to waiting for
- * any non-'none' intent.
- *
- * This replaces blind retry loops and fixed sleeps with condition-based
- * waits, making the drag deterministic regardless of machine speed.
- */
+async function startSortableDrag(page: Page, sourceSelector: string): Promise<void> {
+  const source = page.locator(sourceSelector);
+  const deadline = Date.now() + PLAYWRIGHT_SHORT_TIMEOUT;
+  await source.scrollIntoViewIfNeeded({ timeout: PLAYWRIGHT_SHORT_TIMEOUT });
+
+  // The previous reorder can leave a group header moving across an otherwise
+  // stationary workspace. Check the actual hit after moving, before mouse.down.
+  let lastHit: string | undefined;
+  while (Date.now() < deadline) {
+    const box = await source.boundingBox({ timeout: Math.max(1, deadline - Date.now()) });
+    if (!box) {
+      await source.waitFor({ state: 'visible', timeout: Math.max(1, deadline - Date.now()) });
+      continue;
+    }
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    const { ready, hit } = await page.evaluate(async ({ selector, x, y }) => {
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => {
+          resolve();
+        })
+      );
+      const element = document.querySelector(selector);
+      const sidebar = element?.closest('[data-testid="main-sidebar"]');
+      const moving = sidebar?.getAnimations({ subtree: true }).some(animation =>
+        animation instanceof CSSTransition && (animation.transitionProperty === 'transform' || animation.transitionProperty === 'height') &&
+        (animation.pending || animation.playState === 'running')
+      );
+      const underPointer = document.elementFromPoint(x, y);
+      const rect = element?.getBoundingClientRect();
+      const centered = rect && Math.abs(rect.x + rect.width / 2 - x) < 1 && Math.abs(rect.y + rect.height / 2 - y) < 1;
+      return {
+        ready: !moving && centered && element?.contains(underPointer),
+        hit: underPointer?.closest('[data-testid]')?.getAttribute('data-testid') ?? 'none',
+      };
+    }, { selector: sourceSelector, x, y });
+    lastHit = hit;
+    if (!ready) continue;
+
+    await page.mouse.down();
+    try {
+      // Pass the PointerSensor's 8px activation threshold, then verify which
+      // sortable dnd-kit actually picked up. Both kinds share the same overlay.
+      await page.mouse.move(x + 12, y + 12, { steps: 10 });
+      await page.locator(DND_DRAG_OVERLAY_SELECTOR).waitFor({ state: 'visible', timeout: PLAYWRIGHT_SHORT_TIMEOUT });
+      const active = await page.evaluate(selector => {
+        const node = document.querySelector('[data-testid="main-sidebar"] [aria-pressed="true"][aria-roledescription="sortable"]');
+        return { matches: node?.matches(selector), id: node?.getAttribute('data-testid') ?? 'none' };
+      }, sourceSelector);
+      if (!active.matches) throw new Error(`Expected drag source ${sourceSelector}, but dnd-kit activated "${active.id}"`);
+      return;
+    } catch (error) {
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      throw error;
+    }
+  }
+  throw new Error(`Drag source ${sourceSelector} did not settle under the pointer; last hit: ${lastHit ?? 'none'}`);
+}
+
 async function dragLocatorToCoordinates(
   world: ApplicationWorld,
   sourceSelector: string,
@@ -207,27 +256,7 @@ async function dragLocatorToCoordinates(
     throw new Error('Current window not set');
   }
 
-  const sourceLocator = world.currentWindow.locator(sourceSelector);
-  await sourceLocator.waitFor({ state: 'visible', timeout: PLAYWRIGHT_SHORT_TIMEOUT });
-  await sourceLocator.scrollIntoViewIfNeeded();
-
-  const sourceBox = await sourceLocator.boundingBox();
-  if (!sourceBox) {
-    throw new Error(`Could not read bounding box for ${sourceSelector}`);
-  }
-
-  const startX = sourceBox.x + sourceBox.width / 2;
-  const startY = sourceBox.y + sourceBox.height / 2;
-
-  // Position pointer at source center and start drag
-  await world.currentWindow.mouse.move(startX, startY);
-  await world.currentWindow.mouse.down();
-
-  // Activate dnd-kit PointerSensor (activationConstraint distance: 8)
-  await world.currentWindow.mouse.move(startX + 12, startY + 12, { steps: 10 });
-
-  // Wait for dnd-kit to acknowledge the drag — the DragOverlay portal appears in the DOM
-  await world.currentWindow.locator(DND_DRAG_OVERLAY_SELECTOR).waitFor({ state: 'visible', timeout: PLAYWRIGHT_SHORT_TIMEOUT });
+  await startSortableDrag(world.currentWindow, sourceSelector);
 
   // Compute target center late, after drag activation, so coordinates reflect
   // the current layout.
@@ -276,23 +305,7 @@ async function dragLocatorAndHoldAtCoordinates(
     throw new Error('Current window not set');
   }
 
-  const sourceLocator = world.currentWindow.locator(sourceSelector);
-  await sourceLocator.waitFor({ state: 'visible', timeout: PLAYWRIGHT_SHORT_TIMEOUT });
-  await sourceLocator.scrollIntoViewIfNeeded();
-
-  const sourceBox = await sourceLocator.boundingBox();
-  if (!sourceBox) {
-    throw new Error(`Could not read bounding box for ${sourceSelector}`);
-  }
-
-  const startX = sourceBox.x + sourceBox.width / 2;
-  const startY = sourceBox.y + sourceBox.height / 2;
-
-  await world.currentWindow.mouse.move(startX, startY);
-  await world.currentWindow.mouse.down();
-  await world.currentWindow.mouse.move(startX + 12, startY + 12, { steps: 10 });
-
-  await world.currentWindow.locator(DND_DRAG_OVERLAY_SELECTOR).waitFor({ state: 'visible', timeout: PLAYWRIGHT_SHORT_TIMEOUT });
+  await startSortableDrag(world.currentWindow, sourceSelector);
 
   let { targetX, targetY } = await resolveTargetCoordinates();
   await world.currentWindow.mouse.move(targetX, targetY, { steps: 10 });
