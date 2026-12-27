@@ -57,7 +57,7 @@ allowBuilds:
 blockExoticSubdeps: false
 
 minimumReleaseAgeExclude:
-  - 'memeloop-cli@0.6.0 || 0.6.2'
+  - 'memeloop-cli@0.6.0 || 0.6.3'
   - 'memeloop@0.6.0 || 0.7.0 || 0.7.1'
   - '@memeloop/tiddlywiki@0.1.0'
   - '@memeloop/libp2p@0.5.0 || 0.6.0'

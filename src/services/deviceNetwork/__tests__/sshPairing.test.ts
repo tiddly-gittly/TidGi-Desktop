@@ -1,5 +1,6 @@
 /** @vitest-environment node */
 import { describe, expect, it, vi } from 'vitest';
+import { devDependencies } from '../../../../package.json';
 import { pairViaSsh, wakeViaSsh } from '../sshPairing';
 
 const { execFile } = vi.hoisted(() => ({ execFile: vi.fn() }));
@@ -17,12 +18,14 @@ function mockSsh(stdout: string) {
 }
 
 describe('SSH CLI bootstrap', () => {
-  it('installs exactly memeloop-cli 0.6.2 only when missing and passes the invitation over stdin', async () => {
+  it('installs the pinned CLI only when missing and passes the invitation over stdin', async () => {
+    const version = devDependencies['memeloop-cli'];
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     const ssh = mockSsh('{"peerId":"peer1"}\n123456\n');
     await expect(pairViaSsh('alice@build', 'test-invite')).resolves.toEqual({ peerId: 'peer1', code: '123456' });
     expect(ssh.command()).toContain([
       'if ! command -v memeloop >/dev/null; then',
-      '  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@0.6.2 </dev/null >&2',
+      `  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@${version} </dev/null >&2`,
       'fi',
       'memeloop remote ensure </dev/null',
       'exec memeloop device pair -',

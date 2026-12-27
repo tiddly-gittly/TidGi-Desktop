@@ -466,8 +466,8 @@ importers:
         specifier: ^29.1.1
         version: 29.1.1(@noble/hashes@2.2.0)
       memeloop-cli:
-        specifier: 0.6.2
-        version: 0.6.2(@ai-sdk/anthropic@4.0.21(zod@4.4.3))(@ai-sdk/deepseek@3.0.13(zod@4.4.3))(ollama-ai-provider-v2@4.0.1(ai@7.0.37(zod@4.4.3))(zod@4.4.3))(supports-color@10.2.2)(yauzl@2.10.0)
+        specifier: 0.6.3
+        version: 0.6.3(@ai-sdk/anthropic@4.0.21(zod@4.4.3))(@ai-sdk/deepseek@3.0.13(zod@4.4.3))(ollama-ai-provider-v2@4.0.1(ai@7.0.37(zod@4.4.3))(zod@4.4.3))(supports-color@10.2.2)(yauzl@2.10.0)
       memory-fs:
         specifier: ^0.5.0
         version: 0.5.0
@@ -7346,8 +7346,8 @@ packages:
     resolution: {integrity: sha512-aisnrDP4GNe06UcKFnV5bfMNPBUw4jsLGaWwWfnH3v02GnBuXX2MCVn5RbrWo0j3pczUilYblq7fQ7Nw2t5XKw==}
     engines: {node: '>= 0.8'}
 
-  memeloop-cli@0.6.2:
-    resolution: {integrity: sha512-CILP57i6YzErW+KnH7sr2BjvbxA9J4X8B8QJoeScK5KRQUY/AGQTJeGn0yo5F5tsvJLCAmZe/N4UNU+EhPYYXw==}
+  memeloop-cli@0.6.3:
+    resolution: {integrity: sha512-sqcK6sxtpk4csPbJeuWOPTR57B1nXo5+iy9gDswV9Wt1ZYQlNo/tornD1ruB0R1g+/P5vAhoAdN8Y+n+uN8Ngg==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -17799,7 +17799,7 @@ snapshots:
 
   media-typer@1.1.0: {}
 
-  memeloop-cli@0.6.2(@ai-sdk/anthropic@4.0.21(zod@4.4.3))(@ai-sdk/deepseek@3.0.13(zod@4.4.3))(ollama-ai-provider-v2@4.0.1(ai@7.0.37(zod@4.4.3))(zod@4.4.3))(supports-color@10.2.2)(yauzl@2.10.0):
+  memeloop-cli@0.6.3(@ai-sdk/anthropic@4.0.21(zod@4.4.3))(@ai-sdk/deepseek@3.0.13(zod@4.4.3))(ollama-ai-provider-v2@4.0.1(ai@7.0.37(zod@4.4.3))(zod@4.4.3))(supports-color@10.2.2)(yauzl@2.10.0):
     dependencies:
       '@ai-sdk/openai': 4.0.20(zod@4.4.3)
       '@ai-sdk/openai-compatible': 3.0.14(zod@4.4.3)
