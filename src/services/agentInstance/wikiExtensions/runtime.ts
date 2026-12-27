@@ -54,10 +54,12 @@ export function createWikiToolRuntime(host: Host) {
     return hooks.filter(({ descriptor }) => scope.points.includes(descriptor.point))
       .map(({ descriptor, invoke }) => ({ point: descriptor.point, id: descriptor.title, invoke }));
   };
-  function remoteCatalog({ remotePeerId, conversationId, runId }: ConversationToolsRpcContext, workspaceId: string) {
+  function remoteCatalog({ remotePeerId, conversationId, runId }: ConversationToolsRpcContext, workspaceId: string, refresh = false) {
     const key = JSON.stringify([remotePeerId, conversationId, runId, workspaceId]);
     const cached = catalogs.get(key);
-    if (cached) return cached.entries;
+    // A new list request must reflect policy and directory edits. Calls still
+    // resolve only the advertised revision and completed receipts stay replayable.
+    if (cached && !refresh) return cached.entries;
     const entries = conversationCatalog(services, conversationId, remotePeerId, signal => authorize({ remotePeerId, conversationId, runId, signal }));
     catalogs.set(key, { conversationId, entries });
     if (catalogs.size > WIKI_TOOL_CATALOG_RUNS) catalogs.delete(catalogs.keys().next().value!);
@@ -91,7 +93,7 @@ export function createWikiToolRuntime(host: Host) {
       const { conversationId, remotePeerId } = context;
       const workspaceId = await instances.getConversationWorkspace(conversationId);
       if (!workspaceId) return [];
-      const tools = await remoteCatalog(context, workspaceId);
+      const tools = await remoteCatalog(context, workspaceId, true);
       const current = await instances.getAgentMetadata(conversationId);
       if (
         current?.executionPeerId !== remotePeerId || !await network.authorizeAgentRpc({ remotePeerId }) ||

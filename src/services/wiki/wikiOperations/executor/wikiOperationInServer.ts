@@ -5,7 +5,8 @@
 
 import { WikiChannel } from '@/constants/channels';
 import { WIKI_SAVE_TIMEOUT_MS } from '@/constants/wiki';
-import { wikiGuide } from '@services/agentInstance/wikiExtensions/guide';
+import type { WikiOperation } from '@memeloop/tiddlywiki';
+import { type GuideScope, wikiGuide } from '@services/agentInstance/wikiExtensions/guide';
 import type { WikiHookDescriptor, WikiToolDescriptor } from '@services/agentInstance/wikiExtensions/tools';
 import { WikiToolHost, type WikiToolMode, type WikiToolResponse } from '@services/agentInstance/wikiExtensions/toolsWorker';
 import path from 'node:path';
@@ -34,11 +35,13 @@ function invokeWikiOperation<Operation extends WikiOperationFunction>(
 export class WikiOperationsInWikiWorker {
   private wikiInstance!: ITiddlyWiki;
   private wikiTools?: WikiToolHost;
+  private guides?: ReturnType<typeof wikiGuide>;
   private readonly pendingWikiOperationsInWikiWorkerRequests: Array<(value: void | PromiseLike<void>) => void> = [];
 
   setWikiInstance(wikiInstance: ITiddlyWiki, workspaceId?: string, mode?: WikiToolMode) {
     this.wikiInstance = wikiInstance;
     this.wikiTools = workspaceId ? new WikiToolHost(wikiInstance, workspaceId, mode) : undefined;
+    this.guides = workspaceId ? wikiGuide(wikiInstance, workspaceId, mode) : undefined;
     this.pendingWikiOperationsInWikiWorkerRequests.forEach((resolve) => {
       resolve();
     });
@@ -70,11 +73,23 @@ export class WikiOperationsInWikiWorker {
   }
 
   // Main-process RPC only. The generic operation map is also accessible to renderers.
+  public readonly listWikiGuides = async (scope: GuideScope) => this.guides?.list(scope);
+
+  public readonly runWikiGuide = async (scope: GuideScope, operation: WikiOperation, input: Record<string, unknown>, revision: string) => {
+    if (!this.guides) throw new Error('Wiki workspace is unavailable');
+    return this.guides.run(scope, operation, input, revision);
+  };
+
   public readonly listWikiHooks = async (): Promise<WikiHookDescriptor[]> => this.wikiTools?.listHooks() ?? [];
 
   public readonly runWikiHook = async (callId: string, descriptor: WikiHookDescriptor, input: unknown): Promise<unknown> => {
     if (!this.wikiTools) throw new Error('Wiki hook workspace is unavailable');
     return await this.wikiTools.executeHook(callId, descriptor, input);
+  };
+
+  public readonly listWikiTools = async (): Promise<WikiToolDescriptor[]> => {
+    await this.waitForWikiOperationsInWikiWorkerAvailable();
+    return this.wikiTools?.list() ?? [];
   };
 
   public readonly runWikiTool = async (callId: string, descriptor: WikiToolDescriptor, input: Record<string, unknown>): Promise<WikiToolResponse> => {
@@ -87,18 +102,6 @@ export class WikiOperationsInWikiWorker {
   };
 
   public readonly wikiOperationsInServer = {
-    listWikiGuides: async () => {
-      await this.waitForWikiOperationsInWikiWorkerAvailable();
-      return wikiGuide(this.wikiInstance.wiki).directory;
-    },
-    readWikiGuide: async (pluginTitle: string, revision?: string) => {
-      await this.waitForWikiOperationsInWikiWorkerAvailable();
-      return wikiGuide(this.wikiInstance.wiki).instructions(pluginTitle, revision);
-    },
-    listWikiTools: async (): Promise<WikiToolDescriptor[]> => {
-      await this.waitForWikiOperationsInWikiWorkerAvailable();
-      return this.wikiTools?.list() ?? [];
-    },
     [WikiChannel.setState]: async (stateKey: string, content: string) => {
       await this.executeTWJavaScriptWhenIdle(
         wikiOperationScripts[WikiChannel.setState](stateKey, content),
@@ -211,9 +214,12 @@ export const wikiOperationsInWikiWorker = new WikiOperationsInWikiWorker();
 
 // electron-ipc-cat treats names containing "execute" as Observable streams.
 export const wikiOperationRpc = {
+  listWikiGuides: wikiOperationsInWikiWorker.listWikiGuides,
+  runWikiGuide: wikiOperationsInWikiWorker.runWikiGuide,
   wikiOperation: wikiOperationsInWikiWorker.wikiOperation.bind(wikiOperationsInWikiWorker),
   listWikiHooks: wikiOperationsInWikiWorker.listWikiHooks,
   runWikiHook: wikiOperationsInWikiWorker.runWikiHook,
+  listWikiTools: wikiOperationsInWikiWorker.listWikiTools,
   runWikiTool: wikiOperationsInWikiWorker.runWikiTool,
   cancelWikiTool: wikiOperationsInWikiWorker.cancelWikiTool,
 };

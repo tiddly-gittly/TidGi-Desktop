@@ -35,6 +35,7 @@ afterEach(async () => {
 function owner() {
   const state = { peer: 'executor', binding: 'executor' as string | undefined, trusted: true, wiki: 'notes', revision: tool.revision, stopped: false };
   const execute = vi.fn(async () => ({ status: 'done' }));
+  const worker = { listWikiGuides: async () => ({ summary: '', revision: 'empty', operations: [] }) };
   const confirm = vi.fn(async (_access: WikiToolAccess, _signal: AbortSignal) => true);
   const host = {
     database,
@@ -46,7 +47,7 @@ function owner() {
       getConversationWorkspace: async () => state.wiki,
     },
     workspaces: { get: async () => ({ name: 'Notes', id: state.wiki, wikiFolderLocation: 'notes' }) },
-    wiki: { getWorker: () => ({}), wikiOperationInServer: async () => ({ summary: '', revision: 'empty' }) },
+    wiki: { getWorker: () => worker },
     discover: vi.fn(async () => [{ ...tool, revision: state.revision }]),
     discoverHooks: vi.fn(async () => [{ title: 'Review', point: 'agent.beforeTurnEnd@1', revision: state.revision }]),
     executeHook: vi.fn(async (): Promise<unknown> => false),
@@ -80,6 +81,34 @@ function owner() {
 }
 
 describe('paired Wiki tool calls', () => {
+  it('refreshes an explicitly relisted catalog and rejects a superseded revision before consent', async () => {
+    const { connect, state, host, confirm, execute } = owner();
+    const client = connect();
+    host.getToolPolicy.mockResolvedValue({ allowedTools: [] });
+    expect(await client.list(scope)).toEqual([]);
+    host.getToolPolicy.mockResolvedValue({ allowedTools: [tool.name] });
+    expect(await client.list(scope)).toMatchObject([{ revision: tool.revision }]);
+    state.revision = 'updated';
+    expect(await client.list(scope)).toMatchObject([{ revision: state.revision }]);
+    await expect(client.execute(call)).rejects.toThrow('rpc_resource_not_found');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+    await expect(client.execute({ ...call, expectedRevision: state.revision, callId: 'updated' })).resolves.toEqual({ status: 'done' });
+  });
+
+  it('does not carry an in-flight approval across replacement of the workspace worker', async () => {
+    const { connect, host, confirm, execute } = owner();
+    const client = connect();
+    await client.list(scope);
+    confirm.mockImplementationOnce(async () => {
+      const replacement = { ...host.wiki.getWorker() };
+      host.wiki.getWorker = () => replacement;
+      return true;
+    });
+    await expect(client.execute(call)).rejects.toThrow('rpc_permission_denied');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('rechecks a cached catalog and receipt against the current allowlist and exclusions', async () => {
     const { connect, host, confirm, execute } = owner();
     const client = connect();

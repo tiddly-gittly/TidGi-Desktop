@@ -35,6 +35,29 @@ it('requires live authorization and disk acknowledgement across the Wiki worker 
   await writeFile(file('Result'), 'title: Result\n\n<$text text={{Output}}/>');
   await writeFile(file('Old'), 'title: Old\n\noriginal');
   await writeFile(file('Guide'), 'title: Guide\ntags: $:/tags/AI/Prompt/Describe\n\nNotes');
+  await writeFile(file('SearchNotes'), 'title: SearchNotes\ntags: $:/tags/AI/Prompt/DataSource\nfilter: [tag[Sample]]\n\n');
+  await writeFile(
+    file('Schedule'),
+    `title: Schedule
+tags: $:/tags/AI/Prompt/Actions
+description: Create a sample using caption
+
+<$action-setfield $tiddler="Breakfast" tags="Sample" text=<<caption>>/>`,
+  );
+  const modulePath = path.join(directory, 'tiddlers', 'Inspect.js');
+  await writeFile(modulePath, 'exports.execute = ({title}, {$tw, workspaceId}) => [workspaceId, $tw.wiki.getTiddlerText(title)];');
+  await writeFile(
+    `${modulePath}.meta`,
+    `title: Inspect.js
+type: application/javascript
+module-type: ai-tool
+tags: $:/tags/AI/Tool
+name: inspect
+description: Inspect a note
+language: en
+parameters: {"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}
+`,
+  );
   await writeFile(file('Review'), 'title: Review\ntags: $:/tags/AI/Hook\nai-hook: agent.beforeTurnEnd@1\nai-entry: Review.js\n\n');
   await writeFile(
     file('ReviewModule'),
@@ -56,10 +79,7 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
       postMessage: message => child.send(message as object),
       on: child.on.bind(child),
     });
-    const wiki = {
-      getWorker: () => worker,
-      wikiOperationInServer: (channel: string, _id: string, args: unknown[]): unknown => Reflect.apply(worker.wikiOperation, worker, [channel, ...args]),
-    };
+    const wiki = { getWorker: () => worker };
     const workspace = { id: 'notes', name: 'Notes', wikiFolderLocation: directory, readOnlyMode: true, hibernated: false };
     vi.spyOn(container, 'get').mockReturnValue({ ...wiki, get: async () => workspace });
     const confirm = vi.fn(async () => true);
@@ -78,16 +98,35 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     const hooks = () => conversationHooks(services, 'chat', 'peer', verify);
     expect(await hooks()).toEqual([]);
     expect(readonly.map(tool => tool.name)).toEqual(['wiki_plugin_guide']);
-    expect(readonly[0].guide).toBe('Guide: Notes');
+    expect(readonly[0].guide).toBe('local (und) Guide: Notes');
     expect(readonly[0].description).not.toContain('Guide: Notes');
-    expect(await readonly[0].execute({ pluginTitle: 'Guide' }, invocation)).toMatchObject({ pluginTitle: 'Guide' });
+    expect(await readonly[0].execute({ operation: 'read', title: 'Guide' }, invocation)).toMatchObject({ title: 'Guide', text: 'Notes' });
     workspace.readOnlyMode = false;
-    const [tool] = await catalog();
+    const writable = await catalog();
+    const tool = writable.find(item => item.name === 'store')!;
+    const inspect = writable.find(item => item.name === 'inspect')!;
+    const guide = writable.find(item => item.name === 'wiki_plugin_guide')!;
+    const readModule = { operation: 'read', title: 'Inspect.js' };
+    const other = { ...invocation, conversationId: 'other' };
+    await expect(inspect.execute({ title: 'Guide' }, other)).rejects.toThrow('rpc_permission_denied');
+    await expect(guide.execute(readModule, other)).rejects.toThrow('rpc_permission_denied');
+    await expect(readonly[0].execute(readModule, invocation)).rejects.toThrow('rpc_permission_denied');
+    await expect(guide.execute(readModule, invocation)).resolves.toMatchObject({ name: 'inspect', parameters: { required: ['title'] } });
+    disabledTools.push(inspect.name);
+    await expect(guide.execute(readModule, invocation)).rejects.toThrow('rpc_permission_denied');
+    const restricted = await catalog();
+    expect(restricted.some(item => item.name === inspect.name)).toBe(false);
+    const filtered = restricted.find(item => item.name === guide.name)!;
+    expect(filtered.revision).not.toBe(guide.revision);
+    await expect(filtered.execute(readModule, invocation)).rejects.toThrow('unavailable');
+    await expect(filtered.execute({ operation: 'search', query: 'inspect', fullText: true }, invocation)).resolves.toMatchObject({ total: 0 });
+    disabledTools.length = 0;
     const run = () => tool.execute({ message: 'final' }, invocation);
-    disabledTools.push(tool.name, 'wiki_plugin_guide');
+    disabledTools.push(tool.name, inspect.name, 'wiki_plugin_guide', 'wiki_run_query', 'wiki_run_action');
     expect(await catalog()).toEqual([]);
+    await expect(inspect.execute({ title: 'Guide' }, invocation)).rejects.toThrow('rpc_permission_denied');
     await expect(run()).rejects.toThrow('rpc_permission_denied');
-    await expect(readonly[0].execute({ pluginTitle: 'Guide' }, invocation)).rejects.toThrow('rpc_permission_denied');
+    await expect(readonly[0].execute({ operation: 'read', title: 'Guide' }, invocation)).rejects.toThrow('rpc_permission_denied');
     expect(confirm).not.toHaveBeenCalled();
     disabledTools.length = 0;
     confirm.mockImplementationOnce(async () => {
@@ -97,8 +136,20 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     await expect(run()).rejects.toThrow('rpc_permission_denied');
     services.consent.close('chat');
     disabledTools.length = 0;
-    const [descriptor] = await worker.wikiOperation('listWikiTools');
-    for (const method of ['runWikiTool', 'executeWikiTool', 'cancelWikiTool', 'constructor']) {
+    const [descriptor] = await worker.listWikiTools();
+    const privateMethods = [
+      'listWikiTools',
+      'runWikiTool',
+      'executeWikiTool',
+      'cancelWikiTool',
+      'listWikiGuides',
+      'readWikiGuide',
+      'runWikiGuide',
+      'listWikiHooks',
+      'runWikiHook',
+      'constructor',
+    ];
+    for (const method of privateMethods) {
       await expect(Reflect.apply(worker.wikiOperation, worker, [method, 'call', descriptor, {}])).rejects.toThrow('no useful handler');
     }
     confirm.mockResolvedValueOnce(false);
@@ -126,6 +177,21 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     expect(await result).toBe('final');
     expect(await readFile(file('Second'), 'utf8')).toContain('second');
     await expect(readFile(file('Old'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(inspect.execute({ title: 'Output' }, invocation)).resolves.toEqual(['notes', 'final']);
+    const schedule = writable.find(item => item.name === 'wiki_run_action')!;
+    const search = writable.find(item => item.name === 'wiki_run_query')!;
+    const action = { title: 'Schedule', variables: { caption: 'Breakfast at eight' } };
+    confirm.mockResolvedValueOnce(false);
+    await expect(schedule.execute(action, invocation)).rejects.toThrow('rpc_permission_denied');
+    await expect(readFile(file('Breakfast'))).rejects.toMatchObject({ code: 'ENOENT' });
+    confirm.mockImplementationOnce(async () => {
+      action.title = 'Changed during approval';
+      action.variables.caption = 'Changed during approval';
+      return true;
+    });
+    await expect(schedule.execute(action, invocation)).resolves.toEqual({ invoked: true, title: 'Schedule' });
+    expect(await readFile(file('Breakfast'), 'utf8')).toContain('Breakfast at eight');
+    await expect(search.execute({ title: 'SearchNotes' }, invocation)).resolves.toEqual({ items: ['Breakfast'], total: 1 });
     const [review] = await hooks();
     expect(review.descriptor.point).toBe('agent.beforeTurnEnd@1');
     expect(await review.invoke({ tools: [{ name: 'store', succeeded: 1, failed: 0 }] })).toEqual({ action: 'continue', prompt: 'Notes' });

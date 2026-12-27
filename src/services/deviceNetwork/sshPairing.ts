@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { devDependencies } from '../../../package.json';
 
 const sshTarget = /^(?:[\w.-]+@)?[a-zA-Z0-9][\w.-]*$/;
 
@@ -23,12 +24,17 @@ const environment = `set -eu
 umask 077
 export PATH="$HOME/.local/bin:$PATH"`;
 
-const connect = `${environment}
+function connectCommand(): string {
+  const version = devDependencies['memeloop-cli'];
+  // Never interpolate a dependency range, local path or other shell input.
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected an exact memeloop-cli release version');
+  return `${environment}
 if ! command -v memeloop >/dev/null; then
-  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@0.6.0 </dev/null >&2
+  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@${version} </dev/null >&2
 fi
 memeloop remote ensure </dev/null
 exec memeloop device pair -`;
+}
 
 async function execute(target: string, command: string, input: string, signal?: AbortSignal): Promise<string> {
   if (!sshTarget.test(target) || target.startsWith('-')) throw new Error('Expected an SSH alias or user@host');
@@ -59,7 +65,7 @@ async function execute(target: string, command: string, input: string, signal?: 
 }
 
 export async function pairViaSsh(target: string, invite: string) {
-  const lines = (await execute(target, connect, invite)).split(/\r?\n/);
+  const lines = (await execute(target, connectCommand(), invite)).split(/\r?\n/);
   const code = lines.at(-1)!;
   if (lines.length < 2 || !/^\d{6}$/.test(code)) throw new Error('ssh_pairing_failed');
   const { peerId } = JSON.parse(lines.at(-2)!) as { peerId: string };
