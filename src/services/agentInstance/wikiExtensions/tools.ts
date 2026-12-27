@@ -16,6 +16,8 @@ export interface WikiToolDescriptor {
   revision: string;
   location: 'wiki' | 'client';
   title: string;
+  /** Present on native ai-tool modules, including those with language "und". */
+  language?: string;
 }
 
 export interface WikiHookDescriptor {
@@ -51,8 +53,8 @@ export async function executeWikiHook(workspaceId: string, descriptor: WikiHookD
 }
 
 export async function listWikiTools(workspaceId: string): Promise<WikiToolDescriptor[]> {
-  const wiki = container.get<IWikiService>(serviceIdentifier.Wiki);
-  return await wiki.wikiOperationInServer('listWikiTools', workspaceId, []);
+  const worker = container.get<IWikiService>(serviceIdentifier.Wiki).getWorker(workspaceId);
+  return worker ? await worker.listWikiTools() : [];
 }
 
 async function runWorkerCall<T>(worker: WikiWorker, signal: AbortSignal | undefined, invoke: (callId: string) => Promise<T>): Promise<T> {

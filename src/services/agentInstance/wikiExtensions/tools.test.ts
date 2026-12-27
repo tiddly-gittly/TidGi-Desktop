@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { WikiChannel } from '@/constants/channels';
+import { wikiPromptTags } from '@memeloop/tiddlywiki';
 import { container } from '@services/container';
 import { wikiOperationScripts } from '@services/wiki/wikiOperations/executor/scripts/web';
 import { WikiOperationsInWikiWorker } from '@services/wiki/wikiOperations/executor/wikiOperationInServer';
@@ -12,7 +13,6 @@ import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import type { ITiddlyWiki } from 'tiddlywiki';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { wikiPromptTags } from './guide';
 import { executeWikiHook, executeWikiTool, listWikiHooks, listWikiTools } from './tools';
 
 const { TiddlyWiki } = createRequire(import.meta.url)('tiddlywiki') as { TiddlyWiki: () => ITiddlyWiki };
@@ -21,7 +21,7 @@ const declaration = {
   description: 'Test command',
   parameters: JSON.stringify({ type: 'object', properties: { message: { type: 'string' } }, required: ['message'], additionalProperties: false }),
 };
-const moduleTitle = '$:/test/registered.js';
+const moduleTitle = '$:/plugins/test/tools/registered.js';
 const hookTitle = '$:/plugins/test/tools/Review';
 const hookModule = '$:/plugins/test/tools/review.js';
 const hookDeclaration = { title: hookTitle, tags: ['$:/tags/AI/Hook'], 'ai-hook': 'agent.beforeTurnEnd@1', 'ai-entry': hookModule };
@@ -55,24 +55,27 @@ const dispatch = vi.fn((channel: WikiChannel.executeWikiToolAction, workspaceId:
 async function boot(workspaceId: string, hookSource = hookCode) {
   const instance = TiddlyWiki();
   instance.boot.argv = [directory, '--version'];
-  instance.preloadTiddler({
+  const server = {
+    ...declaration,
     title: moduleTitle,
+    name: 'server',
+    language: 'zh-Hans',
     type: 'application/javascript',
-    'module-type': 'tidgi-ai-tool',
+    'module-type': 'ai-tool',
     text: `exports.execute = async ({message}, {$tw, workspaceId, signal}) => {
       if (message !== 'wait') return [workspaceId, message, $tw.wiki.getTiddlerText('Output')];
       $tw.wiki.addTiddler({title: 'Running', text: 'yes'});
       await new Promise(resolve => signal.addEventListener('abort', resolve));
       $tw.wiki.addTiddler({title: 'Stopped', text: 'yes'});
     };`,
-  });
+  };
   instance.preloadTiddler({
     title: '$:/plugins/test/tools',
     type: 'application/json',
     'plugin-type': 'plugin',
     text: JSON.stringify({
       tiddlers: {
-        Shadow: { ...declaration, title: 'Shadow', name: 'server', kind: 'module', module: moduleTitle },
+        [moduleTitle]: server,
         [hookTitle]: hookDeclaration,
         [hookModule]: { title: hookModule, type: 'application/javascript', 'module-type': 'ai-hook', text: hookSource },
         ViewAction: { title: 'ViewAction', text: '<$action-setfield $tiddler="$:/temp/mark" text=<<arg-message>>/>' },
@@ -87,10 +90,10 @@ async function boot(workspaceId: string, hookSource = hookCode) {
     { title: actionTitle, text: '<$action-setfield $tiddler="Output" text=<<arg-message>>/>' },
     { title: 'Template', text: '<<workspaceId>>: <$text text={{Output}}/>' },
     { ...declaration, title: 'Script', name: 'chain', kind: 'mjs', text: 'export default ({ input, tools }) => tools.call("store", input)' },
-    { ...declaration, title: 'Bad', name: 'bad', kind: 'module', module: 'node:fs' },
+    { ...declaration, title: 'Obsolete pointer', name: 'old', kind: 'module', module: moduleTitle },
     { ...declaration, title: 'Invalid', name: 'invalid', kind: 'mjs', parameters: '{', text: 'not a module' },
     { ...declaration, title: 'InvalidSchema', name: 'invalidSchema', kind: 'action', action: actionTitle, parameters: '{"type":"object","required":42}' },
-    { ...declaration, title: 'WrongModule', name: 'wrongModule', kind: 'module', module: moduleTitle, location: 'client' },
+    { ...server, title: 'Added after boot', name: 'late' },
     { ...declaration, title: 'WrongScript', name: 'wrongScript', kind: 'mjs', text: 'export default () => 1', location: 'wiki' },
     { ...declaration, title: 'WrongAction', name: 'wrongAction', kind: 'action', action: actionTitle, location: 'browser' },
   ]);
@@ -110,11 +113,6 @@ beforeAll(async () => {
     get: async (id: string) => ({ id, wikiFolderLocation: directory, ...workspaceState.get(id) }),
     waitForPendingSaves,
     wikiOperationInBrowser: dispatch,
-    async wikiOperationInServer(channel: keyof WikiOperationsInWikiWorker['wikiOperationsInServer'], workspaceId: string, args: unknown[]) {
-      const operation = workers.get(workspaceId)!.wikiOperationsInServer[channel];
-      const result: unknown = await Reflect.apply(operation, undefined, structuredClone(args));
-      return structuredClone(result);
-    },
   });
 });
 
@@ -247,25 +245,25 @@ describe('running Wiki hook modules', () => {
 });
 
 describe('workspace Wiki tools with real TW and MemeLoop script workers', () => {
-  it('pins the exact guide revision without advertising instructions or merging same-name plugins', async () => {
-    const guide = workers.get('one')!.wikiOperationsInServer;
+  it('lists unowned guides as local and requires a fresh revision after a metadata edit', async () => {
+    const guide = workers.get('one')!;
+    const scope = { readOnly: false, modules: [] };
     const first = '$:/plugins/first/board';
     const second = '$:/plugins/second/board';
     for (const plugin of [first, second]) {
       tw.wiki.addTiddlers([
-        { title: `${plugin}/Describe`, text: 'Task board', tags: [wikiPromptTags.describeTag] },
-        { title: `${plugin}/Actions`, text: `Update ${plugin}`, tags: [wikiPromptTags.actionsTag] },
+        { title: `${plugin}/Describe`, text: 'Task board', tags: [wikiPromptTags.Describe] },
+        { title: `${plugin}/Actions`, text: `Update ${plugin}`, tags: [wikiPromptTags.Actions] },
       ]);
     }
-    const directory = await guide.listWikiGuides();
-    expect(directory.summary).toContain(`${first}: Task board`);
+    const directory = (await guide.listWikiGuides(scope))!;
+    expect(directory.summary).toContain(`local (und) ${first}/Describe: Task board`);
     expect(directory.summary).not.toContain('Update');
-    const result = await guide.readWikiGuide(first, directory.revision);
-    expect(result.actions).toEqual([{ title: `${first}/Actions`, text: `Update ${first}` }]);
-    await expect(guide.readWikiGuide('board', directory.revision)).rejects.toThrow('rpc_resource_not_found');
-    tw.wiki.setText(`${first}/Actions`, 'text', undefined, 'Revised');
-    await expect(guide.readWikiGuide(first, directory.revision)).rejects.toThrow('rpc_resource_not_found');
-    expect((await guide.readWikiGuide(first)).actions[0].text).toBe('Revised');
+    const read = (revision: string) => guide.runWikiGuide(scope, 'wiki_plugin_guide', { operation: 'read', title: `${first}/Actions` }, revision);
+    await expect(read(directory.revision)).resolves.toMatchObject({ source: 'local', text: `Update ${first}` });
+    tw.wiki.setText(`${first}/Actions`, 'description', undefined, 'Revised');
+    await expect(read(directory.revision)).rejects.toThrow('changed');
+    await expect(read((await guide.listWikiGuides(scope))!.revision)).resolves.toMatchObject({ description: 'Revised' });
   });
 
   it('tracks a tagged workflow, its referenced metadata and entry, including removal and replacement', () => {
@@ -302,16 +300,20 @@ describe('workspace Wiki tools with real TW and MemeLoop script workers', () => 
     expect(tw.modules.titles[moduleTitle].exports).toBeFalsy();
     expect(await listWikiTools('one')).toEqual(list);
     const descriptor = await tool('server');
-    expect(descriptor).toMatchObject({ title: 'Shadow', location: 'wiki' });
+    expect(descriptor).toMatchObject({ title: moduleTitle, location: 'wiki', language: 'zh-Hans' });
+    expect(JSON.stringify(descriptor)).not.toContain('exports.execute');
     await expect(executeWikiTool('two', descriptor, { message: 'no' })).rejects.toThrow(/changed/);
     await expect(executeWikiTool('one', { ...descriptor, name: 'other' }, { message: 'no' })).rejects.toThrow(/changed/);
+    await expect(executeWikiTool('one', { ...descriptor, location: 'client' }, { message: 'no' })).rejects.toThrow(/changed/);
+    await expect(executeWikiTool('one', descriptor, { message: 42 })).rejects.toThrow(/arguments/);
+    expect(tw.modules.titles[moduleTitle].exports).toBeFalsy();
   });
 
   it('rejects cached descriptors at a read-only worker and fails closed without a production syncer', async () => {
     const worker = new WikiOperationsInWikiWorker();
     const descriptors = await listWikiTools('two');
     worker.setWikiInstance(other, 'two', 'readonly');
-    expect(await worker.wikiOperation('listWikiTools')).toEqual([]);
+    expect(await worker.listWikiTools()).toEqual([]);
     for (const descriptor of descriptors) {
       await expect(worker.runWikiTool('call', descriptor, { message: 'blocked' })).rejects.toThrow('rpc_permission_denied');
     }

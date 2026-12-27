@@ -1,9 +1,11 @@
+import { isWikiOperation, wikiOperations } from '@memeloop/tiddlywiki';
 import type { IWikiService } from '@services/wiki/interface';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
 import type { ConversationTool, ToolPolicy } from 'memeloop';
 import { createHash } from 'node:crypto';
 import type { IAgentInstanceService } from '../interface';
 import type { WikiToolAccess, WikiToolConsent } from './consent';
+import type { GuideScope } from './guide';
 import { executeWikiHook, executeWikiTool, listWikiHooks, listWikiTools } from './tools';
 
 export type ScopedTool = ConversationTool & { revision: string };
@@ -12,7 +14,7 @@ export interface WikiToolServices {
   instances: Pick<IAgentInstanceService, 'getConversationWorkspace' | 'getAgentMetadata'>;
   getToolPolicy: (conversationId: string) => Promise<ToolPolicy | null>;
   workspaces: Pick<IWorkspaceService, 'get'>;
-  wiki: Pick<IWikiService, 'getWorker' | 'wikiOperationInServer'>;
+  wiki: Pick<IWikiService, 'getWorker'>;
   consent: WikiToolConsent;
   discover?: typeof listWikiTools;
   execute?: typeof executeWikiTool;
@@ -34,9 +36,11 @@ async function bindWorkspace(
 ) {
   const workspaceId = await instances.getConversationWorkspace(conversationId);
   if (!workspaceId) return;
+  const worker = wiki.getWorker(workspaceId);
+  if (!worker) return;
   const activeWorkspace = async () => {
     const current = await workspaces.get(workspaceId);
-    if (current && isWikiWorkspace(current) && !current.isSubWiki && !current.hibernated && wiki.getWorker(workspaceId)) return current;
+    if (current?.id === workspaceId && isWikiWorkspace(current) && !current.isSubWiki && !current.hibernated && wiki.getWorker(workspaceId) === worker) return current;
   };
   const workspace = await activeWorkspace();
   if (!workspace) return;
@@ -59,7 +63,7 @@ async function bindWorkspace(
     if (verifyRequest && !await verifyRequest(signal)) throw new Error('rpc_permission_denied');
     await checkBinding(signal, true);
   };
-  return { workspaceId, workspace, checkBinding, approve };
+  return { workspaceId, workspace, worker, checkBinding, approve };
 }
 
 export async function conversationHooks(
@@ -90,20 +94,26 @@ export async function conversationCatalog(
   const binding = await bindWorkspace(services, conversationId, peerId, verifyRequest);
   if (!binding) return [];
   const { wiki, discover = listWikiTools, execute = executeWikiTool } = services;
-  const { workspaceId, workspace, checkBinding, approve } = binding;
-  const [items, guide] = await Promise.all([workspace.readOnlyMode ? [] : discover(workspaceId), wiki.wikiOperationInServer('listWikiGuides', workspaceId, [])]);
+  const { workspaceId, workspace, worker, checkBinding, approve } = binding;
+  const items = workspace.readOnlyMode ? [] : await discover(workspaceId);
   const current = await checkBinding();
   const policy = await services.getToolPolicy(conversationId);
-  const requireTool = async (name: string, signal?: AbortSignal) => {
-    if (!permitsWikiTool(await services.getToolPolicy(conversationId), name)) throw new Error('rpc_permission_denied');
+  const requireTool = async (name: string, signal?: AbortSignal, scope?: GuideScope) => {
+    const latest = await services.getToolPolicy(conversationId);
+    if (
+      worker !== wiki.getWorker(workspaceId) || !permitsWikiTool(latest, name) ||
+      scope?.modules.some(module => !permitsWikiTool(latest, module.name))
+    ) throw new Error('rpc_permission_denied');
     signal?.throwIfAborted();
   };
-  const tools: ScopedTool[] = current.readOnlyMode ? [] : items.filter(tool => permitsWikiTool(policy, tool.name)).map(tool => ({
+  const permitted = current.readOnlyMode ? [] : items.filter(tool => !isWikiOperation(tool.name) && permitsWikiTool(policy, tool.name));
+  const tools: ScopedTool[] = permitted.map(tool => ({
     name: tool.name,
     description: tool.description,
     parameters: tool.parameters,
     revision: tool.revision,
     async execute(arguments_, invocation) {
+      if (invocation.conversationId !== conversationId) throw new Error('rpc_permission_denied');
       const { signal } = invocation;
       await requireTool(tool.name, signal);
       await approve(tool, signal);
@@ -111,18 +121,42 @@ export async function conversationCatalog(
       return execute(workspaceId, tool, arguments_, signal, invocation.tools);
     },
   }));
-  if (guide.summary && permitsWikiTool(policy, 'wiki_plugin_guide')) {
+  if (!Object.keys(wikiOperations).some(name => permitsWikiTool(policy, name))) return tools;
+  const scope: GuideScope = {
+    readOnly: current.readOnlyMode,
+    modules: permitted.filter(tool => tool.language !== undefined).map(({ title, name, revision }) => ({ title, name, revision })),
+  };
+  const guide = await worker.listWikiGuides(scope);
+  if ((await checkBinding()).readOnlyMode !== scope.readOnly) throw new Error('rpc_permission_denied');
+  if (!guide) return tools;
+  for (const name of guide.operations) {
+    if (!permitsWikiTool(policy, name)) continue;
+    const revision = createHash('sha256').update(JSON.stringify([workspaceId, name, guide.revision])).digest('hex');
     tools.push({
-      name: 'wiki_plugin_guide',
-      description: 'Read a Wiki plugin’s data filters and actions. Use its full identifier from the workspace reference as pluginTitle.',
-      guide: guide.summary,
-      parameters: { type: 'object', properties: { pluginTitle: { type: 'string' } }, required: ['pluginTitle'], additionalProperties: false },
-      revision: createHash('sha256').update(JSON.stringify([workspaceId, guide.revision])).digest('hex'),
-      async execute({ pluginTitle }, { signal }) {
-        if (typeof pluginTitle !== 'string' || !pluginTitle.trim()) throw new TypeError('Expected a Wiki plugin identifier');
-        await checkBinding(signal);
-        await requireTool('wiki_plugin_guide', signal);
-        return wiki.wikiOperationInServer('readWikiGuide', workspaceId, [pluginTitle, guide.revision], signal);
+      name,
+      ...wikiOperations[name],
+      revision,
+      ...(name === 'wiki_plugin_guide' && guide.summary && { guide: guide.summary }),
+      async execute(arguments_, invocation) {
+        if (invocation.conversationId !== conversationId) throw new Error('rpc_permission_denied');
+        const { signal } = invocation;
+        // Pin the requested title and variables before any asynchronous checks or consent dialog.
+        const input = structuredClone(arguments_);
+        await requireTool(name, signal, scope);
+        if (name !== 'wiki_plugin_guide') {
+          const { title } = input;
+          if (typeof title !== 'string' || !title.trim()) throw new TypeError('Expected a published tiddler title');
+          await approve({
+            name,
+            title,
+            description: wikiOperations[name].description,
+            revision: createHash('sha256').update(JSON.stringify([revision, title])).digest('hex'),
+          }, signal);
+        }
+        const active = await checkBinding(signal, !scope.readOnly);
+        if (active.readOnlyMode !== scope.readOnly) throw new Error('rpc_permission_denied');
+        await requireTool(name, signal, scope);
+        return worker.runWikiGuide(scope, name, input, guide.revision);
       },
     });
   }
