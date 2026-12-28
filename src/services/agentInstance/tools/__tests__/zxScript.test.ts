@@ -33,7 +33,7 @@ async function run(options: {
   approval?: { mode: 'auto' | 'confirm'; denyPatterns?: string[]; allowPatterns?: string[] };
   output?: Observable<IZxWorkerMessage>;
   fileName?: string;
-  workspaceName?: string;
+  target?: { workspaceId?: string; workspaceName?: string };
   timeoutMs?: number;
   noWorker?: boolean;
   executionPeerId?: string;
@@ -104,12 +104,12 @@ async function run(options: {
   for (const toolConfig of pluginConfigs) {
     await hooks.processPrompts.promise({ toolConfig, toolPolicy, prompts, messages, workflowContext, registerModelTool });
   }
-  const parameters = { workspaceName: options.workspaceName ?? 'Test Wiki 1', script: 'console.log("ok")', ...(options.fileName && { fileName: options.fileName }) };
+  const parameters = { ...(options.target ?? { workspaceId: 'test-wiki-1' }), script: 'console.log("ok")', ...(options.fileName && { fileName: options.fileName }) };
   await hooks.responseComplete.promise({
     workflowContext,
     toolPolicy,
     response: { status: 'done', content: '' },
-    toolCalls: (options.repeat ? ['call-1', 'call-2'] : ['call-1']).map(toolCallId => ({ found: true, toolCallId, toolId: 'zx-script', parameters, originalText: '' })),
+    toolCalls: (options.repeat ? ['call-1', 'call-2'] : ['call-1']).map(toolCallId => ({ found: true, toolCallId, toolId: 'host-run-zx', parameters, originalText: '' })),
     isParallel: false,
     requestId: 'request-1',
   });
@@ -118,7 +118,22 @@ async function run(options: {
   return { registerModelTool, requestApproval, executeZxScript, cancelZxScript, result: messages[1], messages, prompts };
 }
 
-describe('zx-script native tool', () => {
+describe('host-run-zx native tool', () => {
+  it.each([
+    {},
+    { workspaceName: 'Test Wiki 1' },
+    { workspaceName: 'test-wiki-1' },
+    { workspaceId: 'test-wiki-1', workspaceName: 'Test Wiki 1' },
+    { workspaceId: 'Test Wiki 1' },
+    { workspaceId: 'test-wiki-2' },
+    { workspaceId: 'missing' },
+  ])('rejects anything but an eligible workspaceId before approval: %o', async target => {
+    const { requestApproval, executeZxScript, result } = await run({ target });
+    expect(requestApproval).not.toHaveBeenCalled();
+    expect(executeZxScript).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ role: 'tool', parts: [{ toolCallId: 'call-1', isError: true }] });
+  });
+
   it.each([{ executionPeerId: 'other' }, { executionPeerId: '' }, { noWorker: true }])('hides the tool and refuses stale calls without a local worker: %o', async options => {
     const { registerModelTool, requestApproval, executeZxScript, result } = await run(options);
     expect(registerModelTool).not.toHaveBeenCalled();
@@ -146,7 +161,8 @@ describe('zx-script native tool', () => {
     const { requestApproval, executeZxScript, messages } = await run({ builtin: true, repeat: true });
     const requests = requestApproval.mock.calls.map(([request]) => request);
     expect(requests).toHaveLength(2);
-    expect(requests[0]).toMatchObject({ runId: 'request-1', conversationId: 'agent-1', toolName: 'zx-script', parameters: { script: 'console.log("ok")' } });
+    expect(requests[0]).toMatchObject({ runId: 'request-1', conversationId: 'agent-1', toolName: 'host-run-zx' });
+    expect(requests[0].parameters).toEqual({ workspaceId: 'test-wiki-1', script: 'console.log("ok")', fileName: 'agent-script.mjs' });
     expect(requests[0].approvalId).not.toEqual(requests[1].approvalId);
     expect(executeZxScript).toHaveBeenCalledOnce();
     expect(messages[1]).toMatchObject({ parts: [{ toolCallId: 'call-1', isError: false }] });
@@ -174,7 +190,7 @@ describe('zx-script native tool', () => {
   it('offers a script-callable schema without duplicating the prompt only for a running Wiki', async () => {
     const enabled = await run({ builtin: true, absent: true });
     expect(enabled.registerModelTool).toHaveBeenCalledOnce();
-    const prompt = enabled.prompts.find(item => item.text?.includes('## zx-script'));
+    const prompt = enabled.prompts.find(item => item.text?.includes('## host-run-zx'));
     expect(prompt).toBeUndefined();
     expect(enabled.registerModelTool.mock.calls[0][1]).toEqual({ scriptCallable: true });
     const description = enabled.registerModelTool.mock.calls[0][0].inputSchema.description as string;
@@ -187,7 +203,7 @@ describe('zx-script native tool', () => {
     expect(enabled.requestApproval).toHaveBeenCalledOnce();
     const unavailable = await run({ builtin: true, absent: true, noWorker: true });
     expect(unavailable.registerModelTool).not.toHaveBeenCalled();
-    expect(unavailable.prompts.some(item => item.text?.includes('zx-script'))).toBe(false);
+    expect(unavailable.prompts.some(item => item.text?.includes('host-run-zx'))).toBe(false);
   });
 
   it.each([{ mode: 'auto' as const }, { mode: 'confirm' as const, allowPatterns: ['console'] }])('requires builtin confirmation despite %o', async approval => {
@@ -212,18 +228,23 @@ describe('zx-script native tool', () => {
       }),
     });
     expect(registerModelTool.mock.calls[0][0]).toMatchObject({
-      name: 'zx-script',
+      name: 'host-run-zx',
       inputSchema: {
         description: expect.stringContaining('commands installed on this computer'),
-        properties: { workspaceName: { enum: ['test-wiki-1', 'Test Wiki 1'] } },
+        properties: { workspaceId: { enum: ['test-wiki-1'] } },
+        required: ['workspaceId', 'script'],
+        additionalProperties: false,
+        examples: [{ workspaceId: 'test-wiki-1' }, { workspaceId: 'test-wiki-1' }],
       },
     });
+    expect(JSON.stringify(registerModelTool.mock.calls[0][0].inputSchema)).not.toMatch(/workspaceName|Test Wiki 1/u);
     expect(requestApproval).toHaveBeenCalledOnce();
+    expect(requestApproval).toHaveBeenCalledBefore(executeZxScript);
     expect(executeZxScript).toHaveBeenCalledWith({ fileContent: 'console.log("ok")', fileName: 'agent-script.mjs' }, expect.any(String), expect.any(String), undefined);
     expect(result).toMatchObject({ role: 'tool', parts: [{ toolCallId: 'call-1', result: 'one\ntwo', isError: false }] });
   });
 
-  it.each([{ decision: 'deny' as const }, { approval: { mode: 'confirm' as const, denyPatterns: ['console'] } }, { fileName: '../outside.mjs' }, { workspaceName: 'missing' }])(
+  it.each([{ decision: 'deny' as const }, { approval: { mode: 'confirm' as const, denyPatterns: ['console'] } }, { fileName: '../outside.mjs' }])(
     'returns a failure without executing: %o',
     async options => {
       const { executeZxScript, result } = await run(options);

@@ -41,19 +41,19 @@ function fixture(base: Partial<AgentDefinition> = {}, local: Partial<AgentRuntim
 }
 
 describe('Desktop Persona resolution', () => {
-  it.each(['spawnAgent', 'spawn-agent'])('applies saved %s permissions before intersecting with current selections', async oldName => {
+  it.each(['spawnAgent', 'spawn-agent', 'runChildAgent'])('applies saved %s permissions before intersecting with current selections', async oldName => {
     const approval = { mode: 'confirm' as const };
     const f = fixture({
       toolPolicy: { allowedTools: [oldName], options: { [oldName]: { approval } } },
     }, {
-      toolPolicy: { allowedTools: ['runChildAgent'], options: { runChildAgent: { approval: { mode: 'auto' } } } },
+      toolPolicy: { allowedTools: ['agent-delegate'], options: { 'agent-delegate': { approval: { mode: 'auto' } } } },
     });
-    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: ['runChildAgent'], options: { runChildAgent: { approval } } });
+    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: ['agent-delegate'], options: { 'agent-delegate': { approval } } });
     f.instance.toolPolicy = { disabledTools: [oldName] };
-    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: [], disabledTools: ['runChildAgent'], options: {} });
+    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: [], disabledTools: ['agent-delegate'], options: {} });
     f.definition.toolPolicy = { disabledTools: [oldName] };
-    f.instance.toolPolicy = { allowedTools: ['runChildAgent'] };
-    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: [], disabledTools: ['runChildAgent'], options: {} });
+    f.instance.toolPolicy = { allowedTools: ['agent-delegate'] };
+    expect((await f.read())?.toolPolicy).toMatchObject({ allowedTools: [], disabledTools: ['agent-delegate'], options: {} });
     expect(f.definition.toolPolicy.disabledTools).toEqual([oldName]);
   });
 
@@ -126,13 +126,13 @@ describe('Desktop Persona resolution', () => {
     });
     const policy = (await f.read())?.toolPolicy;
     expect(policy?.allowedTools).toEqual(['wikiSearch', 'zxScript']);
-    expect(policy?.disabledTools).toEqual(['git']);
+    expect(policy?.disabledTools).toEqual(['git', 'git-run']);
     expect(policy?.options?.wikiSearch).toMatchObject({ approval: { mode: 'confirm' }, limit: 10, hint: 'local' });
     expect(policy?.options?.zxScript.approval).toEqual({ mode: 'confirm', denyPatterns: ['blocked'] });
   });
 
   it('preserves image selection and narrows volatile previews even with an explicit empty selection', async () => {
-    const allowedTools = ['generateImage', 'updateAvatar'];
+    const allowedTools = ['image-generate', 'conversation-set-avatar'];
     const f = fixture({ toolPolicy: { allowedTools } });
     expect((await f.read())?.toolPolicy?.allowedTools).toEqual(allowedTools);
     f.instance.volatile = true;

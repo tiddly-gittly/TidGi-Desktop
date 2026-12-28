@@ -61,7 +61,7 @@ function setup(input: unknown = external, pauseAt = 'tools/call') {
     mcpDefinition.onResponseComplete!({
       config: parameters,
       workflowContext: { agent, operationSignal: signal },
-      toolCall: { found: true, toolId: 'mcp-slow', parameters: {} },
+      toolCall: { found: true, toolId: 'mcp-server-slow', parameters: {} },
       addToolResult,
       hooks: { toolExecuted: { promise: executed } },
       yieldToSelf,
@@ -93,7 +93,7 @@ describe('MCP request lifetime', () => {
     expect(input).toBeDefined();
     const test = setup(input);
     await test.discover();
-    expect(test.registerModelTool).toHaveBeenCalledWith(expect.objectContaining({ name: 'mcp-slow' }), { scriptCallable: true });
+    expect(test.registerModelTool).toHaveBeenCalledWith(expect.objectContaining({ name: 'mcp-server-slow' }), { scriptCallable: true });
     const pending = test.invoke();
     await vi.advanceTimersByTimeAsync(90_000);
     expect(test.addToolResult).not.toHaveBeenCalled();

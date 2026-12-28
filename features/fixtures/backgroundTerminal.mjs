@@ -5,15 +5,15 @@
  * @typedef {import('memeloop').BackgroundTaskView} Task
  * @typedef {Awaited<ReturnType<import('memeloop').BackgroundTaskService['get']>>} TaskDetails
  * @typedef {{sessionId: string, output: string}} TerminalOutput
- * @typedef {{'terminal.start': Task, 'terminal.getOutput': string | TerminalOutput,
- *   getBackgroundTask: TaskDetails, cancelBackgroundTask: Task, listBackgroundTasks: {items: Task[]}}} Replies
+ * @typedef {{'terminal-start': Task, 'terminal-get-output': string | TerminalOutput,
+ *   'background-task-get': TaskDetails, 'background-task-cancel': Task, 'background-task-list': {items: Task[]}}} Replies
  * @param {{tools: {call<K extends keyof Replies>(name: K, input: object): Promise<Replies[K]>}}} context
  */
 export default async function checkTerminals({ tools }) {
   /** @param {string} taskId */
-  const get = taskId => tools.call('getBackgroundTask', { taskId });
+  const get = taskId => tools.call('background-task-get', { taskId });
   /** @param {Task} task */
-  const cancel = ({ taskId, revision }) => tools.call('cancelBackgroundTask', { taskId, revision });
+  const cancel = ({ taskId, revision }) => tools.call('background-task-cancel', { taskId, revision });
   /**
    * @param {Task[]} items
    * @param {string} id
@@ -38,11 +38,11 @@ export default async function checkTerminals({ tools }) {
   /** @type {Task | undefined} */
   let active;
   try {
-    const fast = await tools.call('terminal.start', { command: 'node', args: ['-p', "['TIDGI', 6 * 7].join('_')"], label: 'E2E finish' });
+    const fast = await tools.call('terminal-start', { command: 'node', args: ['-p', "['TIDGI', 6 * 7].join('_')"], label: 'E2E finish' });
     active = fast;
     if (!fast.taskId) throw new Error('Expected a short-command receipt');
     const completed = await waitFor('short command to finish', async () => {
-      const { items } = await tools.call('listBackgroundTasks', {});
+      const { items } = await tools.call('background-task-list', {});
       return find(items, fast.taskId)?.state === 'finished' && get(fast.taskId);
     });
     active = undefined;
@@ -54,7 +54,7 @@ export default async function checkTerminals({ tools }) {
     if (output !== 'TIDGI_42') throw new Error(`Unexpected command output: ${String(output)}`);
 
     // Also bound the child lifetime if the worker is terminated before finally.
-    const slow = await tools.call('terminal.start', {
+    const slow = await tools.call('terminal-start', {
       command: 'node',
       args: ['-e', "console.log('TIDGI_READY'); setTimeout(() => {}, 120000)"],
       label: 'E2E cancel',
@@ -66,7 +66,7 @@ export default async function checkTerminals({ tools }) {
       const pending = await get(slow.taskId);
       if (pending.state !== 'active') throw new Error(`Target stopped before cancellation: ${pending.state}`);
       if (!pending.resourceId) return;
-      const raw = await tools.call('terminal.getOutput', { sessionId: pending.resourceId });
+      const raw = await tools.call('terminal-get-output', { sessionId: pending.resourceId });
       const stdout = typeof raw === 'string' ? /** @type {TerminalOutput} */ (JSON.parse(raw)) : raw;
       if (stdout.sessionId === pending.resourceId && stdout.output.trim() === 'TIDGI_READY') return pending;
     });
@@ -80,7 +80,7 @@ export default async function checkTerminals({ tools }) {
       stopped.taskId !== slow.taskId || stopped.resourceId !== running.resourceId || stopped.state !== 'cancelled' ||
       stopped.result?.ok !== false || stopped.result.summary !== 'Cancelled'
     ) throw new Error(`Invalid cancellation receipt: ${JSON.stringify(stopped)}`);
-    const { items } = await tools.call('listBackgroundTasks', {});
+    const { items } = await tools.call('background-task-list', {});
     const finished = find(items, fast.taskId);
     const target = find(items, slow.taskId);
     if (finished?.state !== 'finished' || finished.ok !== true || target?.state !== 'cancelled' || target.ok !== false) {

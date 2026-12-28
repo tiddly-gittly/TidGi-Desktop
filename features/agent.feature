@@ -212,7 +212,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
   Scenario: Prompt preview includes history tools and unsent input in both views
     Given I add mock OpenAI responses:
       | response                 | stream | embedding | toolName    | toolArguments                                    |
-      |                          | false  |           | wiki-search | {"workspaceName":"wiki","filter":"[title[Index]]"} |
+      |                          | false  |           | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"filter","filter":"[title[Index]]"} |
       | PROMPT_HISTORY_ASSISTANT  | false  |           |             |                                                  |
     When I type "PROMPT_HISTORY_USER" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
@@ -250,7 +250,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I click on a "complete model request" element with selector "[data-testid='prompt-preview-model-request-detail']"
     Then the paginated JSON in "[data-testid='prompt-preview-audit-detail'] pre" with next button "[data-testid='prompt-preview-audit-detail-next']" should contain these texts and exclude "Schema.WikiSearch.":
       | UNSENT_PREVIEW_INPUT |
-      | runToolScript |
+      | run-tool-script |
       | tools.list() |
       | tools.search(query) |
       | tools.describe(name) |
@@ -278,11 +278,23 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then the "unsent chat input" element with selector "[data-testid='agent-message-input']" should have value "UNSENT_PREVIEW_INPUT"
 
   @agent @mockOpenAI
+  Scenario: Wiki workspace discovery returns only IDs and titles
+    Given I add mock OpenAI responses:
+      | response               | stream | toolName             | toolArguments |
+      |                        | false  | wiki-list-workspaces | {}            |
+      | WORKSPACE_LIST_CHECKED | false  |                      |               |
+    When I type "List my Wiki workspaces" in "chat input" element with selector "[data-testid='agent-message-input']"
+    And I press "Enter" key
+    Then I should see "WORKSPACE_LIST_CHECKED" text in "[data-testid='assistant-message']" or its frames
+    And the mock provider should have received one paired "wiki-list-workspaces" result in exactly two requests
+    And the last Wiki workspace list should contain only workspace IDs and titles
+
+  @agent @mockOpenAI
   Scenario: Wiki-search tool usage
     # Add scenario-specific responses to the mock server
     Given I add mock OpenAI responses:
       | response                                                                                                                                                             | stream | embedding | toolName | toolArguments |
-      |                                                                                                                                                                      | false  |           | wiki-search | {"workspaceName":"wiki","filter":"[title[Index]]"} |
+      |                                                                                                                                                                      | false  |           | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"filter","filter":"[title[Index]]"} |
       | 在 TiddlyWiki 中，Index 条目提供了编辑卡片的方法说明，点击右上角的编辑按钮可以开始对当前卡片进行编辑。此外，它还引导您访问中文教程页面和官方英文站点以获取更多信息。 | false  |           |          | |
     # Proceed with agent workflow in main window
     # Create another conversation directly from the tab bar.
@@ -293,7 +305,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I type "搜索 wiki 中的 index 条目并解释" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see a "wiki search" element with selector "[data-testid='tool-disclosure']:has-text('wiki-search')"
-    And the last AI request tool message should contain "Index"
+    And the last Wiki filter result should include "Index"
     # Verify the last message contains the AI explanation about Index
     And I should see "Index" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
     And I should see "编辑" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
@@ -303,8 +315,8 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     # Add scenario-specific responses to the mock server
     Given I add mock OpenAI responses:
       | response                                                                                                                                                                                | stream | embedding | toolName | toolArguments |
-      |                                                                                                                                                                                         | false  |           | wiki-operation | {"workspaceName":"test-expected-to-fail","operation":"wiki-add-tiddler","title":"testNote","text":"test"} |
-      |                                                                                                                                                                                         | false  |           | wiki-operation | {"workspaceName":"wiki","operation":"wiki-add-tiddler","title":"test","text":"这是测试内容"} |
+      |                                                                                                                                                                                         | false  |           | wiki-put | {"workspaceId":"test-expected-to-fail","title":"testNote","text":"test"} |
+      |                                                                                                                                                                                         | false  |           | wiki-put | {"workspaceId":"{{wikiWorkspaceId}}","title":"test","text":"这是测试内容"} |
       | 已成功在工作区 wiki 中创建条目 "test"。                                                                                                                                                 | false  |           |          | |
     # Step 1: Start a fresh tab and run the two-round wiki operation flow
     When I click on a "new tab button" element with selector "[data-tab-id='new-tab-button']"
@@ -314,9 +326,10 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I type "在 wiki 里创建一个新笔记，内容为 test" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see "已成功在工作区 wiki 中创建条目" text in "[data-testid='assistant-message']" or its frames
+    And the last Wiki write should have saved "test"
     When I click on a "wiki operations" element with selector "summary:has-text('2 次工具调用')"
     And I click on a "failed operation" element with selector "[data-testid='tool-disclosure'] > summary >> nth=0"
-    And I should see a "workspace error" element with selector "[data-testid='tool-disclosure'][open]:has-text('test-expected-to-fail'):has-text('不存在')"
+    And I should see a "workspace error" element with selector "[data-testid='tool-disclosure'][open]:has-text('test-expected-to-fail'):has-text('Wiki workspace not found')"
 
   @agent @mockOpenAI @agentTabLanding
   Scenario: Returning from a wiki reuses the open conversation after its first message

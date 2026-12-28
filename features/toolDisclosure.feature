@@ -15,8 +15,8 @@ Feature: Tool work disclosure
     When I use the "<theme>" application theme
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments | delayMs |
-      | PROCESS_GOAL: I will inspect two wiki entries. | false | wiki-search | {"workspaceName":"wiki","filter":"[title[Index]]"} | |
-      | | false | wiki-search | {"workspaceName":"Missing workspace","filter":"[title[GettingStarted]]"} | |
+      | PROCESS_GOAL: I will inspect two wiki entries. | false | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"filter","filter":"[title[Index]]"} | |
+      | | false | wiki-search | {"workspaceId":"Missing workspace","mode":"filter","filter":"[title[GettingStarted]]"} | |
       | FINAL_TOOL_SUMMARY: Both searches are complete. This conclusion stays visible. | false | | | 6000 |
     When I type "TOOL_DISCLOSURE_TEST search the wiki twice" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
@@ -34,13 +34,13 @@ Feature: Tool work disclosure
     And I should not see a "repeated tool group" element with selector "[data-testid='work-disclosure'] [data-testid='tool-group-disclosure']"
     And I should not see a "third tool card" element with selector "[data-testid='tool-disclosure'] >> nth=2"
     When I click on a "failed search" element with selector "[data-testid='tool-disclosure'] > summary >> nth=1"
-    Then I should see a "formatted failed search input" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-history-controls'] > div:first-child:has-text('[title[GettingStarted]]')"
-    And I should see a "failure in its search card" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-history-controls'] > div:last-child:has-text('Missing workspace')"
-    And I should not see a "failure as a chat reply" element with selector "[data-testid='assistant-message']:has-text('Missing workspace')"
+    Then I should see a "formatted failed search input" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-history-controls'] > div:first-child:has-text('Missing workspace'):has-text('[title[GettingStarted]]')"
+    And I should see a "failure in its search card" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-history-controls'] > div:last-child:has-text('Wiki workspace not found')"
+    And I should not see a "failure as a chat reply" element with selector "[data-testid='assistant-message']:has-text('Wiki workspace not found')"
     When I click on a "failed search" element with selector "[data-testid='tool-disclosure'] > summary >> nth=1"
     And I click on a "first search" element with selector "[data-testid='tool-disclosure'] > summary >> nth=0"
     Then I should see a "formatted first search input" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-history-controls'] > div:first-child:has-text('filter: [title[Index]]')"
-    And I should see a "result in the first search card" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-history-controls'] > div:last-child"
+    And I should see a "result in the first search card" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-history-controls'] > div:last-child:has-text('Index')"
     When I hover on a "formatted first search input" element with selector "[data-testid='tool-disclosure'][open] [data-testid='tool-history-controls'] > div:first-child"
     And I capture the current window as "tools-<theme>-expanded.png"
     And I click on "collapse command and work" elements with selectors:

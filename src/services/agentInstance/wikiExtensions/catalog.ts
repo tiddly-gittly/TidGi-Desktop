@@ -1,4 +1,4 @@
-import { isWikiOperation, wikiOperations } from '@memeloop/tiddlywiki';
+import { assertWikiOperationInput, isWikiOperation, wikiOperations } from '@memeloop/tiddlywiki';
 import type { IWikiService } from '@services/wiki/interface';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
 import type { ConversationTool, ToolPolicy } from 'memeloop';
@@ -136,14 +136,15 @@ export async function conversationCatalog(
       name,
       ...wikiOperations[name],
       revision,
-      ...(name === 'wiki_plugin_guide' && guide.summary && { guide: guide.summary }),
+      ...(name === 'wiki-catalog' && guide.summary && { guide: guide.summary }),
       async execute(arguments_, invocation) {
         if (invocation.conversationId !== conversationId) throw new Error('rpc_permission_denied');
         const { signal } = invocation;
         // Pin the requested title and variables before any asynchronous checks or consent dialog.
         const input = structuredClone(arguments_);
         await requireTool(name, signal, scope);
-        if (name !== 'wiki_plugin_guide') {
+        assertWikiOperationInput(name, input);
+        if (name !== 'wiki-catalog') {
           const { title } = input;
           if (typeof title !== 'string' || !title.trim()) throw new TypeError('Expected a published tiddler title');
           await approve({

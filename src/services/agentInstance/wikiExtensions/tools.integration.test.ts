@@ -97,16 +97,26 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     const readonly = await catalog();
     const hooks = () => conversationHooks(services, 'chat', 'peer', verify);
     expect(await hooks()).toEqual([]);
-    expect(readonly.map(tool => tool.name)).toEqual(['wiki_plugin_guide']);
+    expect(readonly.map(tool => tool.name)).toEqual(['wiki-catalog']);
     expect(readonly[0].guide).toBe('local (und) Guide: Notes');
     expect(readonly[0].description).not.toContain('Guide: Notes');
-    expect(await readonly[0].execute({ operation: 'read', title: 'Guide' }, invocation)).toMatchObject({ title: 'Guide', text: 'Notes' });
+    await expect(readonly[0].execute({}, invocation)).resolves.toMatchObject({
+      items: [{ root: 'local', kind: 'local', count: 3, next: { operation: 'browse', root: 'local' } }],
+    });
+    await expect(readonly[0].execute({ root: 'local', limit: 1 }, invocation)).resolves.toMatchObject({ total: 3, nextOffset: 1 });
+    expect(await readonly[0].execute({ operation: 'read', root: 'local', title: 'Guide' }, invocation)).toMatchObject({ title: 'Guide', text: 'Notes' });
     workspace.readOnlyMode = false;
     const writable = await catalog();
     const tool = writable.find(item => item.name === 'store')!;
     const inspect = writable.find(item => item.name === 'inspect')!;
-    const guide = writable.find(item => item.name === 'wiki_plugin_guide')!;
-    const readModule = { operation: 'read', title: 'Inspect.js' };
+    const guide = writable.find(item => item.name === 'wiki-catalog')!;
+    const schedule = writable.find(item => item.name === 'wiki-run-action')!;
+    const search = writable.find(item => item.name === 'wiki-run-query')!;
+    await expect(guide.execute({ operation: 'search' }, invocation)).rejects.toThrow('Invalid wiki-catalog arguments');
+    await expect(schedule.execute({ title: 'Schedule', limit: 1 }, invocation)).rejects.toThrow('Invalid wiki-run-action arguments');
+    await expect(search.execute({ title: 'SearchNotes', root: 'local' }, invocation)).rejects.toThrow('Invalid wiki-run-query arguments');
+    expect(confirm).not.toHaveBeenCalled();
+    const readModule = { operation: 'read', root: 'local', title: 'Inspect.js' };
     const other = { ...invocation, conversationId: 'other' };
     await expect(inspect.execute({ title: 'Guide' }, other)).rejects.toThrow('rpc_permission_denied');
     await expect(guide.execute(readModule, other)).rejects.toThrow('rpc_permission_denied');
@@ -122,7 +132,7 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     await expect(filtered.execute({ operation: 'search', query: 'inspect', fullText: true }, invocation)).resolves.toMatchObject({ total: 0 });
     disabledTools.length = 0;
     const run = () => tool.execute({ message: 'final' }, invocation);
-    disabledTools.push(tool.name, inspect.name, 'wiki_plugin_guide', 'wiki_run_query', 'wiki_run_action');
+    disabledTools.push(tool.name, inspect.name, 'wiki-catalog', 'wiki-run-query', 'wiki-run-action');
     expect(await catalog()).toEqual([]);
     await expect(inspect.execute({ title: 'Guide' }, invocation)).rejects.toThrow('rpc_permission_denied');
     await expect(run()).rejects.toThrow('rpc_permission_denied');
@@ -178,8 +188,6 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     expect(await readFile(file('Second'), 'utf8')).toContain('second');
     await expect(readFile(file('Old'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(inspect.execute({ title: 'Output' }, invocation)).resolves.toEqual(['notes', 'final']);
-    const schedule = writable.find(item => item.name === 'wiki_run_action')!;
-    const search = writable.find(item => item.name === 'wiki_run_query')!;
     const action = { title: 'Schedule', variables: { caption: 'Breakfast at eight' } };
     confirm.mockResolvedValueOnce(false);
     await expect(schedule.execute(action, invocation)).rejects.toThrow('rpc_permission_denied');

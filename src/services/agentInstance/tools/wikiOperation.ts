@@ -1,23 +1,9 @@
-/**
- * Wiki Operation Tool
- * Handles Wiki operation calls and their results.
- * Supports creating, updating, and deleting tiddlers in wiki workspaces
- */
 import { WikiChannel } from '@/constants/channels';
-import { container } from '@services/container';
-import { i18n } from '@services/libs/i18n';
 import { t } from '@services/libs/i18n/placeholder';
-import { logger } from '@services/libs/log';
-import serviceIdentifier from '@services/serviceIdentifier';
-import type { IWikiService } from '@services/wiki/interface';
-import type { IWorkspaceService } from '@services/workspaces/interface';
-import type { ToolExecutionResult } from 'memeloop';
 import { z } from 'zod/v4';
-import { defineDesktopTool } from './defineToolDefinition';
+import { defineWikiGroup } from './wikiToolAdapter';
+import { resolveWiki } from './wikiWorkspace';
 
-/**
- * Wiki Operation Config Schema (user-configurable in UI)
- */
 export const WikiOperationParameterSchema = z.object({
   toolResultDuration: z.number().optional().default(1).meta({
     title: t('Schema.WikiOperation.ToolResultDurationTitle'),
@@ -34,169 +20,22 @@ export function getWikiOperationParameterSchema() {
   return WikiOperationParameterSchema;
 }
 
-/**
- * LLM-callable tool schema for wiki operations
- */
-const WikiOperationToolSchema = z.object({
-  workspaceName: z.string().meta({
-    title: t('Schema.WikiOperation.Tool.Parameters.workspaceName.Title'),
-    description: t('Schema.WikiOperation.Tool.Parameters.workspaceName.Description'),
-  }),
-  operation: z.enum([WikiChannel.addTiddler, WikiChannel.deleteTiddler, WikiChannel.setTiddlerText, 'invokeActionString']).meta({
-    title: t('Schema.WikiOperation.Tool.Parameters.operation.Title'),
-    description: t('Schema.WikiOperation.Tool.Parameters.operation.Description'),
-  }),
-  title: z.string().optional().meta({
-    title: t('Schema.WikiOperation.Tool.Parameters.title.Title'),
-    description: t('Schema.WikiOperation.Tool.Parameters.title.Description'),
-  }),
-  text: z.string().optional().meta({
-    title: t('Schema.WikiOperation.Tool.Parameters.text.Title'),
-    description: t('Schema.WikiOperation.Tool.Parameters.text.Description'),
-  }),
-  extraMeta: z.string().optional().default('{}').meta({
-    title: t('Schema.WikiOperation.Tool.Parameters.extraMeta.Title'),
-    description: t('Schema.WikiOperation.Tool.Parameters.extraMeta.Description'),
-  }),
-  options: z.string().optional().default('{}').meta({
-    title: t('Schema.WikiOperation.Tool.Parameters.options.Title'),
-    description: t('Schema.WikiOperation.Tool.Parameters.options.Description'),
-  }),
-  variables: z.string().optional().default('{}').meta({
-    title: t('Schema.WikiOperation.Tool.Parameters.variables.Title'),
-    description: t('Schema.WikiOperation.Tool.Parameters.variables.Description'),
-  }),
-}).meta({
-  title: 'wiki-operation',
-  description:
-    'Perform operations on wiki workspaces (create, update, delete tiddlers, or invoke action tiddlers). Omit optional extraMeta, options, and variables unless they are needed.',
-  examples: [
-    { workspaceName: 'My Wiki', operation: WikiChannel.addTiddler, title: 'Example Note', text: 'Example content' },
-    { workspaceName: 'My Wiki', operation: WikiChannel.setTiddlerText, title: 'Existing Note', text: 'Updated content' },
-    { workspaceName: 'My Wiki', operation: WikiChannel.deleteTiddler, title: 'Note to Delete' },
-    { workspaceName: 'My Wiki', operation: 'invokeActionString', title: 'SomeActionTiddler', variables: '{"result": "value", "status": "success"}' },
-  ],
-});
-
-type WikiOperationToolParameters = z.infer<typeof WikiOperationToolSchema>;
-
-/**
- * Execute wiki operation
- */
-export async function executeWikiOperation(parameters: WikiOperationToolParameters, signal?: AbortSignal): Promise<ToolExecutionResult> {
-  const { workspaceName, operation, title, text, extraMeta, options: optionsString, variables } = parameters;
-
-  const workspaceService = container.get<IWorkspaceService>(serviceIdentifier.Workspace);
-  const wikiService = container.get<IWikiService>(serviceIdentifier.Wiki);
-
-  // Look up workspace
-  const workspaces = await workspaceService.getWorkspacesAsList();
-  const targetWorkspace = workspaces.find((ws) => ws.name === workspaceName || ws.id === workspaceName);
-
-  if (!targetWorkspace) {
-    throw new Error(
-      i18n.t('Tool.WikiOperation.Error.WorkspaceNotFound', {
-        workspaceName,
-        availableWorkspaces: workspaces.map((w) => `${w.name} (${w.id})`).join(', '),
-      }),
-    );
-  }
-
-  const workspaceID = targetWorkspace.id;
-
-  if (!(await workspaceService.exists(workspaceID))) {
-    throw new Error(i18n.t('Tool.WikiOperation.Error.WorkspaceNotExist', { workspaceID }));
-  }
-
-  const options = JSON.parse(optionsString || '{}') as Record<string, unknown>;
-
-  logger.debug('Executing wiki operation', { workspaceID, workspaceName, operation, title });
-
-  let result: string;
-
-  switch (operation) {
-    case WikiChannel.addTiddler: {
-      if (!title) {
-        throw new Error('title is required for addTiddler operation');
-      }
-      await wikiService.wikiOperationInServer(WikiChannel.addTiddler, workspaceID, [
-        title,
-        text || '',
-        extraMeta || '{}',
-        JSON.stringify({ withDate: true, ...options }),
-      ], signal);
-      result = i18n.t('Tool.WikiOperation.Success.Added', { title, workspaceName });
-      break;
-    }
-
-    case WikiChannel.deleteTiddler: {
-      if (!title) {
-        throw new Error('title is required for deleteTiddler operation');
-      }
-      await wikiService.wikiOperationInServer(WikiChannel.deleteTiddler, workspaceID, [title], signal);
-      result = i18n.t('Tool.WikiOperation.Success.Deleted', { title, workspaceName });
-      break;
-    }
-
-    case WikiChannel.setTiddlerText: {
-      if (!title) {
-        throw new Error('title is required for setTiddlerText operation');
-      }
-      await wikiService.wikiOperationInServer(WikiChannel.setTiddlerText, workspaceID, [title, text || ''], signal);
-      result = i18n.t('Tool.WikiOperation.Success.Updated', { title, workspaceName });
-      break;
-    }
-
-    case 'invokeActionString': {
-      if (!title) {
-        throw new Error('title is required for invokeActionString operation - specify the action tiddler title to execute');
-      }
-      let variablePayload: Record<string, unknown> = {};
-      if (variables) {
-        const parsedVariables: unknown = JSON.parse(variables);
-        variablePayload = typeof parsedVariables === 'object' && parsedVariables !== null
-          ? parsedVariables as Record<string, unknown>
-          : {};
-      }
-      await wikiService.wikiOperationInServer('invokeActionString', workspaceID, [title, variablePayload], signal);
-      result = i18n.t('Tool.WikiOperation.Success.ActionInvoked', { actionTitle: title, workspaceName });
-      break;
-    }
-
-    default: {
-      const exhaustiveCheck: never = operation;
-      throw new Error(`Unsupported operation: ${String(exhaustiveCheck)}`);
-    }
-  }
-
-  return {
-    success: true,
-    data: result,
-    metadata: { workspaceID, workspaceName, operation, title },
-  };
-}
-
-/**
- * Wiki Operation Tool Definition
- */
-export const wikiOperationDefinition = defineDesktopTool({
+export const wikiOperationDefinition = defineWikiGroup({
   toolId: 'wikiOperation',
   displayName: t('Schema.WikiOperation.Title'),
   description: t('Schema.WikiOperation.Description'),
   configSchema: WikiOperationParameterSchema,
-  llmToolSchemas: {
-    'wiki-operation': WikiOperationToolSchema,
+}, {
+  async 'wiki-put'({ workspaceId, title, text, tags, fields }, invocation) {
+    const { workspace, wiki, signal } = await resolveWiki(workspaceId, invocation, true);
+    // Only the legacy Worker RPC needs JSON strings. The model supplies typed fields.
+    const extra = { ...fields, tags };
+    await wiki.wikiOperationInServer(WikiChannel.addTiddler, workspace.id, [title, text, JSON.stringify(extra), JSON.stringify({ withDate: true })], signal);
+    return { workspaceId: workspace.id, title, saved: true };
   },
-
-  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
-    if (!toolCall || !toolCall.found || toolCall.toolId !== 'wiki-operation') return;
-
-    // Check cancellation
-    if (workflowContext.operationSignal?.aborted) {
-      logger.debug('Wiki operation cancelled', { agentId: workflowContext.agent.id });
-      return;
-    }
-
-    await executeToolCall('wiki-operation', (parameters) => executeWikiOperation(parameters, workflowContext.operationSignal));
+  async 'wiki-delete'({ workspaceId, title }, invocation) {
+    const { workspace, wiki, signal } = await resolveWiki(workspaceId, invocation, true);
+    await wiki.wikiOperationInServer(WikiChannel.deleteTiddler, workspace.id, [title], signal);
+    return { workspaceId: workspace.id, title, deleted: true };
   },
 });

@@ -3,7 +3,7 @@ import type { ToolDefinition } from 'memeloop';
 import { alarmClockDefinition } from './alarmClock';
 import { askQuestionDefinition } from './askQuestion';
 import { backlinksDefinition } from './backlinks';
-import { conversationTrashDefinition } from './conversationTrash';
+import { conversationPurgeDefinition, conversationTrashDefinition } from './conversationTrash';
 import { editAgentDefinitionDefinition } from './editAgentDefinition';
 import { editTiddlerDefinition } from './editTiddler';
 import { getErrorsDefinition } from './getErrors';
@@ -15,6 +15,7 @@ import { runChildAgentDefinition } from './spawnAgent';
 import { tocDefinition } from './toc';
 import { updateConversationIdentityDefinition } from './updateConversationIdentity';
 import { webFetchDefinition } from './webFetch';
+import { wikiInvokeTiddlerDefinition } from './wikiInvokeTiddler';
 import { wikiOperationDefinition } from './wikiOperation';
 import { wikiSearchDefinition } from './wikiSearch';
 import { workspacesListDefinition } from './workspacesList';
@@ -24,11 +25,13 @@ import { zxScriptDefinition } from './zxScript';
 export const desktopBuiltinToolDefinitions: readonly ToolDefinition[] = Object.freeze([
   wikiSearchDefinition,
   wikiOperationDefinition,
+  wikiInvokeTiddlerDefinition,
   workspacesListDefinition,
   gitToolDefinition,
   mcpDefinition,
   alarmClockDefinition,
   conversationTrashDefinition,
+  conversationPurgeDefinition,
   updateConversationIdentityDefinition,
   editAgentDefinitionDefinition,
   askQuestionDefinition,

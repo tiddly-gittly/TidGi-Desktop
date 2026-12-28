@@ -26,7 +26,7 @@ export function writableKnowledgeWorkspace(workspace: IWorkspace | undefined): w
 }
 
 export function hasKnowledgeTools({ toolPolicy }: Pick<AgentDefinition, 'toolPolicy'>): boolean {
-  return [['wikiSearch', 'wiki-search'], ['wikiOperation', 'wiki-operation']].every(([toolId, call]) => {
+  return [['wikiSearch', 'wiki-search'], ['wikiOperation', 'wiki-put']].every(([toolId, call]) => {
     if (toolPolicy?.disabledTools?.some(id => id === toolId || id === call) || (toolPolicy?.allowedTools && !toolPolicy.allowedTools.includes(toolId))) return false;
     const approval = toolPolicy?.options?.[toolId]?.approval;
     // A background handoff cannot satisfy a tool's interactive approval policy.

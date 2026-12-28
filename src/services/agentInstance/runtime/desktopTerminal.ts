@@ -1,4 +1,4 @@
-import type { WorkflowContext } from 'memeloop';
+import { upgradeToolExclusions, type WorkflowContext } from 'memeloop';
 import { createTerminalReceiptReader, createTerminalRestartWork, registerTerminalTools, TerminalSessionManager } from 'memeloop-cli/terminal';
 import type { MemeLoopDesktopToolRegistry } from './toolRegistry';
 
@@ -12,11 +12,11 @@ export function registerDesktopTerminal(registry: MemeLoopDesktopToolRegistry, c
   backgroundTasks.bindHost({
     readReceipt: createTerminalReceiptReader(storage),
     restart: async task => {
-      if (!task.restart || !registry.canCallFromScript('terminal.start')) return;
+      if (!task.restart || !registry.canCallFromScript('terminal-start')) return;
       const meta = await storage.getConversationMeta(task.conversationId);
       if (!meta?.definitionId || (meta.lifecycle && meta.lifecycle.state !== 'active')) return;
       const definition = await context.resolveAgentDefinition?.(meta.definitionId, { conversationId: task.conversationId });
-      if (!definition || definition.toolPolicy?.disabledTools?.includes('terminal.start') || meta.disabledTools?.includes('terminal.start')) return;
+      if (!definition || upgradeToolExclusions([...definition.toolPolicy?.disabledTools ?? [], ...meta.disabledTools ?? []]).includes('terminal-start')) return;
       return createTerminalRestartWork(manager, options, task);
     },
   });

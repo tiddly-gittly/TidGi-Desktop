@@ -47,7 +47,7 @@ describe('Desktop workflow preferences', () => {
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools } })).toBe(true);
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools: [] } })).toBe(false);
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['wikiSearch'] } })).toBe(false);
-    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['wiki-operation'] } })).toBe(false);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['wiki-put'] } })).toBe(false);
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools, options: { wikiOperation: { approval: { mode: 'confirm' } } } } })).toBe(false);
   });
 });

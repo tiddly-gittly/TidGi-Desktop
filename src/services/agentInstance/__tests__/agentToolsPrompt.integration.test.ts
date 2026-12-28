@@ -4,17 +4,21 @@
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
 import type { IAgentInstanceService } from '@services/agentInstance/interface';
 import type { MemeLoopDesktopRuntime } from '@services/agentInstance/runtime/runtime';
-import { conversationTrashDefinition } from '@services/agentInstance/tools/conversationTrash';
+import { conversationPurgeDefinition, conversationTrashDefinition } from '@services/agentInstance/tools/conversationTrash';
 import { container } from '@services/container';
 import type { IDatabaseService } from '@services/database/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { i18n } from '@services/libs/i18n';
+import type { INativeService } from '@services/native/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
+import type { IWikiService } from '@services/wiki/interface';
+import type { WikiWorker } from '@services/wiki/wikiWorker';
 import { type IWorkspaceService, wikiWorkspaceDefaultValues } from '@services/workspaces/interface';
 import { createInstance } from 'i18next';
 import type { AgentDefinition, PromptPreviewPreparedExecution, ToolExecutionResult } from 'memeloop';
-import { getBuiltinPersona } from 'memeloop';
+import { getBuiltinPersona, ToolApprovalBroker } from 'memeloop';
 import { nanoid } from 'nanoid';
+import { of } from 'rxjs';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import english from '../../../../localization/locales/en/agent.json';
 import chinese from '../../../../localization/locales/zh-Hans/agent.json';
@@ -73,7 +77,7 @@ describe('default agent tools -> prompt integration', () => {
     const agent = await agentInstanceService.createAgent(definition.id, { id: nanoid() });
     const runtime = await agentInstanceService.getDurableAgentRuntime();
     const preview = await runtime.preparePromptPreview({ conversationId: agent.id, signal: new AbortController().signal });
-    expect(preview.prepared.executionTools.map(tool => tool.name)).toContain('updateConversationIdentity');
+    expect(preview.prepared.executionTools.map(tool => tool.name)).toContain('conversation-set-identity');
 
     const prepared = await agentInstanceService.preparePromptPreviewExecutionModelRequest({
       requestId: `agent-tools-prompt:${nanoid()}`,
@@ -91,14 +95,14 @@ describe('default agent tools -> prompt integration', () => {
     }
 
     const { tools } = JSON.parse(allContent) as { tools: Array<{ name: string }> };
-    expect(tools.map(tool => tool.name)).toEqual(['runToolScript']);
+    expect(tools.map(tool => tool.name)).toEqual(['run-tool-script']);
     expect(allContent).toContain('tools.describe');
     expect(allContent).not.toContain('## ask-question');
     expect(allContent).not.toContain('MCP native tools available');
     expect(allContent).not.toContain('<tool_use');
   }, 30_000);
 
-  it.each(['script', 'native'] as const)('offers workspacesList without reading workspaces during preview (%s)', async mode => {
+  it.each(['script', 'native'] as const)('offers wiki-list-workspaces without reading workspaces during preview (%s)', async mode => {
     const profile = await agentDefinitionService.getAgentDef('memeloop:general-assistant');
     if (!profile) throw new Error('Missing built-in general assistant profile');
     const listWorkspaces = vi.spyOn(container.get<IWorkspaceService>(serviceIdentifier.Workspace), 'getWorkspacesAsList').mockResolvedValue([
@@ -110,7 +114,7 @@ describe('default agent tools -> prompt integration', () => {
       contributions: { ...profile.contributions, prompts: [{ id: 'guidelines', text: 'Project guidelines.' }] },
       toolPolicy: {
         allowedTools: ['workspacesList'],
-        disabledTools: mode === 'script' ? [] : ['runToolScript'],
+        disabledTools: mode === 'script' ? [] : ['run-tool-script'],
       },
     });
     const agent = await agentInstanceService.createAgent(profile.id, { id: nanoid() });
@@ -126,29 +130,31 @@ describe('default agent tools -> prompt integration', () => {
       expect(request).not.toContain('Project notes');
       expect(request).not.toContain('/notes');
       if (mode === 'script') {
-        expect(tools.map(tool => tool.name)).toEqual(['runToolScript']);
+        expect(tools.map(tool => tool.name)).toEqual(['run-tool-script']);
       } else {
-        const workspaceTools = tools.filter(tool => tool.name === 'workspacesList');
+        const workspaceTools = tools.filter(tool => tool.name === 'wiki-list-workspaces');
         expect(workspaceTools).toHaveLength(1);
         expect(JSON.stringify(workspaceTools[0])).toContain(translations.t('Schema.WorkspacesList.Description'));
-        expect(tools.map(tool => tool.name)).not.toContain('runToolScript');
+        expect(tools.map(tool => tool.name)).not.toContain('run-tool-script');
       }
       const runtime = await agentInstanceService.getDurableAgentRuntime();
       const { prepared } = await runtime.preparePromptPreview({ conversationId: agent.id, signal: new AbortController().signal });
-      expect(prepared.executionTools.filter(tool => tool.name === 'workspacesList')).toHaveLength(1);
+      expect(prepared.executionTools.filter(tool => tool.name === 'wiki-list-workspaces')).toHaveLength(1);
+      expect(prepared.executionTools.map(tool => tool.name)).not.toContain('workspacesList');
+      if (mode === 'script') expect(prepared.acceptsCall('workspacesList')).toBe(false);
       expect(listWorkspaces).not.toHaveBeenCalled();
     } finally {
       await agentInstanceService.releasePromptPreviewAuditSession({ sessionId: execution.sessionId, expectedRevision: execution.revision });
     }
   });
 
-  it.each(['script', 'native'] as const)('reads only current wiki IDs and names when workspacesList is called (%s)', async mode => {
+  it.each(['script', 'native'] as const)('returns only workspaceId and title in the current wiki-list-workspaces result (%s)', async mode => {
     const profile = await agentDefinitionService.getAgentDef('memeloop:general-assistant');
     if (!profile) throw new Error('Missing built-in general assistant profile');
     vi.spyOn(agentDefinitionService, 'getAgentDef').mockResolvedValue({
       ...profile,
       modelConfig: { providerId: 'mock', modelId: 'mock-model' },
-      toolPolicy: { allowedTools: ['workspacesList'], disabledTools: mode === 'script' ? [] : ['runToolScript'] },
+      toolPolicy: { allowedTools: ['workspacesList'], disabledTools: mode === 'script' ? [] : ['run-tool-script'] },
       contributions: { prompts: [] },
     });
     const listWorkspaces = vi.spyOn(container.get<IWorkspaceService>(serviceIdentifier.Workspace), 'getWorkspacesAsList').mockResolvedValue([]);
@@ -162,9 +168,9 @@ describe('default agent tools -> prompt integration', () => {
           { ...wikiWorkspaceDefaultValues, id: 'notes', name: 'Project notes', wikiFolderLocation: '/private/notes' },
           { id: 'help', name: 'Help', active: false, order: 2, picturePath: null },
         ]);
-        const source = `export default async function({ tools }) { return await tools.call('workspacesList', {}); }`;
+        const source = `export default async function({ tools }) { return await tools.call('wiki-list-workspaces', {}); }`;
         const input: Record<string, string> = mode === 'script' ? { source } : {};
-        yield { type: 'tool-call' as const, toolCallId: 'list', toolName: mode === 'script' ? 'runToolScript' : 'workspacesList', input };
+        yield { type: 'tool-call' as const, toolCallId: 'list', toolName: mode === 'script' ? 'run-tool-script' : 'wiki-list-workspaces', input };
         yield { type: 'finish' as const, finishReason: 'tool-calls' };
       } else {
         yield { type: 'text-delta' as const, id: 'answer', text: 'Done' };
@@ -182,8 +188,60 @@ describe('default agent tools -> prompt integration', () => {
     const result = page.items.flatMap(message => message.parts).find(part => part.type === 'tool-result' && part.toolCallId === 'list');
     if (result?.type !== 'tool-result') throw new Error('Missing workspace list result');
     expect(result.isError).toBe(false);
-    expect(result.payload).toEqual([{ id: 'notes', name: 'Project notes' }]);
+    expect(result.payload).toEqual({ workspaces: [{ workspaceId: 'notes', title: 'Project notes' }] });
     expect(JSON.stringify(result)).not.toContain('/private/notes');
+  });
+
+  it.each(['script', 'native'] as const)('reviews the exact workspace ID before a local host-run-zx invocation (%s)', async mode => {
+    const profile = await agentDefinitionService.getAgentDef('memeloop:general-assistant');
+    if (!profile) throw new Error('Missing built-in general assistant profile');
+    vi.spyOn(agentDefinitionService, 'getAgentDef').mockResolvedValue({
+      ...profile,
+      modelConfig: { providerId: 'mock', modelId: 'mock-model' },
+      toolPolicy: { allowedTools: ['zxScript'], disabledTools: mode === 'script' ? [] : ['run-tool-script'] },
+      contributions: { prompts: [] },
+    });
+    const agent = await agentInstanceService.createAgent(profile.id, { id: nanoid() });
+    const parameters = { workspaceId: 'notes', script: 'console.log("local")' };
+    vi.spyOn(container.get<IWorkspaceService>(serviceIdentifier.Workspace), 'getWorkspacesAsList').mockResolvedValue([
+      { ...wikiWorkspaceDefaultValues, id: 'notes', name: 'Project notes', wikiFolderLocation: '/private/notes' },
+    ]);
+    const wiki = container.get<IWikiService>(serviceIdentifier.Wiki);
+    const native = container.get<INativeService>(serviceIdentifier.NativeService);
+    const previousWorker = wiki.getWorker;
+    const previousExecute = native.executeZxScript$;
+    const worker = {} as WikiWorker;
+    const execute = vi.fn<INativeService['executeZxScript$']>(() => of('local'));
+    // Stub the native decision and execution only; keep the real run and tool policy.
+    const review = vi.spyOn(ToolApprovalBroker.prototype, 'requestApproval').mockResolvedValue('allow');
+    let first = true;
+    vi.spyOn(container.get<IExternalAPIService>(serviceIdentifier.ExternalAPI), 'generatePortableLlm').mockImplementation(async function*() {
+      if (first) {
+        first = false;
+        const source = `export default async ({tools}) => tools.call('host-run-zx', ${JSON.stringify(parameters)})`;
+        yield { type: 'tool-call' as const, toolCallId: 'zx', toolName: mode === 'script' ? 'run-tool-script' : 'host-run-zx', input: mode === 'script' ? { source } : parameters };
+        yield { type: 'finish' as const, finishReason: 'tool-calls' };
+      } else {
+        yield { type: 'text-delta' as const, id: 'answer', text: 'Done' };
+        yield { type: 'finish' as const, finishReason: 'stop' };
+      }
+    });
+    try {
+      wiki.getWorker = id => id === 'notes' ? worker : undefined;
+      native.executeZxScript$ = execute;
+      await agentInstanceService.executeLocalAgentMessage({
+        target: { kind: 'local' },
+        provenance: { conversationId: agent.id, definitionId: profile.id, requestId: nanoid(), turnId: nanoid() },
+        message: 'Check local zx approval',
+      });
+      expect(review).toHaveBeenCalledOnce();
+      expect(review.mock.calls[0][0]).toMatchObject({ conversationId: agent.id, toolName: 'host-run-zx', parameters: { ...parameters, fileName: 'agent-script.mjs' } });
+      expect(review).toHaveBeenCalledBefore(execute);
+      expect(execute).toHaveBeenCalledExactlyOnceWith({ fileContent: parameters.script, fileName: 'agent-script.mjs' }, 'notes', expect.objectContaining({ mode: 'tool' }));
+    } finally {
+      wiki.getWorker = previousWorker;
+      native.executeZxScript$ = previousExecute;
+    }
   });
 
   it('lets a second assistant inspect, restore and purge only conversations in the trash', async () => {
@@ -197,12 +255,14 @@ describe('default agent tools -> prompt integration', () => {
       timestamp: Date.now(),
       message: { messageId, turnId: messageId, role: 'user', content: 'Test note', parts: [{ type: 'text', text: 'Test note' }] },
     });
-    async function invoke(action: string) {
+    async function invoke(action: 'list' | 'read' | 'restore' | 'purge') {
       let result: ToolExecutionResult | undefined;
-      await conversationTrashDefinition.onResponseComplete?.({
-        toolCall: { found: true, toolId: 'conversation_trash' },
-        executeToolCall: async (_name: string, execute: (input: { action: string; conversationId: string }) => Promise<ToolExecutionResult>) => {
-          result = await execute({ action, conversationId: id });
+      const purge = action === 'purge';
+      const definition = purge ? conversationPurgeDefinition : conversationTrashDefinition;
+      await definition.onResponseComplete?.({
+        toolCall: { found: true, toolId: purge ? 'conversation-purge' : 'conversation-trash' },
+        executeToolCall: async (_name: string, execute: (input: { action?: string; conversationId: string }) => Promise<ToolExecutionResult>) => {
+          result = await execute(purge ? { conversationId: id } : { action, conversationId: id });
           return true;
         },
       } as never);
@@ -273,15 +333,17 @@ describe('default agent tools -> prompt integration', () => {
     await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: [], options } });
     const enabled = await tools();
     expect(enabled).toContain('wiki-search');
-    expect(enabled).not.toContain('edit-tiddler');
-    expect(enabled).not.toContain('workspacesList');
+    expect(enabled).toContain('wiki-read');
+    expect(enabled).toContain('wiki-reindex');
+    expect(enabled).not.toContain('wiki-patch');
+    expect(enabled).not.toContain('wiki-list-workspaces');
     expect(enabled).not.toContain('git-log');
     await agentInstanceService.updateAgent(id, { toolPolicy: { allowedTools: [], options } });
     expect(await runtime.getConversationToolGroups(id)).toEqual([]);
     expect(await tools()).not.toContain('wiki-search');
   });
 
-  it.each(['en', 'zh-Hans'])('keeps localized descriptions in the local catalog only (%s)', async language => {
+  it.each(['en', 'zh-Hans'])('keeps shared Wiki schemas and descriptions in the local script catalog only (%s)', async language => {
     await translations.changeLanguage(language);
     const profile = getBuiltinPersona('memeloop:general-assistant');
     if (!profile) throw new Error('Missing built-in general assistant profile');
@@ -299,20 +361,31 @@ describe('default agent tools -> prompt integration', () => {
     });
     try {
       const request = JSON.parse(await readRequest(agentInstanceService, execution)) as { messages: unknown; tools: unknown };
-      const description = translations.t('Schema.WikiSearch.Tool.Description');
-      const parameterDescription = translations.t('Schema.WikiSearch.Tool.Parameters.workspaceName.Description');
-      const workspaceDescription = translations.t('Schema.WorkspacesList.Description');
-      expect(JSON.stringify(request)).not.toContain(description);
-      expect(JSON.stringify(request)).not.toContain(parameterDescription);
-      expect(JSON.stringify(request)).not.toContain(workspaceDescription);
+      const resources = language === 'en' ? english.Schema : chinese.Schema;
+      const searchTool = resources.WikiSearch.Tool;
+      const { workspaceId, mode } = searchTool.Parameters;
+      expect(JSON.stringify(request)).not.toContain(searchTool.Description);
+      expect(JSON.stringify(request)).not.toContain(workspaceId.Description);
+      expect(JSON.stringify(request)).not.toContain(resources.WorkspacesList.Description);
       const host = agentInstanceService as unknown as { getMemeLoopRuntime(): MemeLoopDesktopRuntime };
       const runtime = await host.getMemeLoopRuntime().getCoreRuntime();
       const { prepared } = await runtime.preparePromptPreview({ conversationId: agent.id, signal: new AbortController().signal });
-      const text = JSON.stringify(prepared.executionTools.find(tool => tool.name === 'wiki-search'));
-      expect(text).toContain(description);
-      expect(text).toContain(parameterDescription);
-      expect(text).not.toContain('Schema.WikiSearch.');
-      expect(JSON.stringify(prepared.executionTools.find(tool => tool.name === 'workspacesList'))).toContain(workspaceDescription);
+      const search = prepared.executionTools.find(tool => tool.name === 'wiki-search');
+      expect(search?.inputSchema).toMatchObject({
+        description: searchTool.Description,
+        properties: {
+          workspaceId: { title: workspaceId.Title, description: workspaceId.Description },
+          mode: { description: mode.Description, enum: ['keyword', 'filter', 'vector'], default: 'keyword' },
+        },
+        oneOf: [{ required: ['query'] }, { required: ['mode', 'filter'] }, { required: ['mode', 'query'] }],
+        additionalProperties: false,
+      });
+      expect(JSON.stringify(search)).not.toMatch(/Schema\.WikiSearch\.|workspaceName|searchType/u);
+      expect(prepared.executionTools.find(tool => tool.name === 'wiki-list-workspaces')?.inputSchema).toMatchObject({
+        description: resources.WorkspacesList.Description,
+        properties: {},
+        additionalProperties: false,
+      });
     } finally {
       await agentInstanceService.releasePromptPreviewAuditSession({ sessionId: execution.sessionId, expectedRevision: execution.revision });
     }

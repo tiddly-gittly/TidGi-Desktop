@@ -28,7 +28,7 @@ export function wikiGuide(instance: ITiddlyWiki, workspaceId: string, mode: Wiki
     list: (scope: GuideScope) => directory(scope).snapshot(),
     async run(scope: GuideScope, operation: WikiOperation, input: Record<string, unknown>, revision: string) {
       const invoke = () => directory(scope).execute(operation, input, revision);
-      if (operation !== 'wiki_run_action' || mode !== 'persistent') return invoke();
+      if (operation !== 'wiki-run-action' || mode !== 'persistent') return invoke();
       if (!instance.syncer) throw new Error('Wiki filesystem syncer is unavailable');
       return persistAction(instance, invoke);
     },

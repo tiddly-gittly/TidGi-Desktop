@@ -1,6 +1,6 @@
 import { container } from '@services/container';
 import serviceIdentifier from '@services/serviceIdentifier';
-import { type ConversationMessageCursor, parseBackground } from 'memeloop';
+import { type AgentDelegateParameters, agentDelegateToolSchema, type ConversationMessageCursor, formatAgentDelegatePrompt, parseBackground, RUN_CHILD_AGENT_ID } from 'memeloop';
 import { z } from 'zod/v4';
 import { initialConversationTitle } from '../conversationTitle';
 import type { IAgentInstanceService } from '../interface';
@@ -10,30 +10,6 @@ const RunChildAgentParameterSchema = z.object({
   toolResultDuration: z.number().optional().default(2).meta({ title: 'Tool result duration', description: 'Rounds sub-agent result stays in context' }),
   defaultTimeoutMs: z.number().int().positive().optional().meta({ title: 'Timeout (ms)', description: 'Optional time limit for this sub-agent' }),
 }).meta({ title: 'Run Child Agent Config', description: 'Configuration for delegated work' });
-
-const RunChildAgentToolSchema = z.strictObject({
-  prompt: z.string().trim().min(1).meta({
-    title: 'Task description',
-    description: 'The task to delegate to the sub-agent. Be specific and include all necessary context.',
-  }),
-  context: z.string().optional().meta({
-    title: 'Additional context',
-    description: 'Extra context to pass to the sub-agent (e.g., relevant tiddler contents, search results).',
-  }),
-  profileId: z.string().trim().min(1).optional().meta({
-    description: 'Child profile. Defaults to the parent profile.',
-  }),
-  background: z.union([
-    z.boolean(),
-    z.strictObject({ resume: z.string().trim().min(1).max(4096), yield: z.boolean().optional() }),
-  ]).optional().meta({
-    description: 'Defaults to true: return a receipt without waking the parent. False waits for the answer. Set resume to wake once and yield to end this turn.',
-  }),
-}).meta({
-  title: 'runChildAgent',
-  description: 'Delegate one task to a new, readable child conversation. Use separate calls for independent tasks.',
-  examples: [{ prompt: 'Check the database migration.', profileId: 'reviewer' }],
-});
 
 // A later turn can already have filled the latest page. Within the delegated turn,
 // never fall back past a tool call or an incomplete response to an earlier draft.
@@ -88,7 +64,7 @@ export async function runDesktopChildTurn(
 async function runChild(
   service: IAgentInstanceService,
   definitionId: string,
-  { prompt, context }: z.infer<typeof RunChildAgentToolSchema>,
+  parameters: AgentDelegateParameters,
   signal: AbortSignal,
   timeoutMs?: number,
   background?: { taskId: string; childConversationId: string },
@@ -97,13 +73,13 @@ async function runChild(
   const child = await service.createAgent(definitionId, {
     ...(background && { id: background.childConversationId }),
     isUserInitiated: false,
-    initialTitle: initialConversationTitle(prompt),
+    initialTitle: initialConversationTitle(parameters.prompt),
   });
   const { terminal, answer } = await runDesktopChildTurn(service, {
     conversationId: child.id,
     profileId: definitionId,
     runId: background?.taskId,
-    prompt: context ? `${prompt}\n\n<context>\n${context}\n</context>` : prompt,
+    prompt: formatAgentDelegatePrompt(parameters),
     signal: timeoutMs ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : signal,
   });
   // Bound the text, not the JSON envelope: keep the reference usable for long answers.
@@ -113,25 +89,25 @@ async function runChild(
 }
 
 export const runChildAgentDefinition = defineDesktopTool({
-  toolId: 'runChildAgent',
+  toolId: RUN_CHILD_AGENT_ID,
   displayName: 'Run Child Agent',
   description: 'Delegate one task to a new child conversation',
   configSchema: RunChildAgentParameterSchema,
-  llmToolSchemas: { runChildAgent: RunChildAgentToolSchema },
+  llmToolSchemas: { [RUN_CHILD_AGENT_ID]: agentDelegateToolSchema },
 
   async onResponseComplete({ toolCall, executeToolCall, workflowContext, config, requestId }) {
-    if (!toolCall?.found || toolCall.toolId !== 'runChildAgent') return;
+    if (!toolCall?.found || toolCall.toolId !== RUN_CHILD_AGENT_ID) return;
     if (workflowContext.operationSignal?.aborted) return;
 
-    await executeToolCall('runChildAgent', async (parameters, signal) => {
+    await executeToolCall(RUN_CHILD_AGENT_ID, async (parameters, signal) => {
       try {
         signal.throwIfAborted();
         const { agent, backgroundTasks } = workflowContext;
         const background = parseBackground(parameters.background);
         if (!backgroundTasks && parameters.background) throw new Error('Background tasks are unavailable');
         const service = container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance);
-        const definitionId = parameters.profileId ?? agent.agentDefId ?? (await service.getAgentMetadata(agent.id))?.agentDefId;
-        if (!definitionId) throw new Error(`Parent conversation ${agent.id} has no agent definition`);
+        const definitionId = parameters.profileId ?? (agent.agentDefId?.trim() || (await service.getAgentMetadata(agent.id))?.agentDefId?.trim());
+        if (!definitionId) throw new Error(`Parent conversation ${agent.id} has no agent definition; supply profileId`);
         signal.throwIfAborted();
         const timeoutMs = config?.defaultTimeoutMs;
         if (background && backgroundTasks) {

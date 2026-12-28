@@ -105,8 +105,8 @@ describe('MCP tools', () => {
     }
   });
 
-  it('exposes ui_window in MCP tool definitions', () => {
-    expect(TOOLS.some(tool => tool.name === 'ui_window')).toBe(true);
+  it('exposes ui-window in MCP tool definitions', () => {
+    expect(TOOLS.some(tool => tool.name === 'ui-window')).toBe(true);
   });
 
   it('lists app windows and MCP target aliases', async () => {
@@ -118,7 +118,7 @@ describe('MCP tools', () => {
       return undefined;
     });
 
-    const result = await callTool('ui_window', { action: 'list' }) as {
+    const result = await callTool('ui-window', { action: 'list' }) as {
       targetAliases: Record<string, string>;
       windows: Array<{ windowName: WindowNames; target: string | null; isOpen: boolean; isVisible: boolean; title: string | null }>;
     };
@@ -153,7 +153,7 @@ describe('MCP tools', () => {
       return undefined;
     });
 
-    const result = await callTool('ui_window', {
+    const result = await callTool('ui-window', {
       action: 'open',
       window: 'preferences-window',
       meta: { preferenceGotoTab: 'notifications' },
@@ -175,7 +175,7 @@ describe('MCP tools', () => {
   it('closes a window by internal window name', async () => {
     mockClose.mockResolvedValue(undefined);
 
-    const result = await callTool('ui_window', {
+    const result = await callTool('ui-window', {
       action: 'close',
       window: 'preferences',
     }) as { success: boolean; windowName: WindowNames; target: string | null; isOpen: boolean };
@@ -196,7 +196,7 @@ describe('MCP tools', () => {
     });
     mockGet.mockReturnValue(target);
 
-    const result = await callTool('ui_snapshot', {
+    const result = await callTool('ui-snapshot', {
       workspaceId: 'main-window',
       maxBytes: 500,
     }) as {
@@ -220,7 +220,7 @@ describe('MCP tools', () => {
       nodes: Array.from({ length: 80 }, (_, index) => ({ nodeId: String(index), text: `node-${index}` })),
     }));
 
-    const result = await callTool('ui_snapshot', {
+    const result = await callTool('ui-snapshot', {
       workspaceId: 'main-window',
       path: 'nodes',
       sliceStart: 10,
@@ -238,7 +238,7 @@ describe('MCP tools', () => {
       nodes: Array.from({ length: 80 }, (_, index) => ({ nodeId: String(index), text: `node-${index}` })),
     }));
 
-    const result = await callTool('ui_snapshot', {
+    const result = await callTool('ui-snapshot', {
       workspaceId: 'main-window',
       path: 'nodes.10:14',
       maxBytes: 10_000,
@@ -259,11 +259,11 @@ describe('MCP tools', () => {
     });
     mockGet.mockReturnValue(target);
 
-    await callTool('ui_snapshot', {
+    await callTool('ui-snapshot', {
       workspaceId: 'main-window',
       maxBytes: 20_000,
     });
-    const interactive = await callTool('ui_snapshot', {
+    const interactive = await callTool('ui-snapshot', {
       workspaceId: 'main-window',
       path: 'interactive',
       sliceStart: 0,
@@ -321,7 +321,7 @@ describe('MCP tools', () => {
       target.webContents.executeJavaScript.mockImplementation((script: string) => Promise.resolve(runRendererSnapshot(window, document, NodeFilter, script)));
       mockGet.mockReturnValue(target);
 
-      const snapshot = await callTool('ui_snapshot', { workspaceId: 'main-window' }) as {
+      const snapshot = await callTool('ui-snapshot', { workspaceId: 'main-window' }) as {
         interactive: Array<{ text: string; x: number; y: number }>;
       };
 
@@ -329,7 +329,7 @@ describe('MCP tools', () => {
         expect.objectContaining({ text: 'Visible', x: 80, y: 120 }),
       ]);
       expect(elementFromPoint).toHaveBeenCalledWith(80, 120);
-      await expect(callTool('ui_click', {
+      await expect(callTool('ui-click', {
         workspaceId: 'main-window',
         x: 400,
         y: 120,
@@ -352,27 +352,27 @@ describe('MCP tools', () => {
     const target = createSnapshotWindowMock({ interactive: [{ text: 'Save', x: 240, y: 180 }] });
     mockGet.mockReturnValue(target);
 
-    await callTool('ui_snapshot', { workspaceId: 'main-window' });
-    await callTool('ui_click', { workspaceId: 'main-window', x: 240, y: 180 });
-    await callTool('ui_snapshot', { workspaceId: 'main-window' });
+    await callTool('ui-snapshot', { workspaceId: 'main-window' });
+    await callTool('ui-click', { workspaceId: 'main-window', x: 240, y: 180 });
+    await callTool('ui-snapshot', { workspaceId: 'main-window' });
 
     expect(target.webContents.executeJavaScript).toHaveBeenCalledTimes(2);
   });
 
   it.each([
-    ['typing', async () => callTool('ui_type', { workspaceId: 'main-window', text: 'draft value' }), 2],
-    ['a keypress', async () => callTool('ui_key', { workspaceId: 'main-window', key: 'Enter' }), 2],
-    ['ui_evaluate', async (target: ReturnType<typeof createSnapshotWindowMock>) => {
+    ['typing', async () => callTool('ui-type', { workspaceId: 'main-window', text: 'draft value' }), 2],
+    ['a keypress', async () => callTool('ui-key', { workspaceId: 'main-window', key: 'Enter' }), 2],
+    ['ui-evaluate', async (target: ReturnType<typeof createSnapshotWindowMock>) => {
       target.webContents.executeJavaScript.mockResolvedValueOnce(JSON.stringify({ ok: true, value: 'read' }));
-      await callTool('ui_evaluate', { workspaceId: 'main-window', script: '"read"' });
+      await callTool('ui-evaluate', { workspaceId: 'main-window', script: '"read"' });
     }, 3],
   ])('invalidates a cached snapshot after %s', async (_name, action, expectedRendererCommands) => {
     const target = createSnapshotWindowMock({ interactive: [{ text: 'Save', x: 240, y: 180 }] });
     mockGet.mockReturnValue(target);
 
-    await callTool('ui_snapshot', { workspaceId: 'main-window' });
+    await callTool('ui-snapshot', { workspaceId: 'main-window' });
     await action(target);
-    await callTool('ui_snapshot', { workspaceId: 'main-window' });
+    await callTool('ui-snapshot', { workspaceId: 'main-window' });
 
     expect(target.webContents.executeJavaScript).toHaveBeenCalledTimes(expectedRendererCommands);
   });
@@ -383,9 +383,9 @@ describe('MCP tools', () => {
       getView: vi.fn(() => ({ webContents: target.webContents })),
     });
 
-    await callTool('ui_snapshot', { workspaceId: 'workspace-id' });
-    await callTool('ui_navigate', { workspaceId: 'workspace-id', url: 'https://example.com' });
-    await callTool('ui_snapshot', { workspaceId: 'workspace-id' });
+    await callTool('ui-snapshot', { workspaceId: 'workspace-id' });
+    await callTool('ui-navigate', { workspaceId: 'workspace-id', url: 'https://example.com' });
+    await callTool('ui-snapshot', { workspaceId: 'workspace-id' });
 
     expect(target.webContents.loadURL).toHaveBeenCalledWith('https://example.com');
     expect(target.webContents.executeJavaScript).toHaveBeenCalledTimes(2);
@@ -395,9 +395,9 @@ describe('MCP tools', () => {
     const target = createSnapshotWindowMock({ interactive: [{ text: 'Save', x: 240, y: 180 }] });
     mockGet.mockReturnValue(target);
 
-    await callTool('ui_snapshot', { workspaceId: 'main-window' });
+    await callTool('ui-snapshot', { workspaceId: 'main-window' });
     target.emit('did-start-loading');
-    await callTool('ui_snapshot', { workspaceId: 'main-window' });
+    await callTool('ui-snapshot', { workspaceId: 'main-window' });
 
     expect(target.webContents.executeJavaScript).toHaveBeenCalledTimes(2);
   });
@@ -407,9 +407,9 @@ describe('MCP tools', () => {
     const target = createSnapshotWindowMock({ interactive: [{ text: 'Save', x: 240, y: 180 }] });
     mockGet.mockReturnValue(target);
 
-    await callTool('ui_snapshot', { workspaceId: 'main-window' });
+    await callTool('ui-snapshot', { workspaceId: 'main-window' });
     await vi.advanceTimersByTimeAsync(15_001);
-    await callTool('ui_snapshot', { workspaceId: 'main-window' });
+    await callTool('ui-snapshot', { workspaceId: 'main-window' });
 
     expect(target.webContents.executeJavaScript).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
@@ -426,22 +426,22 @@ describe('MCP tools', () => {
     );
     mockGet.mockReturnValue(target);
 
-    const timedOutSnapshot = callTool('ui_snapshot', { workspaceId: 'main-window' });
-    const timeoutExpectation = expect(timedOutSnapshot).rejects.toThrow('ui_snapshot timed out after 10000ms');
+    const timedOutSnapshot = callTool('ui-snapshot', { workspaceId: 'main-window' });
+    const timeoutExpectation = expect(timedOutSnapshot).rejects.toThrow('ui-snapshot timed out after 10000ms');
     await vi.advanceTimersByTimeAsync(10_000);
     await timeoutExpectation;
 
-    await expect(callTool('ui_evaluate', {
+    await expect(callTool('ui-evaluate', {
       workspaceId: 'main-window',
       script: '1 + 1',
-    })).rejects.toThrow('ui_snapshot is still running');
+    })).rejects.toThrow('ui-snapshot is still running');
     expect(target.webContents.executeJavaScript).toHaveBeenCalledTimes(1);
 
     settleSnapshot?.({ title: 'Recovered' });
     await vi.advanceTimersByTimeAsync(0);
     target.webContents.executeJavaScript.mockResolvedValueOnce(JSON.stringify({ ok: true, value: 2 }));
 
-    await expect(callTool('ui_evaluate', {
+    await expect(callTool('ui-evaluate', {
       workspaceId: 'main-window',
       script: '1 + 1',
     })).resolves.toBe(2);
@@ -452,7 +452,7 @@ describe('MCP tools', () => {
     const target = createInputWindowMock();
     mockGet.mockReturnValue(target.browserWindow);
 
-    await callTool('ui_click', {
+    await callTool('ui-click', {
       workspaceId: 'main-window',
       x: 240,
       y: 180,
@@ -471,7 +471,7 @@ describe('MCP tools', () => {
     const target = createInputWindowMock();
     mockGet.mockReturnValue(target.browserWindow);
 
-    const result = await callTool('ui_type', {
+    const result = await callTool('ui-type', {
       workspaceId: 'main-window',
       text: 'draft value',
     });
@@ -486,11 +486,11 @@ describe('MCP tools', () => {
     const target = createInputWindowMock();
     mockGet.mockReturnValue(target.browserWindow);
 
-    await callTool('ui_key', {
+    await callTool('ui-key', {
       workspaceId: 'main-window',
       key: 'Control+s',
     });
-    await callTool('ui_key', {
+    await callTool('ui-key', {
       workspaceId: 'main-window',
       key: 'Esc',
     });
@@ -505,15 +505,15 @@ describe('MCP tools', () => {
     ]);
   });
 
-  it('rejects ui_navigate for app window targets', async () => {
-    await expect(callTool('ui_navigate', {
+  it('rejects ui-navigate for app window targets', async () => {
+    await expect(callTool('ui-navigate', {
       workspaceId: 'main-window',
       url: 'https://example.com',
-    })).rejects.toThrow('ui_navigate does not support app window target "main-window"');
+    })).rejects.toThrow('ui-navigate does not support app window target "main-window"');
 
-    await expect(callTool('ui_navigate', {
+    await expect(callTool('ui-navigate', {
       workspaceId: 'preferences-window',
       url: 'https://example.com',
-    })).rejects.toThrow('ui_navigate does not support app window target "preferences-window"');
+    })).rejects.toThrow('ui-navigate does not support app window target "preferences-window"');
   });
 });

@@ -155,7 +155,7 @@ it('measures real SQLite, first-screen mounts and one Desktop child expansion fo
     };
   };
   events.push(make('user', 'user', 'Inspect the source', [{ type: 'text', text: 'Inspect the source' }]));
-  events.push(make('script-call', 'assistant', '', [{ type: 'tool-call', toolName: 'runToolScript', toolCallId: 'script', arguments: { source: 'bounded work' } }]));
+  events.push(make('script-call', 'assistant', '', [{ type: 'tool-call', toolName: 'run-tool-script', toolCallId: 'script', arguments: { source: 'bounded work' } }]));
   let logicalTextBytes = 0;
   let resultTokens = 0;
   for (let index = 0; index < 1024; index += 1) {
@@ -166,7 +166,7 @@ it('measures real SQLite, first-screen mounts and one Desktop child expansion fo
     logicalTextBytes += Buffer.byteLength(content);
     events.push(make(`child-${index}`, 'tool', content, [{ type: 'tool-result', toolName: 'inspect', toolCallId: `child-${index}`, parentCallId: 'script', result: content }]));
   }
-  events.push(make('script-result', 'tool', '1024 inspected', [{ type: 'tool-result', toolName: 'runToolScript', toolCallId: 'script', result: '1024 inspected' }]));
+  events.push(make('script-result', 'tool', '1024 inspected', [{ type: 'tool-result', toolName: 'run-tool-script', toolCallId: 'script', result: '1024 inspected' }]));
   events.push(make('final', 'assistant', 'Complete', [{ type: 'text', text: 'Complete' }]));
   await insertConversationEventsIfAbsent(database, events);
   const resident = await getMessagePage(database.getRepository(AgentInstanceMessageEntity), 'conversation', { direction: 'forward', limit: 50, maxBytes: 256 * 1024 });
@@ -228,7 +228,7 @@ it('measures real SQLite, first-screen mounts and one Desktop child expansion fo
   await waitFor(() => {
     expect(hostPage).toHaveBeenCalledTimes(1);
   });
-  expect(hostPage.mock.calls[0][0]).toMatchObject({ toolInput: { name: 'runToolScript', callId: 'script', index: 0 } });
+  expect(hostPage.mock.calls[0][0]).toMatchObject({ toolInput: { name: 'run-tool-script', callId: 'script', index: 0 } });
   await hostPage.mock.results[0].value;
   // Expanding the parent now hydrates its arguments automatically. Measure the
   // selected child separately so its one-page bound cannot hide sibling reads.

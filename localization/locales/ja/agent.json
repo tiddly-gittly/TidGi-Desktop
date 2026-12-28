@@ -5,7 +5,7 @@
     "Restore": "復元",
     "Purge": "完全に削除",
     "ConfirmPurge": "同期中のすべての端末からこの会話を完全に削除しますか？",
-    "TrashTool": "ゴミ箱の会話を一覧表示、閲覧、復元、完全に削除します。明示的な依頼がある場合のみ purge を使用します。",
+    "TrashTool": "ゴミ箱の会話を一覧表示し、内容の確認や復元を行います。",
     "Title": "すべての会話",
     "OtherDevices": "他のデバイスの会話",
     "Retry": "会話を読み込めませんでした。再試行",
@@ -252,7 +252,7 @@
       "CopyConversationLink": "現在の会話のリンクをコピー",
       "CopyMessageLink": "このメッセージのリンクをコピー",
       "CopyMessage": "このメッセージをコピー",
-      "GeneratePrompt": "generateImage を使って会話「{{name}}」の特徴的なアバターを作成し、updateAvatar を使って生成した画像をこの会話のアバターに設定してください。"
+      "GeneratePrompt": "image-generate を使って会話「{{name}}」の特徴的なアバターを作成し、conversation-set-avatar を使って生成した画像をこの会話のアバターに設定してください。"
     }
   },
   "Common": {
@@ -379,7 +379,7 @@
     "ScheduleDaily": "毎日（指定時刻）",
     "ScheduleDailyTime": "起動時刻",
     "ScheduledWakeup": "スケジュール起動",
-    "ScheduledWakeupDescription": "このエージェントを自動的に起動してリマインダーを送信する定期スケジュールを設定します。",
+    "ScheduledWakeupDescription": "このエージェントを一度だけ、または定期的に起動します。必要に応じてリマインダーを設定できます。",
     "ScheduleInterval": "間隔（N 秒/分/時間ごと）",
     "ScheduleIntervalUnit": "単位",
     "ScheduleIntervalValue": "間隔",
@@ -747,71 +747,92 @@
     "AssistantSwitchHelp": "既定のプロンプトとツールグループを選びます。この会話と保存済みの変更は保持されます。",
     "ToolGroups": "ツールグループ",
     "ToolNames": {
+      "agent-delegate": "サブエージェントにタスクを委任",
+      "agent-run-create": "エージェントの実行を開始",
+      "agent-run-wait": "エージェントの実行が条件を満たすまで待機",
+      "agent-workload-create": "エージェントの作業を作成",
       "alarmClock": "予定タスクの管理",
+      "artifact-submit": "返信にファイルを添付",
       "ask-question": "ユーザーへの質問",
-      "askUserQuestion": "現在の会話でユーザーに質問",
-      "bash": "Bash コマンドの実行",
-      "demo.screenshot": "デモページの画面撮影",
-      "demo.start": "デモサーバーの起動",
-      "demo.stop": "デモサーバーの停止",
-      "edit_file": "ファイルの編集",
-      "file.list": "ディレクトリの内容を一覧表示",
-      "file.read": "ワークスペース内のファイルの読み取り",
-      "file.search": "ワークスペース内のファイル内容の検索",
-      "file.tail": "ファイル末尾の読み取り",
-      "file.write": "ワークスペース内のファイルへの書き込み",
-      "glob": "パスのパターンでファイルを検索",
-      "goal": "目標の状態の確認と更新",
-      "grep": "パターンでファイルの内容を検索",
-      "knowledge.backlinks": "Wiki の被リンクの検索",
-      "knowledge.editTiddler": "Wiki 記事の編集",
-      "knowledge.getTiddler": "Wiki 記事の読み取り",
-      "knowledge.listTiddlers": "Wiki 記事の一覧",
-      "knowledge.recent": "Wiki の最近の変更を表示",
-      "knowledge.tiddlywikiPlugin": "Wiki プラグインの一覧",
-      "knowledge.toc": "Wiki の目次を表示",
-      "knowledge.wikiOperation": "Wiki の内容の照会と変更",
-      "knowledge.wikiSearch": "Wiki の検索",
-      "knowledge.workspacesList": "Wiki ワークスペースの一覧",
-      "lsp": "言語サーバーへの問い合わせ",
-      "read_file": "ファイルの読み取り",
-      "screenshot": "ウェブページの画面撮影",
-      "task": "タスクの委任（バックグラウンド実行可）",
-      "terminal.cancel": "ターミナルのタスクをキャンセル",
-      "terminal.execute": "ターミナルでコマンドを実行",
-      "terminal.follow": "ターミナル出力の追跡",
-      "terminal.getOutput": "ターミナル出力の取得",
-      "terminal.list": "ターミナルセッションの一覧",
-      "terminal.respond": "ターミナルへの入力",
-      "terminal.signal": "ターミナルのプロセスにシグナルを送信",
-      "terminal.start": "ターミナルセッションの開始",
-      "vscode.listExtensions": "VS Code 拡張機能の一覧",
-      "vscode.open": "VS Code でファイルを開く",
-      "vscode.openFolder": "VS Code でフォルダーを開く",
-      "vscode.runCli": "VS Code CLI の実行",
-      "webSearch": "ウェブ検索",
-      "write_file": "ファイルへの書き込み",
+      "background-task-cancel": "バックグラウンドタスクをキャンセル",
+      "background-task-get": "バックグラウンドタスクの状態と結果を確認",
+      "background-task-list": "バックグラウンドタスクの一覧",
+      "background-task-on-finish": "選択したバックグラウンドタスクがすべて終了したら再開",
+      "background-task-update": "バックグラウンドタスクを更新",
       "backlinks": "被リンクの検索",
-      "conversation_readMessages": "会話のメッセージを読む",
-      "conversation_send": "他の会話にメッセージを送る",
-      "conversationTrash": "会話のゴミ箱を管理",
+      "code-lookup": "言語サーバーへの問い合わせ",
+      "conversation-purge": "ゴミ箱の会話を完全に削除",
+      "conversation-read-messages": "会話のメッセージを読む",
+      "conversation-send": "他の会話にメッセージを送る",
+      "conversation-set-avatar": "アバターの更新",
+      "conversation-set-identity": "会話のタイトルと略称の設定",
+      "conversation-trash": "ゴミ箱の会話の閲覧と復元",
+      "conversationTrash": "ゴミ箱の会話の閲覧と復元",
+      "edit-heartbeat": "定期チェックの設定を編集",
       "editAgentDefinition": "ペルソナの既定値を編集",
       "editTiddler": "Wiki 記事の編集",
-      "generateImage": "画像の生成",
+      "file-edit": "ファイルの編集",
+      "file-find": "パスのパターンでファイルを検索",
+      "file-list": "ディレクトリの内容を一覧表示",
+      "file-read": "ワークスペース内のファイルの読み取り",
+      "file-search": "ワークスペース内のファイル内容の検索",
+      "file-tail": "ファイル末尾の読み取り",
+      "file-write": "ワークスペース内のファイルへの書き込み",
       "getErrors": "Wiki エラーの確認",
       "git": "Git バージョン管理",
+      "git-log": "Git の履歴を検索",
+      "git-read-file": "Git のコミットからファイルを読み取る",
+      "git-run": "Git コマンドの実行",
+      "goal": "目標の状態の確認と更新",
+      "host-run-zx": "この端末で zx スクリプトを実行",
+      "im-history-digest": "チャット履歴を要約",
+      "im-list-conversations": "チャットの一覧",
+      "im-new-conversation": "新しいチャットを開始",
+      "im-switch-conversation": "チャットを切り替える",
+      "image-generate": "画像の生成",
       "listTiddlers": "Wiki 記事の一覧",
+      "mcp-call": "MCP ツールの呼び出し",
+      "mcp-discover": "利用可能な MCP サーバーとツールを検索",
       "mcpClient": "MCP サーバーへの接続",
-      "mcpForward": "MCP 呼び出しの転送",
+      "orchestration": "エージェントのタスクを調整",
+      "persona-edit-prompt": "ペルソナのプロンプトを編集",
       "recent": "最近の変更を表示",
-      "spawnAgent": "サブエージェントの起動",
-      "summary": "タスクの要約",
+      "run-tool-script": "ツールスクリプトの実行",
+      "schedule-create": "一度限りまたは繰り返しの起動を予約",
+      "schedule-delete": "スケジュール済みタスクを削除",
+      "schedule-list": "スケジュール済みタスクの一覧",
+      "schedule-update": "スケジュール済みタスクを更新",
+      "terminal-cancel": "ターミナルのタスクをキャンセル",
+      "terminal-follow": "ターミナル出力の追跡",
+      "terminal-get-output": "ターミナル出力の取得",
+      "terminal-list": "ターミナルセッションの一覧",
+      "terminal-respond": "ターミナルへの入力",
+      "terminal-signal": "ターミナルのプロセスにシグナルを送信",
+      "terminal-start": "ターミナルセッションの開始",
       "toc": "Wiki の目次を表示",
-      "submitArtifact": "返信にファイルを添付",
-      "updateAvatar": "アバターの更新",
-      "updateConversationIdentity": "会話のタイトルと略称の設定",
-      "wiki_plugin_guide": "Wiki プラグインガイドの参照",
+      "vscode-list-extensions": "VS Code 拡張機能の一覧",
+      "vscode-open": "VS Code でファイルやフォルダーを開く",
+      "vscode-run-cli": "VS Code CLI の実行",
+      "web-fetch": "ウェブページの取得",
+      "web-screenshot": "ウェブページの画面撮影",
+      "web-search": "ウェブ検索",
       "webFetch": "ウェブページの取得",
+      "wiki-backlinks": "Wiki の被リンクの検索",
+      "wiki-catalog": "Wiki プラグインガイドの参照",
+      "wiki-delete": "Wiki 記事の削除",
+      "wiki-errors": "Wiki エラーの確認",
+      "wiki-list": "Wiki 記事の一覧",
+      "wiki-list-plugins": "Wiki プラグインの一覧",
+      "wiki-list-workspaces": "Wiki ワークスペースの一覧",
+      "wiki-patch": "Wiki 記事内のテキストを置換",
+      "wiki-put": "Wiki 記事の作成または上書き",
+      "wiki-read": "Wiki 記事の読み取り",
+      "wiki-recent": "Wiki の最近の変更を表示",
+      "wiki-reindex": "Wiki の検索インデックスを更新",
+      "wiki-run-action": "Wiki アクションの実行",
+      "wiki-run-query": "Wiki データソースへの問い合わせ",
+      "wiki-search": "Wiki の検索",
+      "wiki-tree": "Wiki の目次を表示",
       "wikiOperation": "Wiki の内容を変更",
       "wikiSearch": "Wiki の検索",
       "workspacesList": "ワークスペースの一覧",
@@ -863,19 +884,19 @@
     "AlarmClock": {
       "ActiveHoursEndDescription": "HH:MM。この時刻より後の実行をスキップします。",
       "ActiveHoursStartDescription": "HH:MM。この時刻より前の実行をスキップします。",
-      "AlarmDescription": "一度だけアラームを設定し、指定時刻までワークフローを一時停止します。繰り返し作業には Cron を使用します。",
+      "AlarmDescription": "指定日時に一度だけ、または cron 式で定期的にエージェントを起動します。",
       "EnabledDescription": "削除せずにタスクを有効または無効にします。",
       "EnabledTitle": "有効",
       "KindDescription": "「at」は ISO 日時に一度実行し、「cron」は繰り返しスケジュールを定義します。",
-      "ListDescription": "このエージェントの有効なスケジュールタスクを一覧表示します。",
+      "ListDescription": "この端末で有効または一時停止中の、このエージェントのスケジュールを一覧表示します。",
       "MessageDescription": "スケジュール実行時にエージェントへ送るメッセージです。",
-      "RemoveDescription": "ID を指定して有効なスケジュールタスクを削除します。",
-      "TaskIdDescription": "list-schedules が返したスケジュールタスクの ID です。",
+      "RemoveDescription": "ID を指定してスケジュール済みタスクを削除します。",
+      "TaskIdDescription": "schedule-create または schedule-list が返すスケジュール ID です。",
       "TaskIdTitle": "タスク ID",
       "TaskNameDescription": "このスケジュールの読みやすい名前です。",
       "TaskNameTitle": "タスク名",
       "TimezoneDescription": "Cron 用の IANA タイムゾーン（例：Asia/Tokyo）。",
-      "UpdateDescription": "既存タスクの状態、メッセージ、稼働時間を更新します。",
+      "UpdateDescription": "スケジュールの日時、名前、メッセージ、稼働時間を変更したり、一時停止や再開を行ったりします。",
       "WakeAtDescription": "エージェントを起動する ISO 8601 日時です。"
     },
     "AIConfig": {
@@ -920,11 +941,11 @@
       "Tool": {
         "Parameters": {
           "commitHash": {
-            "Description": "ハッシュ値を提出",
-            "Title": "ハッシュを提出"
+            "Description": "git-log が返す Git コミットのハッシュ値です。",
+            "Title": "コミットハッシュ"
           },
           "filePath": {
-            "Description": "ファイルパス（ファイル検索モード用）",
+            "Description": "リポジトリのルートからの相対ファイルパスです。",
             "Title": "ファイルパス"
           },
           "maxLines": {
@@ -955,17 +976,9 @@
             "Description": "終了日（ISO 8601形式）",
             "Title": "終了日"
           },
-          "workspaceName": {
-            "Description": "検索するワークスペース名またはID",
-            "Title": "ワークスペース名"
-          }
-        },
-        "ReadFile": {
-          "Parameters": {
-            "commitHash": {},
-            "filePath": {},
-            "maxLines": {},
-            "workspaceName": {}
+          "workspaceId": {
+            "Description": "表示名ではなく、wiki-list-workspaces が返す workspaceId をそのまま指定してください。",
+            "Title": "ワークスペース ID"
           }
         }
       }
@@ -1037,7 +1050,7 @@
       "Title": "応答"
     },
     "WikiOperation": {
-      "Description": "Wiki ワークスペースで Tiddler 操作を実行する（追加、削除、またはテキストの設定）",
+      "Description": "Wiki ワークスペースで Tiddler を作成、全体置換、削除します。",
       "Title": "Wiki 操作",
       "Tool": {
         "Parameters": {
@@ -1075,12 +1088,12 @@
       "ToolResultDurationTitle": "ツール結果の持続ターン数"
     },
     "WikiSearch": {
-      "Description": "フィルター式を使用してTiddlyWikiワークスペースの内容を検索する",
+      "Description": "Tiddler を検索・読み込み、または Wiki のベクトルインデックスを更新します。",
       "SourceType": "データソースタイプ",
       "SourceTypeTitle": "ソースタイプ",
       "Title": "Wiki 検索",
       "Tool": {
-        "Description": "WikiワークスペースでTiddlerの内容を検索（従来のフィルター検索とベクトル意味検索に対応）",
+        "Description": "キーワード（既定）、TiddlyWiki フィルター、ベクトル類似度で Tiddler を検索します。結果を読むには wiki-read を使います。",
         "Parameters": {
           "filter": {
             "Description": "TiddlyWiki フィルター式",
@@ -1091,20 +1104,20 @@
             "Title": "制限"
           },
           "query": {
-            "Description": "ベクトル検索時に使用するクエリテキスト（自然言語）",
+            "Description": "そのまま検索するキーワード、またはベクトル検索用の自然言語のクエリ。",
             "Title": "照会"
           },
-          "searchType": {
-            "Description": "ルールベースまたは類似度ベースの検索モードを選択する",
-            "Title": "検索タイプ"
+          "mode": {
+            "Description": "keyword と vector では query、filter では filter を指定します。",
+            "Title": "検索モード"
           },
           "threshold": {
             "Description": "類似度閾値（0-1）、この閾値を下回るベクトル結果はフィルタリングされます",
             "Title": "閾値"
           },
-          "workspaceName": {
-            "Description": "検索するワークスペース名またはID",
-            "Title": "ワークスペース名"
+          "workspaceId": {
+            "Description": "wiki-list-workspaces が返す正確な ID。省略時は会話に紐づいた Wiki、または利用できる唯一の Wiki を使います。",
+            "Title": "ワークスペース ID"
           }
         },
         "UpdateEmbeddings": {
@@ -1122,8 +1135,34 @@
       "ToolResultDuration": "ツールの実行結果が会話中に表示されるターン数。このターン数を超えると、結果はグレー表示になります。",
       "ToolResultDurationTitle": "ツール結果の継続ラウンド数"
     },
+    "WikiTools": {
+      "Backlinks": "指定したタイトルにリンクしている Tiddler を検索します。",
+      "Delete": "正確なタイトルを指定して Tiddler を削除します。",
+      "Errors": "指定した Tiddler のレンダリングエラーを確認します。title を省略すると最新の 10 件を確認します。",
+      "List": "すべての条件を満たす Tiddler の指定フィールドをページ単位で一覧表示します。",
+      "ListPlugins": "この Wiki にインストールされているプラグインを一覧表示します。",
+      "Patch": "一度だけ出現する oldString を newString に置換し、他のフィールドは保持します。",
+      "Put": "本文全体を指定して Tiddler を作成または置換します。部分編集には wiki-patch を使います。",
+      "Read": "正確なタイトルを指定して Tiddler の本文とフィールドを読み込みます。",
+      "Recent": "最近変更した Tiddler を新しい順に並べます。",
+      "Tree": "ルートからタグの階層をたどって目次を作成します。",
+      "Parameters": {
+        "daysAgo": { "Title": "対象日数", "Description": "過去の指定日数内に変更した Tiddler のみを含めます。" },
+        "depth": { "Title": "深さ", "Description": "ルートから下に展開する最大階層数。" },
+        "fields": { "Title": "返すフィールド", "Description": "返すフィールド名の一覧。既定は title、tags、modified です。" },
+        "newString": { "Title": "置換後の文字列", "Description": "そのまま挿入する文字列。空文字列で一致箇所を削除します。" },
+        "offset": { "Title": "オフセット", "Description": "条件に一致した先頭の何件をスキップするかを指定します。" },
+        "oldString": { "Title": "元の文字列", "Description": "現在の本文に一度だけ出現する正確な文字列。" },
+        "prefix": { "Title": "タイトルの接頭辞", "Description": "この文字列で始まるタイトルだけを含めます。" },
+        "root": { "Title": "ルート", "Description": "ルートとなる Tiddler のタイトル。" },
+        "tag": { "Title": "タグ", "Description": "このタグがある Tiddler のみを含めます。" },
+        "tags": { "Title": "タグ一覧", "Description": "保存するタグ名の一覧。" },
+        "type": { "Title": "コンテンツの種類", "Description": "Tiddler の type フィールドと照合します。" },
+        "writeFields": { "Title": "追加フィールド", "Description": "type や caption など、値が文字列のフィールド。title、text、tags は別に指定します。" }
+      }
+    },
     "WorkspacesList": {
-      "Description": "必要に応じて利用可能な Wiki ワークスペースの ID（id）と名前（name）を一覧表示します。Wiki ツールの workspaceName には名前を指定してください。",
+      "Description": "Wiki ワークスペースの一覧を {workspaces: [{workspaceId, title}]} の形式で返します。Wiki ツールには表示名ではなく、返された workspaceId をそのまま指定してください。",
       "Title": "ワークスペースリスト"
     }
   },
@@ -1207,7 +1246,7 @@
     },
     "Git": {
       "Error": {
-        "WorkspaceNotFound": "ワークスペース名またはID「{{workspaceName}}」は存在しません"
+        "WorkspaceNotFound": "ID が「{{workspaceId}}」の Wiki ワークスペースは見つかりません。wiki-list-workspaces で有効な workspaceId を確認してください。"
       }
     },
     "Schema": {

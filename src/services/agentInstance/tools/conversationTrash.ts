@@ -5,13 +5,24 @@ import { z } from 'zod/v4';
 import type { IAgentInstanceService } from '../interface';
 import { defineDesktopTool } from './defineToolDefinition';
 
+const selection = {
+  conversationId: z.string().trim().min(1),
+  expectedRevision: z.string().optional(),
+};
+
 const tools = {
-  conversation_trash: z.object({
-    action: z.enum(['list', 'read', 'restore', 'purge']),
-    conversationId: z.string().optional(),
-    beforeCursor: z.string().optional(),
-    expectedRevision: z.string().optional(),
-  }).meta({ title: 'conversation_trash', description: t('ConversationHistory.TrashTool') }),
+  'conversation-trash': z.union([
+    z.strictObject({
+      action: z.literal('list'),
+      ...selection,
+      conversationId: selection.conversationId.optional(),
+      beforeCursor: z.string().optional(),
+    }),
+    z.strictObject({
+      action: z.enum(['read', 'restore']),
+      ...selection,
+    }),
+  ]).meta({ title: 'conversation-trash', description: 'List, read or restore conversations in the recycle bin.' }),
 };
 
 export const conversationTrashDefinition = defineDesktopTool({
@@ -21,14 +32,15 @@ export const conversationTrashDefinition = defineDesktopTool({
   configSchema: z.object({}),
   llmToolSchemas: tools,
   async onResponseComplete({ toolCall, executeToolCall }) {
-    if (!toolCall?.found || toolCall.toolId !== 'conversation_trash') return;
-    await executeToolCall('conversation_trash', async ({ action, conversationId, beforeCursor, expectedRevision }) => {
+    if (!toolCall?.found || toolCall.toolId !== 'conversation-trash') return;
+    await executeToolCall('conversation-trash', async input => {
+      const { action, conversationId, expectedRevision } = input;
       const service = container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance);
       const page = await service.listConversationsPage({
         query: { scope: 'trash', ...(conversationId && { conversationIds: [conversationId] }) },
         limit: 20,
         maxBytes: 64 * 1024,
-        beforeCursor,
+        beforeCursor: action === 'list' ? input.beforeCursor : undefined,
         expectedRevision,
       });
       if (page.reset) throw new Error('conversation_directory_changed');
@@ -48,8 +60,37 @@ export const conversationTrashDefinition = defineDesktopTool({
         };
       }
       if (action === 'restore') await service.restoreConversation(conversationId);
-      if (action === 'purge') await service.purgeConversation(conversationId);
       return { success: true, data: JSON.stringify({ conversationId, action }) };
+    });
+  },
+});
+
+/** A separate capability, not an action on the read/restore grant. */
+export const conversationPurgeDefinition = defineDesktopTool({
+  toolId: 'conversation-purge',
+  displayName: 'Permanently delete a trashed conversation',
+  description: 'Permanently remove one conversation that is already in the recycle bin.',
+  configSchema: z.object({}),
+  llmToolSchemas: {
+    'conversation-purge': z.strictObject(selection).meta({
+      title: 'conversation-purge',
+      description: 'Irreversibly purge a trashed conversation. Requires explicit approval.',
+    }),
+  },
+  async onResponseComplete({ toolCall, executeToolCall }) {
+    if (!toolCall?.found || toolCall.toolId !== 'conversation-purge') return;
+    await executeToolCall('conversation-purge', async ({ conversationId, expectedRevision }) => {
+      const service = container.get<IAgentInstanceService>(serviceIdentifier.AgentInstance);
+      const page = await service.listConversationsPage({
+        query: { scope: 'trash', conversationIds: [conversationId] },
+        limit: 1,
+        maxBytes: 64 * 1024,
+        expectedRevision,
+      });
+      if (page.reset) throw new Error('conversation_directory_changed');
+      if (page.items[0]?.conversationId !== conversationId) throw new Error('conversation_not_in_trash');
+      await service.purgeConversation(conversationId);
+      return { success: true, data: JSON.stringify({ conversationId, purged: true }) };
     });
   },
 });

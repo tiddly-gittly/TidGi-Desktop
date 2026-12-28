@@ -5,24 +5,24 @@ Feature: Vector Search - Embedding Generation and Semantic Search
 
   Background:
     Given I add test ai settings
+    And I have started the mock OpenAI server without rules
+    Then I launch the TidGi application
+    And I wait for the page to load completely
+    And I should see a "page body" element with selector "body"
     # Queue embedding responses only after note creation, in the wiki's actual indexing order.
 
   @vectorSearch @mockOpenAI
   Scenario: Agent workflow - Create notes, update embeddings, then search
-    Given I have started the mock OpenAI server
+    Given I add mock OpenAI responses:
       | response                                                                                                                                                                                                        | stream | embedding   | toolName | toolArguments |
-      |                                                                                                                                                                                                                 | false  |             | wiki-operation | {"workspaceName":"wiki","operation":"wiki-add-tiddler","title":"AI Agent Guide","text":"智能体是一种可以执行任务的AI系统，它可以使用工具、搜索信息并与用户交互。"} |
+      |                                                                                                                                                                                                                 | false  |             | wiki-put | {"workspaceId":"{{wikiWorkspaceId}}","title":"AI Agent Guide","text":"智能体是一种可以执行任务的AI系统，它可以使用工具、搜索信息并与用户交互。"} |
       | 已成功在工作区 wiki 中创建条目 "AI Agent Guide"。                                                                                                                                                               | false  |             |          | |
-      |                                                                                                                                                                                                                 | false  |             | wiki-operation | {"workspaceName":"wiki","operation":"wiki-add-tiddler","title":"Vector Database Tutorial","text":"向量数据库用于存储和检索高维向量数据，支持语义搜索和相似度匹配。"} |
+      |                                                                                                                                                                                                                 | false  |             | wiki-put | {"workspaceId":"{{wikiWorkspaceId}}","title":"Vector Database Tutorial","text":"向量数据库用于存储和检索高维向量数据，支持语义搜索和相似度匹配。"} |
       | 已成功在工作区 wiki 中创建条目 "Vector Database Tutorial"。                                                                                                                                                     | false  |             |          | |
-      |                                                                                                                                                                                                                 | false  |             | wiki-update-embeddings | {"workspaceName":"wiki","forceUpdate":false} |
+      |                                                                                                                                                                                                                 | false  |             | wiki-reindex | {"workspaceId":"{{wikiWorkspaceId}}","forceUpdate":false} |
       | 已成功为工作区 wiki 生成向量嵌入索引。                                                                                                                                                                         | false  |             |          | |
-      |                                                                                                                                                                                                                 | false  |             | wiki-search | {"workspaceName":"wiki","searchType":"vector","query":"如何使用AI智能体","limit":5,"threshold":0.7} |
+      |                                                                                                                                                                                                                 | false  |             | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"vector","query":"如何使用AI智能体","limit":5,"threshold":0.7} |
       | 根据向量搜索结果，在工作区 wiki 中找到以下相关内容：\n\n**Tiddler: AI Agent Guide** (Similarity: 95.0%)\n这篇笔记介绍了AI智能体的基本概念和使用方法。                                                           | false  |             |          | |
-    # Launch application after mock server is ready
-    Then I launch the TidGi application
-    And I wait for the page to load completely
-    And I should see a "page body" element with selector "body"
     # Ensure we are in the agent workspace (not wiki workspace) for agent interaction
     When I click on an "agent workspace button" element with selector "[data-testid='workspace-agent']"
     And I should see a "new tab button" element with selector "[data-tab-id='new-tab-button']"
@@ -51,20 +51,16 @@ Feature: Vector Search - Embedding Generation and Semantic Search
     Then I should see a "search answer" element with selector "[data-testid='assistant-message'] >> nth=3"
     # Verify the last message contains vector search results
     And I should see "Tiddler: AI Agent Guide" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
-    And the last AI request tool message should contain "Tiddler: AI Agent Guide** (Similarity: 95.0%)"
+    And the last Wiki vector result should include "AI Agent Guide" at 95%
 
   @vectorSearch @mockOpenAI
   Scenario: UI workflow - Generate embeddings via preferences, then search
-    Given I have started the mock OpenAI server
+    Given I add mock OpenAI responses:
       | response                                                                                                                                                                                                       | stream | embedding   | toolName | toolArguments |
-      |                                                                                                                                                                                                                | false  |             | wiki-operation | {"workspaceName":"wiki","operation":"wiki-add-tiddler","title":"Machine Learning Basics","text":"机器学习是人工智能的一个分支，通过算法让计算机从数据中学习规律。"} |
+      |                                                                                                                                                                                                                | false  |             | wiki-put | {"workspaceId":"{{wikiWorkspaceId}}","title":"Machine Learning Basics","text":"机器学习是人工智能的一个分支，通过算法让计算机从数据中学习规律。"} |
       | 已成功在工作区 wiki 中创建条目 "Machine Learning Basics"。                                                                                                                                                     | false  |             |          | |
-      |                                                                                                                                                                                                                | false  |             | wiki-search | {"workspaceName":"wiki","searchType":"vector","query":"机器学习","limit":5,"threshold":0.7} |
+      |                                                                                                                                                                                                                | false  |             | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"vector","query":"机器学习","limit":5,"threshold":0.7} |
       | 根据向量搜索结果，在工作区 wiki 中找到以下相关内容：\n\n**Tiddler: Machine Learning Basics** (Similarity: 98.0%)\n这篇笔记介绍了机器学习的基本概念。                                                           | false  |             |          | |
-    # Launch application after mock server is ready
-    Then I launch the TidGi application
-    And I wait for the page to load completely
-    And I should see a "page body" element with selector "body"
     # Ensure we are in the agent workspace (not wiki workspace) for agent interaction
     When I click on an "agent workspace button" element with selector "[data-testid='workspace-agent']"
     And I should see a "new tab button" element with selector "[data-tab-id='new-tab-button']"
@@ -94,26 +90,22 @@ Feature: Vector Search - Embedding Generation and Semantic Search
     Then I should see a "search answer" element with selector "[data-testid='assistant-message'] >> nth=1"
     # Verify the last message contains vector search results
     And I should see "Tiddler: Machine Learning Basics" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
-    And the last AI request tool message should contain "Tiddler: Machine Learning Basics** (Similarity: 98.0%)"
+    And the last Wiki vector result should include "Machine Learning Basics" at 98%
 
   @vectorSearch @mockOpenAI
   Scenario: Vector search with low similarity - No results below threshold, then lower threshold
-    Given I have started the mock OpenAI server
+    Given I add mock OpenAI responses:
       | response                                                                                                                                                       | stream | embedding | toolName | toolArguments |
-      |                                                                                                                                                                | false  |           | wiki-operation | {"workspaceName":"wiki","operation":"wiki-add-tiddler","title":"AI Technology","text":"人工智能技术正在改变世界。"} |
+      |                                                                                                                                                                | false  |           | wiki-put | {"workspaceId":"{{wikiWorkspaceId}}","title":"AI Technology","text":"人工智能技术正在改变世界。"} |
       | 已成功在工作区 wiki 中创建条目 "AI Technology"。                                                                                                               | false  |           |          | |
-      |                                                                                                                                                                | false  |           | wiki-operation | {"workspaceName":"wiki","operation":"wiki-add-tiddler","title":"Machine Learning","text":"机器学习算法和应用。"} |
+      |                                                                                                                                                                | false  |           | wiki-put | {"workspaceId":"{{wikiWorkspaceId}}","title":"Machine Learning","text":"机器学习算法和应用。"} |
       | 已成功在工作区 wiki 中创建条目 "Machine Learning"。                                                                                                            | false  |           |          | |
-      |                                                                                                                                                                | false  |           | wiki-update-embeddings | {"workspaceName":"wiki","forceUpdate":false} |
+      |                                                                                                                                                                | false  |           | wiki-reindex | {"workspaceId":"{{wikiWorkspaceId}}","forceUpdate":false} |
       | 已成功为工作区 wiki 生成向量嵌入索引。                                                                                                                        | false  |           |          | |
-      |                                                                                                                                                                | false  |           | wiki-search | {"workspaceName":"wiki","searchType":"vector","query":"天气预报","limit":5,"threshold":0.7} |
+      |                                                                                                                                                                | false  |           | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"vector","query":"天气预报","limit":5,"threshold":0.7} |
       | 在Wiki工作空间"wiki"中未找到符合条件的向量搜索结果（相似度阈值：0.7）。                                                                                        | false  |           |          | |
-      |                                                                                                                                                                | false  |           | wiki-search | {"workspaceName":"wiki","searchType":"vector","query":"天气预报","limit":5,"threshold":0.1} |
+      |                                                                                                                                                                | false  |           | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"vector","query":"天气预报","limit":5,"threshold":0.1} |
       | 根据向量搜索结果，在工作区 wiki 中找到以下相关内容：\n\n**Tiddler: AI Technology** (Similarity: 15.0%)\n低相似度结果。                                         | false  |           |          | |
-    # Launch application after mock server is ready
-    Then I launch the TidGi application
-    And I wait for the page to load completely
-    And I should see a "page body" element with selector "body"
     # Ensure we are in the agent workspace (not wiki workspace) for agent interaction
     When I click on an "agent workspace button" element with selector "[data-testid='workspace-agent']"
     And I should see a "new tab button" element with selector "[data-tab-id='new-tab-button']"
@@ -143,11 +135,10 @@ Feature: Vector Search - Embedding Generation and Semantic Search
     When I type "使用向量搜索在 wiki 中查找关于天气预报的内容，阈值设为0.7" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see a "first search answer" element with selector "[data-testid='assistant-message'] >> nth=3"
-    # The tool result repeats this text inside collapsed work; verify the visible final assistant response.
     # Scope to assistant content so the user prompt cannot satisfy the threshold assertion.
     Then I should see "未找到符合条件" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
     And I should see "0.7" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
-    And the last AI request tool message should contain "未找到符合条件的向量搜索结果（相似度阈值：0.7）"
+    And the last Wiki vector result should be empty at threshold 0.7
     # Step 6: Lower threshold and search again (should find low-similarity results)
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "再次搜索天气预报，但这次把阈值降低到0.1" in "chat input" element with selector "[data-testid='agent-message-input']"
@@ -156,4 +147,4 @@ Feature: Vector Search - Embedding Generation and Semantic Search
     # Verify the response contains low-similarity result
     Then I should see "Tiddler: AI Technology" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
     And I should see "15" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
-    And the last AI request tool message should contain "Tiddler: AI Technology** (Similarity: 15.0%)"
+    And the last Wiki vector result should include "AI Technology" at 15%

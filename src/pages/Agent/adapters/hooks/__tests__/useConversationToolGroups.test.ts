@@ -13,7 +13,7 @@ it('follows the active conversation and Wiki, ignoring stale discovery requests 
   const secondWiki = new Subject<void>();
   const stale = Promise.withResolvers<{ remote: boolean; groups: string[] }>();
   const getConversationToolGroups = vi.fn()
-    .mockResolvedValueOnce({ remote: false, groups: ['conversation_send'] })
+    .mockResolvedValueOnce({ remote: false, groups: ['conversation-send'] })
     .mockReturnValueOnce(stale.promise)
     .mockResolvedValueOnce({ remote: false, groups: ['wiki_second'] })
     .mockResolvedValueOnce({ remote: false, groups: ['wiki_updated'] })
@@ -40,7 +40,7 @@ it('follows the active conversation and Wiki, ignoring stale discovery requests 
     };
     rerender('chat');
     await tick();
-    expect(result.current).toEqual({ remote: false, groups: ['conversation_send'] });
+    expect(result.current).toEqual({ remote: false, groups: ['conversation-send'] });
     expect(getConversationToolGroups).toHaveBeenCalledWith('chat');
     workspaceChanges.next({ conversationId: 'other', workspaceId: 'unknown' });
     firstWiki.next();
