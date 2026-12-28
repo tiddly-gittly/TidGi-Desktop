@@ -6,9 +6,9 @@ it('a conversation cannot broaden tool selection or clear a host denial', () => 
   const selected = { allowedTools: ['git', 'zxScript', 'webFetch', 'wikiSearch'], disabledTools: ['wikiSearch'] };
   expect(resolveDesktopToolPolicy(host, selected)).toMatchObject({
     allowedTools: ['webFetch'],
-    disabledTools: ['git', 'wikiSearch'],
+    disabledTools: ['git', 'git-run', 'wikiSearch'],
   });
-  expect(resolveDesktopToolPolicy(host, { disabledTools: [] }).disabledTools).toEqual(['git']);
+  expect(resolveDesktopToolPolicy(host, { disabledTools: [] }).disabledTools).toEqual(['git', 'git-run']);
   expect(resolveDesktopToolPolicy(host, { allowedTools: [] }).allowedTools).toEqual([]);
   expect(resolveDesktopToolPolicy({}, {}).allowedTools).toBeUndefined();
 });

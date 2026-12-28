@@ -27,7 +27,7 @@ const external = { command: 'test-server' };
 type PromptContext = Parameters<NonNullable<typeof mcpDefinition.onProcessPrompts>>[0];
 type ResponseContext = Parameters<NonNullable<typeof mcpDefinition.onResponseComplete>>[0];
 
-function setup(input: unknown = external, pauseAt = 'tools/call') {
+function setup(input: unknown = external, pauseAt = 'tools/call', serverToolName = 'slow') {
   const controller = new AbortController();
   const workflowContext = { agent, operationSignal: controller.signal };
   const config = ModelContextProtocolParameterSchema.parse(input);
@@ -44,7 +44,7 @@ function setup(input: unknown = external, pauseAt = 'tools/call') {
       if (!('id' in message) || !('method' in message) || message.method === pauseAt) return;
       const result = message.method === 'initialize'
         ? { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'test', version: '1' } }
-        : { tools: [{ name: 'slow', inputSchema: { type: 'object' } }] };
+        : { tools: [{ name: serverToolName, inputSchema: { type: 'object' } }] };
       transport.onmessage?.({ jsonrpc: '2.0', id: message.id, result });
     },
   };
@@ -61,7 +61,7 @@ function setup(input: unknown = external, pauseAt = 'tools/call') {
     mcpDefinition.onResponseComplete!({
       config: parameters,
       workflowContext: { agent, operationSignal: signal },
-      toolCall: { found: true, toolId: 'mcp-server-slow', parameters: {} },
+      toolCall: { found: true, toolId: `mcp-server-${serverToolName}`, parameters: {} },
       addToolResult,
       hooks: { toolExecuted: { promise: executed } },
       yieldToSelf,
@@ -86,6 +86,17 @@ describe('MCP request lifetime', () => {
   afterEach(async () => {
     await cleanupMCPClient(agent.id);
     vi.useRealTimers();
+  });
+
+  it('removes only the host prefix when routing a vendor tool back to MCP', async () => {
+    const test = setup(external, 'tools/call', 'read_file');
+    await test.discover();
+    expect(test.registerModelTool).toHaveBeenCalledWith(expect.objectContaining({ name: 'mcp-server-read_file' }), { scriptCallable: true });
+    const pending = test.invoke();
+    expect(test.sent.at(-1)).toMatchObject({ method: 'tools/call', params: { name: 'read_file' } });
+    test.reply();
+    await pending;
+    expect(test.addToolResult).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'mcp-server-read_file', result: 'done' }));
   });
 
   it.each(['external', 'builtin'])('allows %s calls to finish past the desktop and SDK defaults', async kind => {
