@@ -14,33 +14,34 @@ export const EditAgentDefinitionParameterSchema = z.object({}).meta({ title: 'Ed
 
 export type EditAgentDefinitionParameter = z.infer<typeof EditAgentDefinitionParameterSchema>;
 
-const EditHeartbeatToolSchema = z.object({
-  enabled: z.boolean().meta({
-    title: 'Enabled',
-    description: 'Enable or disable the heartbeat schedule.',
+const hours = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const EditHeartbeatToolSchema = z.discriminatedUnion('enabled', [
+  z.strictObject({
+    enabled: z.literal(true),
+    intervalSeconds: z.number().int().min(60).meta({
+      title: 'Interval (seconds)',
+      description: 'How often to fire the heartbeat. Minimum 60.',
+    }),
+    message: z.string().trim().min(1).meta({
+      title: 'Message',
+      description: 'Message sent to the agent on each heartbeat.',
+    }),
+    activeHoursStart: hours.optional().meta({
+      title: 'Active hours start',
+      description: 'HH:MM — skip heartbeats before this time.',
+    }),
+    activeHoursEnd: hours.optional().meta({
+      title: 'Active hours end',
+      description: 'HH:MM — skip heartbeats after this time.',
+    }),
   }),
-  intervalSeconds: z.number().int().min(60).meta({
-    title: 'Interval (seconds)',
-    description: 'How often to fire the heartbeat. Minimum 60.',
-  }),
-  message: z.string().min(1).meta({
-    title: 'Message',
-    description: 'Message sent to the agent on each heartbeat.',
-  }),
-  activeHoursStart: z.string().optional().meta({
-    title: 'Active hours start',
-    description: 'HH:MM — skip heartbeats before this time.',
-  }),
-  activeHoursEnd: z.string().optional().meta({
-    title: 'Active hours end',
-    description: 'HH:MM — skip heartbeats after this time.',
-  }),
-}).meta({
-  title: 'edit-heartbeat',
-  description: "Modify this agent's heartbeat (periodic self-wake) configuration. Requires user approval.",
+  z.strictObject({ enabled: z.literal(false) }),
+]).meta({
+  title: 'persona-set-heartbeat',
+  description: 'Set the periodic self-wake for this Persona, or disable it without replacing its existing settings. Requires user approval.',
   examples: [
     { enabled: true, intervalSeconds: 300, message: 'Periodic check-in. Review tasks and take pending actions.' },
-    { enabled: false, intervalSeconds: 300, message: 'Periodic check-in. Review tasks and take pending actions.' },
+    { enabled: false },
   ],
 });
 
@@ -54,7 +55,7 @@ const EditAgentPromptToolSchema = z.object({
     description: 'Replacement text for this prompt.',
   }),
 }).meta({
-  title: 'edit-agent-prompt-config',
+  title: 'persona-edit-prompt',
   description: "Replace the text of an existing prompt in this agent's Persona. Requires user approval.",
 });
 
@@ -64,8 +65,8 @@ export const editAgentDefinitionDefinition = defineDesktopTool({
   description: 'Modify own heartbeat schedule and prompt text',
   configSchema: EditAgentDefinitionParameterSchema,
   llmToolSchemas: {
-    'edit-heartbeat': EditHeartbeatToolSchema,
-    'edit-agent-prompt-config': EditAgentPromptToolSchema,
+    'persona-set-heartbeat': EditHeartbeatToolSchema,
+    'persona-edit-prompt': EditAgentPromptToolSchema,
   },
 
   async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
@@ -73,17 +74,19 @@ export const editAgentDefinitionDefinition = defineDesktopTool({
     if (!toolCall.found) return;
     const agentId = workflowContext.agent.id;
 
-    if (toolCall.toolId === 'edit-heartbeat') {
-      await executeToolCall('edit-heartbeat', async (parameters) => {
+    if (toolCall.toolId === 'persona-set-heartbeat') {
+      await executeToolCall('persona-set-heartbeat', async (parameters) => {
         const agentInstanceService = container.get<import('../interface').IAgentInstanceService>(serviceIdentifier.AgentInstance);
-
-        await agentInstanceService.setAgentHeartbeat(agentId, {
-          enabled: parameters.enabled,
-          intervalSeconds: parameters.intervalSeconds,
-          message: parameters.message,
-          activeHoursStart: parameters.activeHoursStart,
-          activeHoursEnd: parameters.activeHoursEnd,
-        });
+        const agent = await agentInstanceService.getAgentMetadata(agentId);
+        if (!agent || agent.closed || agent.agentDefId !== workflowContext.agent.agentDefId) throw new Error('Agent definition changed');
+        if (parameters.enabled) {
+          await agentInstanceService.setAgentHeartbeat(agentId, parameters);
+        } else {
+          const definitions = container.get<IAgentDefinitionService>(serviceIdentifier.AgentDefinition);
+          const definition = await definitions.getAgentDef(agent.agentDefId);
+          if (!definition) throw new Error('Agent definition not found');
+          if (definition.heartbeat) await agentInstanceService.setAgentHeartbeat(agentId, { ...definition.heartbeat, enabled: false });
+        }
 
         return {
           success: true,
@@ -95,8 +98,8 @@ export const editAgentDefinitionDefinition = defineDesktopTool({
       return;
     }
 
-    if (toolCall.toolId === 'edit-agent-prompt-config') {
-      await executeToolCall('edit-agent-prompt-config', async (parameters) => {
+    if (toolCall.toolId === 'persona-edit-prompt') {
+      await executeToolCall('persona-edit-prompt', async (parameters) => {
         const agentInstanceService = container.get<import('../interface').IAgentInstanceService>(serviceIdentifier.AgentInstance);
 
         const agent = await agentInstanceService.getAgentMetadata(agentId);

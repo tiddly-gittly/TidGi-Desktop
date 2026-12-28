@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createInstance } from 'i18next';
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import { ICreateNewAgentTab, TabState, TabType } from '@/pages/Agent/types/tab';
 import { ThemeProvider } from '@mui/material/styles';
 import { lightTheme } from '@services/theme/defaultTheme';
 import type { AgentDefinition } from 'memeloop';
+import agent from '../../../../../../localization/locales/zh-Hans/agent.json';
 import { CreateNewAgentContent } from '../CreateNewAgentContent';
 
 // This suite verifies the multi-step editor. Keep the preview step at its
@@ -57,37 +59,19 @@ Object.defineProperty(window, 'service', {
   },
 });
 
-// Mock i18n
+// PromptEditor reads the whole ToolNames map with returnObjects. Use the same
+// localized labels as Desktop while checking that saved policy IDs stay canonical.
+const translations = createInstance();
+beforeAll(async () => {
+  await translations.init({
+    lng: 'zh-Hans',
+    defaultNS: 'agent',
+    resources: { 'zh-Hans': { agent } },
+    interpolation: { escapeValue: false },
+  });
+});
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => {
-      if (key === 'Prompt.ToolNames') return { updateConversationIdentity: '设置会话标题和简称' };
-      const translations: Record<string, string> = {
-        'CreateAgent.Title': '创建新智能体',
-        'CreateAgent.SetupAgent': '设置智能体',
-        'CreateAgent.SetupAgentDescription': '为您的智能体命名并选择一个模板作为起点',
-        'CreateAgent.AgentName': '智能体名称',
-        'CreateAgent.AgentNamePlaceholder': '输入智能体名称...',
-        'CreateAgent.AgentNameHelper': '为您的智能体起一个描述性的名字',
-        'CreateAgent.SelectTemplate': '选择模板',
-        'CreateAgent.SelectTemplateDescription': '选择一个现有的智能体作为起始模板',
-        'CreateAgent.SearchTemplates': '搜索模板...',
-        'CreateAgent.SelectedTemplate': '已选模板',
-        'CreateAgent.EditPrompt': '编辑提示词',
-        'CreateAgent.EditPromptDescription': '自定义您的智能体的系统提示词和行为',
-        'CreateAgent.ImmediateUse': '测试并使用',
-        'CreateAgent.ImmediateUseDescription': '测试您的智能体并立即开始使用',
-        'CreateAgent.Next': '下一步',
-        'CreateAgent.Back': '上一步',
-        'CreateAgent.SaveAndUse': '保存并使用智能体',
-        'CreateAgent.Steps.setupAgent': '设置智能体',
-        'CreateAgent.Steps.editPrompt': '编辑提示词',
-        'CreateAgent.Steps.immediateUse': '立即使用',
-        'CreateAgent.NoTemplateSelected': '请先选择一个模板',
-      };
-      return translations[key] || key;
-    },
-  }),
+  useTranslation: () => ({ t: translations.t, i18n: translations }),
 }));
 
 // Mock matchMedia for autocomplete
@@ -400,12 +384,13 @@ describe('CreateNewAgentContent', () => {
   it('uses one volatile preview to discover tools before testing a persona without a stored catalog', async () => {
     const definition = { id: 'temp-123', name: 'New persona', description: '', contributions: { prompts: [] } };
     mockGetAgentDef.mockResolvedValue(definition);
-    const getConversationToolGroups = vi.fn().mockResolvedValue({ remote: false, groups: ['wikiSearch', 'conversation_send'] });
+    const getConversationToolGroups = vi.fn().mockResolvedValue({ remote: false, groups: ['wikiSearch', 'conversation-send'] });
     const instances = window.service.agentInstance;
     Object.assign(window.service, { agentInstance: { ...instances, getConversationToolGroups } });
     try {
       const { unmount } = render(<TestComponent tab={{ ...mockTab, currentStep: 1, agentDefId: definition.id }} />);
-      const search = await screen.findByRole('checkbox', { name: 'wikiSearch' });
+      const search = await screen.findByRole('checkbox', { name: agent.Prompt.ToolNames.wikiSearch });
+      expect(search).toHaveAttribute('value', 'wikiSearch');
       expect(search).toBeChecked();
       expect(getConversationToolGroups).toHaveBeenCalledWith('preview-agent');
       fireEvent.click(search);
@@ -513,18 +498,20 @@ describe('CreateNewAgentContent', () => {
       contributions: { prompts: [{ id: 'system', text: 'Original' }] },
       workflowInputs: { brief: 'Keep' },
       toolPolicy: {
-        allowedTools: ['conversation_readMessages', 'updateConversationIdentity', 'wikiSearch'],
+        allowedTools: ['conversation-read-messages', 'conversation-set-identity', 'wikiSearch'],
         options: { wikiSearch: { sourceType: 'wiki' } },
-        disabledTools: ['updateConversationIdentity', 'wikiSearch'],
+        disabledTools: ['conversation-set-identity', 'wikiSearch'],
       },
     };
     mockGetAgentDef.mockResolvedValue(definition);
     render(<TestComponent tab={{ ...mockTab, currentStep: 1, agentDefId: definition.id }} />);
     const identity = await screen.findByRole('checkbox', { name: '设置会话标题和简称' });
-    expect(identity).toHaveAttribute('value', 'updateConversationIdentity');
+    expect(identity).toHaveAttribute('value', 'conversation-set-identity');
     expect(identity).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'wikiSearch' })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'conversation_readMessages' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: agent.Prompt.ToolNames.wikiSearch })).not.toBeChecked();
+    const read = screen.getByRole('checkbox', { name: agent.Prompt.ToolNames['conversation-read-messages'] });
+    expect(read).toHaveAttribute('value', 'conversation-read-messages');
+    expect(read).toBeChecked();
     fireEvent.click(identity);
     expect(identity).toBeChecked();
     fireEvent.click(screen.getByTestId('prompt-array-item-toggle-0'));

@@ -259,8 +259,8 @@ describe('workspace Wiki tools with real TW and MemeLoop script workers', () => 
     const directory = (await guide.listWikiGuides(scope))!;
     expect(directory.summary).toContain(`local (und) ${first}/Describe: Task board`);
     expect(directory.summary).not.toContain('Update');
-    const read = (revision: string) => guide.runWikiGuide(scope, 'wiki_plugin_guide', { operation: 'read', title: `${first}/Actions` }, revision);
-    await expect(read(directory.revision)).resolves.toMatchObject({ source: 'local', text: `Update ${first}` });
+    const read = (revision: string) => guide.runWikiGuide(scope, 'wiki-catalog', { operation: 'read', root: 'local', title: `${first}/Actions` }, revision);
+    await expect(read(directory.revision)).resolves.toMatchObject({ root: 'local', text: `Update ${first}` });
     tw.wiki.setText(`${first}/Actions`, 'description', undefined, 'Revised');
     await expect(read(directory.revision)).rejects.toThrow('changed');
     await expect(read((await guide.listWikiGuides(scope))!.revision)).resolves.toMatchObject({ description: 'Revised' });

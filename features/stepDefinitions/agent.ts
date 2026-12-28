@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import path from 'path';
 import type { ISettingFile } from '../../src/services/database/interface';
 import { MockOpenAIServer } from '../supports/mockOpenAI';
+import { bindMockWikiWorkspace, lastWikiSearch, wikiWorkspaceId } from '../supports/mockWiki';
 import { getSettingsPath, getTestArtifactsPath } from '../supports/paths';
 import { CUCUMBER_GLOBAL_TIMEOUT, PLAYWRIGHT_SHORT_TIMEOUT } from '../supports/timeouts';
 import type { ApplicationWorld } from './application';
@@ -225,12 +226,14 @@ Given('I have started the mock OpenAI server', function(this: ApplicationWorld, 
  * Add new responses to an already-running mock OpenAI server.
  * This allows scenarios to configure server responses after the application has started.
  */
-Given('I add mock OpenAI responses:', function(this: ApplicationWorld, dataTable: DataTable | undefined) {
+Given('I add mock OpenAI responses:', async function(this: ApplicationWorld, dataTable: DataTable | undefined) {
   if (!this.mockOpenAIServer) {
     throw new Error('Mock OpenAI server is not running. Use "I have started the mock OpenAI server" first.');
   }
 
-  this.mockOpenAIServer.addRules(mockRulesFromTable(dataTable));
+  const rules = mockRulesFromTable(dataTable);
+  await bindMockWikiWorkspace(rules, () => wikiWorkspaceId(this, 'wiki'));
+  this.mockOpenAIServer.addRules(rules);
 });
 
 // Mock OpenAI server cleanup - for scenarios using mock OpenAI
@@ -289,6 +292,29 @@ Then('I should see {int} messages in chat history', async function(this: Applica
       throw new Error(`Could not find expected ${expectedCount} messages. Error: ${(error as Error).message}`);
     }
   });
+});
+
+Then('the last Wiki workspace list should contain only workspace IDs and titles', async function(this: ApplicationWorld) {
+  const result = this.mockOpenAIServer?.getLastRequest()?.messages.filter(item => item.role === 'tool').at(-1);
+  assert(result?.content, 'Missing Wiki workspace list');
+  const main = await this.getWindow('main');
+  assert(main, 'Main window not found');
+  const workspaces = await main.evaluate(async () =>
+    (await window.service.workspace.getWorkspacesAsList()).filter(item => 'wikiFolderLocation' in item).map(({ id, name }) => ({ workspaceId: id, title: name || id }))
+  );
+  assert(workspaces.length > 0, 'Expected a starter Wiki');
+  assert.deepEqual(JSON.parse(result.content), { workspaces });
+});
+
+Then('the last Wiki filter result should include {string}', async function(this: ApplicationWorld, title: string) {
+  const { items } = lastWikiSearch(this.mockOpenAIServer?.getLastRequest() ?? null, await wikiWorkspaceId(this, 'wiki'), 'filter');
+  assert(items.some(item => item.title === title), `Missing Wiki result: ${title}`);
+});
+
+Then('the last Wiki write should have saved {string}', async function(this: ApplicationWorld, title: string) {
+  const result = this.mockOpenAIServer?.getLastRequest()?.messages.filter(item => item.role === 'tool').at(-1);
+  assert(result?.content, 'Missing Wiki write result');
+  assert.deepEqual(JSON.parse(result.content), { workspaceId: await wikiWorkspaceId(this, 'wiki'), title, saved: true });
 });
 
 Then('the last AI request tool message should contain {string}', function(this: ApplicationWorld, expectedText: string) {

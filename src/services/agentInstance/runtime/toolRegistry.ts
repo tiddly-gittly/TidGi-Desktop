@@ -1,11 +1,10 @@
-import { WikiChannel } from '@/constants/channels';
-import { ToolDefinitionRegistry, ToolSchemaRegistry } from 'memeloop';
-import type { IToolRegistry, PromptConcatTool, ToolExecutionResult, ToolInvocationContext, ToolOperationEffect, ToolPolicy } from 'memeloop';
+import { ToolDefinitionRegistry, ToolSchemaRegistry, upgradeToolExclusions } from 'memeloop';
+import type { IToolRegistry, PromptConcatTool, ToolInvocationContext, ToolOperationEffect, ToolPolicy } from 'memeloop';
 import { alarmClockDefinition } from '../tools/alarmClock';
 import { askQuestionDefinition } from '../tools/askQuestion';
 import { backlinksDefinition } from '../tools/backlinks';
 import { desktopBuiltinToolDefinitions } from '../tools/builtinToolDefinitions';
-import { conversationTrashDefinition } from '../tools/conversationTrash';
+import { conversationPurgeDefinition, conversationTrashDefinition } from '../tools/conversationTrash';
 import { editTiddlerDefinition } from '../tools/editTiddler';
 import { getErrorsDefinition } from '../tools/getErrors';
 import { gitToolDefinition } from '../tools/git';
@@ -40,6 +39,7 @@ const defaultDesktopToolIds = new Set([...defaultApplicationDefinitions, mcpDefi
 // Audit definitions, not guessed aliases: the keys are the actual model-facing schemas.
 const scriptApplicationDefinitions = [
   ...defaultApplicationDefinitions,
+  conversationPurgeDefinition,
   editTiddlerDefinition,
   backlinksDefinition,
   tocDefinition,
@@ -48,22 +48,48 @@ const scriptApplicationDefinitions = [
 ];
 const modelToolSchemas = new Map(desktopBuiltinToolDefinitions.flatMap(definition => Object.entries(definition.llmToolSchemas ?? {})));
 const scriptApplicationTools = new Set(scriptApplicationDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})));
-const wikiOperationTools = new Set(Object.keys(wikiOperationDefinition.llmToolSchemas ?? {}));
+
+const savedGroupIds = new Map([
+  ['runChildAgent', runChildAgentDefinition.toolId],
+  ['spawnAgent', runChildAgentDefinition.toolId],
+  ['spawn-agent', runChildAgentDefinition.toolId],
+  ['updateConversationIdentity', updateConversationIdentityDefinition.toolId],
+  ['conversation_send', 'conversation-send'],
+  ['conversation_readMessages', 'conversation-read-messages'],
+  ['generateImage', 'image-generate'],
+  ['updateAvatar', 'conversation-set-avatar'],
+  ['submitArtifact', 'artifact-submit'],
+  ['runToolScript', 'run-tool-script'],
+]);
 
 /** Normalize persisted names before intersecting Persona and conversation grants.
  * No legacy alias is registered or accepted as an executable tool. */
 export function normalizeDesktopToolPolicy(policy?: ToolPolicy | null): ToolPolicy {
   // SQLite materializes an absent policy as null. An explicit empty allowlist still denies every tool.
   if (!policy) return {};
-  const canonical = (id: string) => id === 'spawnAgent' || id === 'spawn-agent' ? runChildAgentDefinition.toolId : id;
-  const normalize = (ids: string[]) => [...new Set(ids.map(canonical))];
+  const canonical = (id: string) => savedGroupIds.get(id) ?? id;
   const result = { ...policy };
-  if (policy.allowedTools) result.allowedTools = normalize(policy.allowedTools).filter(id => id !== 'summary');
-  if (policy.disabledTools) result.disabledTools = normalize(policy.disabledTools);
+  if (policy.allowedTools) result.allowedTools = [...new Set(policy.allowedTools.filter(id => id !== 'summary').map(canonical))];
+  if (policy.disabledTools) {
+    const denied = new Set(upgradeToolExclusions(policy.disabledTools));
+    for (const id of policy.disabledTools) {
+      if (id === 'edit-heartbeat') denied.add('persona-set-heartbeat');
+      if (id === 'wiki-operation') denied.add('wiki-invoke-tiddler');
+      if (id.startsWith('mcp-') && !id.startsWith('mcp-server-')) {
+        const original = id.slice(4);
+        denied.add(`mcp-server-${original}`);
+        if (original.startsWith('ui_')) denied.add(`mcp-server-ui-${original.slice(3)}`);
+      }
+    }
+    result.disabledTools = [...denied];
+  }
   if (policy.options) {
-    const { spawnAgent, 'spawn-agent': legacyCall, summary: _summary, ...options } = policy.options;
-    const previous = spawnAgent ?? legacyCall;
-    if (previous) options.runChildAgent = { ...previous, ...options.runChildAgent };
+    const { summary: _summary, ...options } = policy.options;
+    for (const [oldId, currentId] of savedGroupIds) {
+      if (!Object.hasOwn(options, oldId)) continue;
+      options[currentId] = { ...options[oldId], ...options[currentId] };
+      delete options[oldId];
+    }
     result.options = options;
   }
   return result;
@@ -82,7 +108,7 @@ export function bindDesktopTools(savedPolicy: ToolPolicy): ToolPolicy {
     const settings = policy.options?.[toolId];
     const binding: Record<string, unknown> = { ...settings };
     // Editing a persistent definition always needs an individual decision.
-    if (toolId === 'editAgentDefinition') {
+    if (toolId === 'editAgentDefinition' || toolId === conversationPurgeDefinition.toolId || toolId === 'wiki-invoke-tiddler') {
       const rules = binding.approval;
       binding.approval = { ...rules && typeof rules === 'object' ? rules : {}, mode: 'confirm', allowPatterns: [] };
     }
@@ -91,7 +117,6 @@ export function bindDesktopTools(savedPolicy: ToolPolicy): ToolPolicy {
   return { ...policy, allowedTools: [...selected].filter(id => !disabled.has(id)), options };
 }
 
-type ToolFunction = (arguments_: Record<string, unknown>) => Promise<ToolExecutionResult>;
 interface RegisteredTool {
   implementation: unknown;
   parameterSchema?: unknown;
@@ -99,28 +124,6 @@ interface RegisteredTool {
   owner?: symbol;
   managedTerminal?: boolean;
 }
-
-function createLazyToolLoader(): Map<string, ToolFunction> {
-  const map = new Map<string, ToolFunction>();
-
-  const wikiSearchFunction: ToolFunction = async (arguments_: Record<string, unknown>) => {
-    const { executeWikiSearch } = await import('../tools/wikiSearch');
-    return executeWikiSearch(arguments_ as Parameters<typeof executeWikiSearch>[0]);
-  };
-
-  map.set('wikiSearch', wikiSearchFunction);
-
-  const wikiOperationFunction: ToolFunction = async (arguments_: Record<string, unknown>) => {
-    const { executeWikiOperation } = await import('../tools/wikiOperation');
-    return executeWikiOperation(arguments_ as Parameters<typeof executeWikiOperation>[0]);
-  };
-
-  map.set('wikiOperation', wikiOperationFunction);
-
-  return map;
-}
-
-const lazyToolFunction = createLazyToolLoader();
 
 export class MemeLoopDesktopToolRegistry implements IToolRegistry {
   private readonly registryTools = new Map<string, RegisteredTool>();
@@ -168,7 +171,7 @@ export class MemeLoopDesktopToolRegistry implements IToolRegistry {
     parameterSchema?: unknown,
     effect: ToolOperationEffect = 'execute',
   ): () => boolean {
-    if (!id.startsWith('terminal.')) throw new Error(`Not a managed terminal tool: ${id}`);
+    if (!id.startsWith('terminal-')) throw new Error(`Not a managed terminal tool: ${id}`);
     return this.registerOwned(id, { implementation, parameterSchema, effect, managedTerminal: true });
   }
 
@@ -192,19 +195,17 @@ export class MemeLoopDesktopToolRegistry implements IToolRegistry {
 
   public hasTool(id: string): boolean {
     this.assertActive();
-    return this.registryTools.has(id) || lazyToolFunction.has(id) || this.definitionRegistry.getToolDefinition(id) !== undefined || modelToolSchemas.has(id);
+    return this.registryTools.has(id) || this.definitionRegistry.getToolDefinition(id) !== undefined || modelToolSchemas.has(id);
   }
 
-  public canCallFromScript(id: string, parameters?: Record<string, unknown>): boolean {
+  public canCallFromScript(id: string, _parameters?: Record<string, unknown>): boolean {
     this.assertActive();
     // A dynamically registered implementation must not inherit a builtin's approval.
     const registered = this.registryTools.get(id);
     if (registered) return registered.managedTerminal === true;
-    if (!scriptApplicationTools.has(id)) return false;
-    if (parameters && wikiOperationTools.has(id)) {
-      return [WikiChannel.addTiddler, WikiChannel.deleteTiddler, WikiChannel.setTiddlerText].some(operation => parameters.operation === operation);
-    }
-    return true;
+    // Wiki writes have dedicated contracts. No generic operation dispatcher
+    // (or lazy handler keyed by a settings group) is exposed to scripts.
+    return scriptApplicationTools.has(id);
   }
 
   public getToolCallNames(id: string): readonly string[] {
@@ -214,9 +215,7 @@ export class MemeLoopDesktopToolRegistry implements IToolRegistry {
 
   public getTool(id: string): unknown {
     this.assertActive();
-    const registered = this.registryTools.get(id);
-    if (registered !== undefined) return registered.implementation;
-    return lazyToolFunction.get(id);
+    return this.registryTools.get(id)?.implementation;
   }
 
   public listTools(): string[] {
@@ -224,7 +223,6 @@ export class MemeLoopDesktopToolRegistry implements IToolRegistry {
     return [
       ...new Set([
         ...this.registryTools.keys(),
-        ...lazyToolFunction.keys(),
         ...this.definitionRegistry.getAllToolDefinitions().keys(),
         ...desktopBuiltinToolDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})),
       ]),

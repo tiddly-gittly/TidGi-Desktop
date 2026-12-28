@@ -1,16 +1,6 @@
-/**
- * Wiki Backlinks Tool — returns tiddlers that link to a given tiddler.
- * Uses TiddlyWiki's backlinks filter operator.
- */
-import { WikiChannel } from '@/constants/channels';
-import { container } from '@services/container';
-import { logger } from '@services/libs/log';
-import serviceIdentifier from '@services/serviceIdentifier';
-import type { IWikiService } from '@services/wiki/interface';
-import type { IWorkspaceService } from '@services/workspaces/interface';
-import type { ToolExecutionResult } from 'memeloop';
 import { z } from 'zod/v4';
-import { defineDesktopTool } from './defineToolDefinition';
+import { defineWikiGroup } from './wikiToolAdapter';
+import { resolveWiki, wikiLiteral } from './wikiWorkspace';
 
 export const BacklinksParameterSchema = z.object({
   toolResultDuration: z.number().optional().default(1).meta({ title: 'Tool result duration', description: 'Rounds this result stays in context' }),
@@ -18,52 +8,16 @@ export const BacklinksParameterSchema = z.object({
 
 export type BacklinksParameter = z.infer<typeof BacklinksParameterSchema>;
 
-const BacklinksToolSchema = z.object({
-  workspaceName: z.string().meta({ title: 'Workspace name', description: 'Wiki workspace name or ID' }),
-  title: z.string().meta({ title: 'Tiddler title', description: 'The tiddler title to find backlinks for' }),
-  limit: z.number().optional().default(20).meta({ title: 'Limit', description: 'Max results to return' }),
-}).meta({
-  title: 'wiki-backlinks',
-  description: 'Find all tiddlers that contain links pointing to the specified tiddler (reverse links / backlinks).',
-  examples: [{ workspaceName: 'My Wiki', title: 'JavaScript', limit: 20 }],
-});
-
-async function executeBacklinks(parameters: z.infer<typeof BacklinksToolSchema>): Promise<ToolExecutionResult> {
-  const { workspaceName, title, limit } = parameters;
-  const workspaceService = container.get<IWorkspaceService>(serviceIdentifier.Workspace);
-  const wikiService = container.get<IWikiService>(serviceIdentifier.Wiki);
-
-  const workspaces = await workspaceService.getWorkspacesAsList();
-  const target = workspaces.find(ws => ws.name === workspaceName || ws.id === workspaceName);
-  if (!target) {
-    return { success: false, error: `Workspace "${workspaceName}" not found. Available: ${workspaces.map(w => w.name).join(', ')}` };
-  }
-
-  const filter = `[all[]] +[backlinks[${title}]] +[limit[${limit}]]`;
-  const results = await wikiService.wikiOperationInServer(WikiChannel.runFilter, target.id, [filter]);
-  logger.debug('Backlinks executed', { title, count: results.length });
-
-  if (results.length === 0) {
-    return { success: true, data: `No backlinks found for "${title}" in workspace "${workspaceName}".` };
-  }
-
-  return {
-    success: true,
-    data: `Found ${results.length} backlink(s) for "${title}":\n${results.map(t => `- [[${t}]]`).join('\n')}`,
-    metadata: { workspaceName, title, count: results.length },
-  };
-}
-
-export const backlinksDefinition = defineDesktopTool({
+export const backlinksDefinition = defineWikiGroup({
   toolId: 'backlinks',
   displayName: 'Wiki Backlinks',
   description: 'Find tiddlers that link to a given tiddler',
   configSchema: BacklinksParameterSchema,
-  llmToolSchemas: { 'wiki-backlinks': BacklinksToolSchema },
-
-  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
-    if (!toolCall || !toolCall.found || toolCall.toolId !== 'wiki-backlinks') return;
-    if (workflowContext.operationSignal?.aborted) return;
-    await executeToolCall('wiki-backlinks', executeBacklinks);
+}, {
+  async 'wiki-backlinks'({ workspaceId, title, limit = 20 }, invocation) {
+    const { workspace, filter } = await resolveWiki(workspaceId, invocation);
+    // backlinks[] operates on the incoming titles, not on an operand.
+    const items = await filter(`${wikiLiteral(title)} +[backlinks[]limit[${limit}]]`);
+    return { workspaceId: workspace.id, title, items };
   },
 });

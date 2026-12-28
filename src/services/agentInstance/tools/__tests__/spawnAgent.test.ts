@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { container } from '@services/container';
-import { BackgroundTaskService, MemoryBackgroundTaskStore, type ToolExecutionResult } from 'memeloop';
+import { BackgroundTaskService, MemoryBackgroundTaskStore, runChildAgentConfigSchema, type ToolExecutionResult, toolSchemaToJsonSchema } from 'memeloop';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentInstanceService } from '../../index';
@@ -14,7 +14,7 @@ const childService = {
   getAgentStorageFullContentMessagePage: vi.fn(),
 };
 
-const schema = runChildAgentDefinition.llmToolSchemas!.runChildAgent;
+const schema = runChildAgentDefinition.llmToolSchemas!['agent-delegate'];
 type SpawnParameters = ReturnType<typeof schema.parse>;
 
 async function spawn(
@@ -27,13 +27,14 @@ async function spawn(
   let result: ToolExecutionResult | undefined;
   await runChildAgentDefinition.onResponseComplete?.({
     requestId: 'parent-run',
-    toolCall: { found: true, toolId: 'runChildAgent', toolCallId },
+    toolCall: { found: true, toolId: 'agent-delegate', toolCallId },
     workflowContext: { agent: { id: 'parent' }, operationSignal: signal, backgroundTasks },
     config: { defaultTimeoutMs: timeoutMs },
     executeToolCall: async (
-      _name: string,
+      name: string,
       executor: (parameters: SpawnParameters, signal: AbortSignal) => Promise<ToolExecutionResult>,
     ) => {
+      expect(name).toBe('agent-delegate');
       result = await executor(schema.parse({ prompt: 'Summarize the supplied notes', context: 'A short note', ...options }), signal);
       return true;
     },
@@ -41,7 +42,7 @@ async function spawn(
   return result;
 }
 
-describe('runChildAgent', () => {
+describe('agent-delegate', () => {
   beforeEach(() => {
     vi.spyOn(container, 'get').mockReturnValue(childService);
     childService.createAgent.mockImplementation(async (_definition: string, { id = 'child' }) => ({ id }));
@@ -56,6 +57,37 @@ describe('runChildAgent', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.resetAllMocks();
+  });
+
+  it('advertises only the portable local delegate contract and does not dispatch the old name', async () => {
+    expect(runChildAgentDefinition.toolId).toBe('agent-delegate');
+    expect(Object.keys(runChildAgentDefinition.llmToolSchemas!)).toEqual(['agent-delegate']);
+    const parameters = toolSchemaToJsonSchema(schema);
+    expect(parameters).toMatchObject({ required: ['prompt'], additionalProperties: false });
+    expect(parameters.properties).toEqual(runChildAgentConfigSchema.properties);
+    for (const extra of [{ nodeId: 'other' }, { conversationId: 'parent' }, { runId: 'replay' }, { profileId: ' ' }, { background: { yield: true } }]) {
+      expect(schema.safeParse({ prompt: 'Do this', ...extra }).success).toBe(false);
+    }
+    const executeToolCall = vi.fn();
+    await runChildAgentDefinition.onResponseComplete?.({ toolCall: { found: true, toolId: 'runChildAgent' }, executeToolCall } as never);
+    expect(executeToolCall).not.toHaveBeenCalled();
+  });
+
+  it('requires an explicit profile when no parent definition is bound', async () => {
+    childService.getAgentMetadata.mockResolvedValue(undefined);
+    const signal = new AbortController().signal;
+    expect(await spawn(signal)).toMatchObject({ success: false, error: expect.stringContaining('profileId') });
+    expect(childService.createAgent).not.toHaveBeenCalled();
+    const result = await spawn(signal, undefined, undefined, { profileId: '  reviewer  ', prompt: '  Review  ', context: '', background: false });
+    expect(result?.success).toBe(true);
+    expect(childService.createAgent).toHaveBeenCalledWith('reviewer', expect.objectContaining({ initialTitle: 'Review' }));
+    expect(childService.executeLocalAgentMessage).toHaveBeenCalledWith(expect.objectContaining({ message: 'Review' }), { signal });
+  });
+
+  it('never silently turns requested background work into a foreground child', async () => {
+    const result = await spawn(new AbortController().signal, undefined, undefined, { background: true });
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('Background tasks are unavailable') });
+    expect(childService.createAgent).not.toHaveBeenCalled();
   });
 
   it('returns independent receipts, survives parent cancellation and saves only the delegated answers without waking the parent', async () => {

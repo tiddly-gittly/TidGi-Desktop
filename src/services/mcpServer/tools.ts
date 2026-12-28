@@ -322,7 +322,7 @@ function selectSnapshotValue(
 export const TOOLS: McpToolDefinition[] = [
   // ── UI interaction (like Chrome DevTools Protocol) ────────────────────────
   {
-    name: 'ui_window',
+    name: 'ui-window',
     description:
       'List, open, or close app windows. Use this to open windows like Preferences before targeting them with other UI tools. Accepts either MCP targets such as "main-window" / "preferences-window" or internal window names such as "preferences" / "notifications".',
     inputSchema: {
@@ -335,7 +335,7 @@ export const TOOLS: McpToolDefinition[] = [
     },
   },
   {
-    name: 'ui_snapshot',
+    name: 'ui-snapshot',
     description:
       'Get a bounded DOM/text snapshot: page title, URL, text, interactive controls, and links. workspaceId targets a wiki webview; use "main-window" for the main React UI or "preferences-window" for Settings. For oversized results, the tool returns a structural summary and supports drilling into a path or array slice.',
     inputSchema: {
@@ -347,7 +347,7 @@ export const TOOLS: McpToolDefinition[] = [
     },
   },
   {
-    name: 'ui_screenshot',
+    name: 'ui-screenshot',
     description:
       'Take a screenshot. workspaceId targets a wiki webview; use "main-window" for the main React UI or "preferences-window" for Settings. Omit to use active workspace. Returns base64-encoded PNG.',
     inputSchema: {
@@ -355,7 +355,7 @@ export const TOOLS: McpToolDefinition[] = [
     },
   },
   {
-    name: 'ui_click',
+    name: 'ui-click',
     description: 'Click at (x, y). workspaceId targets a wiki webview; use "main-window" for the main React UI or "preferences-window" for Settings. Omit to use active workspace.',
     inputSchema: {
       x: z.number().describe('X coordinate (pixels from left)'),
@@ -366,7 +366,7 @@ export const TOOLS: McpToolDefinition[] = [
     },
   },
   {
-    name: 'ui_type',
+    name: 'ui-type',
     description: 'Type text into the currently focused element. workspaceId targets a wiki webview; use "main-window" for the main React UI or "preferences-window" for Settings.',
     inputSchema: {
       text: z.string().describe('Text to type'),
@@ -374,7 +374,7 @@ export const TOOLS: McpToolDefinition[] = [
     },
   },
   {
-    name: 'ui_key',
+    name: 'ui-key',
     description: 'Press a keyboard key or shortcut, e.g. "Enter", "Escape", "Control+s". Use "main-window" or "preferences-window" to target app windows.',
     inputSchema: {
       key: z.string().describe('Key name or combo, e.g. "Enter", "Tab", "Control+s"'),
@@ -382,7 +382,7 @@ export const TOOLS: McpToolDefinition[] = [
     },
   },
   {
-    name: 'ui_navigate',
+    name: 'ui-navigate',
     description: 'Navigate the workspace webview to a URL, e.g. "tidgi://workspaceId/#TiddlerTitle". Only works for wiki webviews, not "main-window".',
     inputSchema: {
       url: z.string().describe('URL to load'),
@@ -390,9 +390,9 @@ export const TOOLS: McpToolDefinition[] = [
     },
   },
   {
-    name: 'ui_evaluate',
+    name: 'ui-evaluate',
     description:
-      'Run JavaScript inside a TidGi UI page to inspect the DOM, app window state or the wiki webview ($tw.wiki). Use runToolScript to orchestrate tools and the approved host shell tool for terminal, SSH or filesystem work.',
+      'Run JavaScript inside a TidGi UI page to inspect the DOM, app window state or the wiki webview ($tw.wiki). Use run-tool-script to orchestrate tools and the approved host shell tool for terminal, SSH or filesystem work.',
     inputSchema: {
       script: z.string().describe('JavaScript for the page. Use an explicit return statement to return a value.'),
       workspaceId: z.string().optional().describe('Workspace ID, or "main-window" / "preferences-window" for app windows. Omit to use active workspace.'),
@@ -655,10 +655,10 @@ function assertWikiNavigateTarget(workspaceId: string | undefined): void {
     return;
   }
   if (WINDOW_TARGETS.has(workspaceId)) {
-    throw new Error(`ui_navigate does not support app window target "${workspaceId}". Use a workspace ID instead.`);
+    throw new Error(`ui-navigate does not support app window target "${workspaceId}". Use a workspace ID instead.`);
   }
   if (APP_WINDOW_NAMES.includes(workspaceId as WindowNames)) {
-    throw new Error(`ui_navigate does not support app window "${workspaceId}". Use a workspace ID instead.`);
+    throw new Error(`ui-navigate does not support app window "${workspaceId}". Use a workspace ID instead.`);
   }
 }
 
@@ -765,7 +765,7 @@ function normalizeInputKey(key: string): string {
 export async function callTool(name: string, input: ToolInput): Promise<unknown> {
   switch (name) {
     // ── UI interaction ────────────────────────────────────────────────────
-    case 'ui_window': {
+    case 'ui-window': {
       const { action, window, meta, multiple, recreate, recreateUnlessWorkspaceID } = input as {
         action: 'list' | 'open' | 'close';
         window?: string;
@@ -784,7 +784,7 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       }
 
       if (!window) {
-        throw new Error(`window is required for ui_window action "${action}".`);
+        throw new Error(`window is required for ui-window action "${action}".`);
       }
 
       const windowName = resolveWindowName(window);
@@ -803,7 +803,7 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       };
     }
 
-    case 'ui_snapshot': {
+    case 'ui-snapshot': {
       const { workspaceId, path, sliceStart, sliceCount, maxBytes = DEFAULT_SNAPSHOT_MAX_BYTES } = input as {
         workspaceId?: string;
         path?: string;
@@ -817,7 +817,7 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       if (cachedSnapshot === undefined) {
         result = await runRendererCommand<unknown>(
           webContents,
-          'ui_snapshot',
+          'ui-snapshot',
           RENDERER_COMMAND_TIMEOUT_MS,
           async (): Promise<unknown> => webContents.executeJavaScript(SNAPSHOT_RENDERER_SCRIPT, true),
         );
@@ -833,14 +833,14 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       return summarizeSnapshotValue(selected.value, selected.pathSegments, maxBytes, selected.arraySlice);
     }
 
-    case 'ui_screenshot': {
+    case 'ui-screenshot': {
       const { workspaceId } = input as { workspaceId?: string };
       const { webContents } = await getWebContents(workspaceId);
-      const image = await withTimeout(webContents.capturePage(), 10_000, 'ui_screenshot');
+      const image = await withTimeout(webContents.capturePage(), 10_000, 'ui-screenshot');
       return { mimeType: 'image/png', base64: image.toPNG().toString('base64') };
     }
 
-    case 'ui_click': {
+    case 'ui-click': {
       const { workspaceId, x, y, button = 'left', clickCount = 1 } = input as {
         workspaceId?: string;
         x: number;
@@ -853,8 +853,8 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       const cachedViewport = getCachedSnapshotViewport(webContents);
       if (cachedViewport !== undefined && (x < 0 || y < 0 || x >= cachedViewport.width || y >= cachedViewport.height)) {
         throw new Error(
-          `ui_click coordinates (${x}, ${y}) are outside the current viewport ` +
-            `(${cachedViewport.width} × ${cachedViewport.height}). Take a new ui_snapshot before clicking.`,
+          `ui-click coordinates (${x}, ${y}) are outside the current viewport ` +
+            `(${cachedViewport.width} × ${cachedViewport.height}). Take a new ui-snapshot before clicking.`,
         );
       }
       invalidateSnapshotCache(webContents);
@@ -870,7 +870,7 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       return { success: true, x, y };
     }
 
-    case 'ui_type': {
+    case 'ui-type': {
       const { workspaceId, text } = input as { workspaceId?: string; text: string };
       const target = await getWebContents(workspaceId, true);
       const { webContents } = target;
@@ -881,7 +881,7 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       return { success: true, length: text.length };
     }
 
-    case 'ui_key': {
+    case 'ui-key': {
       const { workspaceId, key } = input as { workspaceId?: string; key: string };
       const target = await getWebContents(workspaceId, true);
       const { webContents } = target;
@@ -909,16 +909,16 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       return { success: true, key };
     }
 
-    case 'ui_navigate': {
+    case 'ui-navigate': {
       const { workspaceId, url } = input as { workspaceId?: string; url: string };
       assertWikiNavigateTarget(workspaceId);
       const { webContents } = await getWebContents(workspaceId);
       invalidateSnapshotCache(webContents);
-      await withTimeout(webContents.loadURL(url), 15_000, 'ui_navigate');
+      await withTimeout(webContents.loadURL(url), 15_000, 'ui-navigate');
       return { success: true, url };
     }
 
-    case 'ui_evaluate': {
+    case 'ui-evaluate': {
       const { workspaceId, script } = input as { workspaceId?: string; script: string };
       const { webContents } = await getWebContents(workspaceId);
       invalidateSnapshotCache(webContents);
@@ -937,7 +937,7 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       try {
         const json = await runRendererCommand(
           webContents,
-          'ui_evaluate',
+          'ui-evaluate',
           UI_EVALUATE_TIMEOUT_MS,
           () => webContents.executeJavaScript(wrapped, true),
         ) as string;
@@ -949,14 +949,14 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
           : (typeof execError === 'object' && execError !== null && 'message' in execError)
           ? String((execError as Record<string, unknown>).message)
           : String(execError);
-        throw new Error(`ui_evaluate syntax/execution error: ${message}`);
+        throw new Error(`ui-evaluate syntax/execution error: ${message}`);
       }
       if (!raw.ok) {
         // Redact absolute file paths from the stack before returning to avoid leaking local paths
         const redactedStack = (raw.stack ?? '')
           .replace(/[A-Za-z]:\\[\s\S]*?(?=\n|\s{2,}|$)/gi, '<redacted>')
           .replace(/\/(?:Users|home)\/[\s\S]*?(?=\n|\s{2,}|$)/g, '<redacted>');
-        throw new Error(`ui_evaluate script error: ${raw.error ?? '(unknown)'}\n${redactedStack}`);
+        throw new Error(`ui-evaluate script error: ${raw.error ?? '(unknown)'}\n${redactedStack}`);
       }
       return raw.value;
     }

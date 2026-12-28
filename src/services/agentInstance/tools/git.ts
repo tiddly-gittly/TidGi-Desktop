@@ -8,11 +8,10 @@ import { i18n } from '@services/libs/i18n';
 import { t } from '@services/libs/i18n/placeholder';
 import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
-import type { IWorkspaceService } from '@services/workspaces/interface';
-import { isWikiWorkspace } from '@services/workspaces/interface';
 import type { ToolExecutionResult } from 'memeloop';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
+import { listWikiWorkspaces } from './wikiWorkspace';
 
 export const GitToolParameterSchema = z.object({}).meta({
   title: t('Schema.Git.Title'),
@@ -25,11 +24,13 @@ export function getGitToolParameterSchema() {
   return GitToolParameterSchema;
 }
 
-const GitLogToolSchema = z.object({
-  workspaceName: z.string().meta({
-    title: t('Schema.Git.Tool.Parameters.workspaceName.Title'),
-    description: t('Schema.Git.Tool.Parameters.workspaceName.Description'),
-  }),
+const workspaceIdSchema = z.string().min(1).regex(/\S/u).meta({
+  title: t('Schema.Git.Tool.Parameters.workspaceId.Title'),
+  description: t('Schema.Git.Tool.Parameters.workspaceId.Description'),
+});
+
+const GitLogToolSchema = z.strictObject({
+  workspaceId: workspaceIdSchema,
   searchMode: z.enum(['message', 'file', 'dateRange', 'none']).default('message').meta({
     title: t('Schema.Git.Tool.Parameters.searchMode.Title'),
     description: t('Schema.Git.Tool.Parameters.searchMode.Description'),
@@ -63,21 +64,21 @@ const GitLogToolSchema = z.object({
   description: 'Search git commits by message, file path, or date range',
   examples: [
     {
-      workspaceName: 'My Wiki',
+      workspaceId: 'test-wiki-1',
       searchMode: 'message',
       searchQuery: 'fix bug',
       page: 1,
       pageSize: 10,
     },
     {
-      workspaceName: 'My Wiki',
+      workspaceId: 'test-wiki-1',
       searchMode: 'file',
       filePath: 'tiddlers/Index.tid',
       page: 1,
       pageSize: 10,
     },
     {
-      workspaceName: 'My Wiki',
+      workspaceId: 'test-wiki-1',
       searchMode: 'dateRange',
       since: '2024-01-01T00:00:00Z',
       until: '2024-12-31T23:59:59Z',
@@ -87,11 +88,8 @@ const GitLogToolSchema = z.object({
 
 type GitLogParameters = z.infer<typeof GitLogToolSchema>;
 
-const GitReadFileToolSchema = z.object({
-  workspaceName: z.string().meta({
-    title: t('Schema.Git.Tool.Parameters.workspaceName.Title'),
-    description: t('Schema.Git.Tool.Parameters.workspaceName.Description'),
-  }),
+const GitReadFileToolSchema = z.strictObject({
+  workspaceId: workspaceIdSchema,
   commitHash: z.string().meta({
     title: t('Schema.Git.Tool.Parameters.commitHash.Title'),
     description: t('Schema.Git.Tool.Parameters.commitHash.Description'),
@@ -109,8 +107,8 @@ const GitReadFileToolSchema = z.object({
   description: 'Read a specific file content from a given commit',
   examples: [
     {
-      workspaceName: 'My Wiki',
-      commitHash: 'abc123',
+      workspaceId: 'test-wiki-1',
+      commitHash: 'abc1234',
       filePath: 'tiddlers/Index.tid',
       maxLines: 200,
     },
@@ -119,29 +117,15 @@ const GitReadFileToolSchema = z.object({
 
 type GitReadFileParameters = z.infer<typeof GitReadFileToolSchema>;
 
-type ResolveWorkspaceResult =
-  | { success: true; workspaceID: string; wikiFolderLocation: string; workspaceName: string }
-  | { success: false; error: string };
-
-async function resolveWorkspace(workspaceName: string): Promise<ResolveWorkspaceResult> {
-  const workspaceService = container.get<IWorkspaceService>(serviceIdentifier.Workspace);
-  const workspaces = await workspaceService.getWorkspacesAsList();
-  const target = workspaces.find((ws) => ws.name === workspaceName || ws.id === workspaceName);
-  if (!target || !isWikiWorkspace(target)) {
-    return {
-      success: false,
-      error: i18n.t('Tool.Git.Error.WorkspaceNotFound', { workspaceName }),
-    };
-  }
-  return { success: true, workspaceID: target.id, wikiFolderLocation: target.wikiFolderLocation, workspaceName: target.name };
+async function resolveWorkspace(id: string) {
+  // Git reads the folder directly, even when the Wiki worker is asleep.
+  const target = (await listWikiWorkspaces()).find(workspace => workspace.id === id);
+  if (!target) throw new Error(i18n.t('Tool.Git.Error.WorkspaceNotFound', { ns: 'agent', workspaceId: id }));
+  return target;
 }
 
 async function executeGitLog(parameters: GitLogParameters): Promise<ToolExecutionResult> {
-  const resolved = await resolveWorkspace(parameters.workspaceName);
-  if (!resolved.success) {
-    throw new Error(resolved.error);
-  }
-  const { workspaceID, wikiFolderLocation, workspaceName } = resolved;
+  const { id: workspaceId, wikiFolderLocation, name: workspaceName } = await resolveWorkspace(parameters.workspaceId);
 
   const gitService = container.get<IGitService>(serviceIdentifier.Git);
   const options: IGitLogOptions = {
@@ -154,34 +138,30 @@ async function executeGitLog(parameters: GitLogParameters): Promise<ToolExecutio
     pageSize: parameters.pageSize,
   };
 
-  logger.debug('Executing git log search', { workspaceID, options });
-  const result = await gitService.callGitOpForWorkspace(workspaceID, 'getGitLog', wikiFolderLocation, options);
+  logger.debug('Executing git log search', { workspaceID: workspaceId, options });
+  const result = await gitService.callGitOpForWorkspace(workspaceId, 'getGitLog', wikiFolderLocation, options);
 
   return {
     success: true,
     data: JSON.stringify({
-      workspaceID,
+      workspaceId,
       workspaceName,
       totalCount: result.totalCount,
       currentBranch: result.currentBranch,
       entries: result.entries,
     }),
-    metadata: { workspaceID, workspaceName, searchMode: parameters.searchMode, page: parameters.page, pageSize: parameters.pageSize },
+    metadata: { workspaceId, workspaceName, searchMode: parameters.searchMode, page: parameters.page, pageSize: parameters.pageSize },
   };
 }
 
 async function executeGitReadFile(parameters: GitReadFileParameters): Promise<ToolExecutionResult> {
-  const resolved = await resolveWorkspace(parameters.workspaceName);
-  if (!resolved.success) {
-    throw new Error(resolved.error);
-  }
-  const { workspaceID, wikiFolderLocation, workspaceName } = resolved;
+  const { id: workspaceId, wikiFolderLocation, name: workspaceName } = await resolveWorkspace(parameters.workspaceId);
 
   const gitService = container.get<IGitService>(serviceIdentifier.Git);
-  logger.debug('Reading file from commit', { workspaceID, filePath: parameters.filePath, commitHash: parameters.commitHash });
+  logger.debug('Reading file from commit', { workspaceID: workspaceId, filePath: parameters.filePath, commitHash: parameters.commitHash });
 
   const fileResult = await gitService.callGitOpForWorkspace(
-    workspaceID,
+    workspaceId,
     'getFileContent',
     wikiFolderLocation,
     parameters.commitHash,
@@ -192,14 +172,14 @@ async function executeGitReadFile(parameters: GitReadFileParameters): Promise<To
   return {
     success: true,
     data: JSON.stringify({
-      workspaceID,
+      workspaceId,
       workspaceName,
       commitHash: parameters.commitHash,
       filePath: parameters.filePath,
       content: fileResult.content,
       isTruncated: fileResult.isTruncated,
     }),
-    metadata: { workspaceID, workspaceName, commitHash: parameters.commitHash, filePath: parameters.filePath },
+    metadata: { workspaceId, workspaceName, commitHash: parameters.commitHash, filePath: parameters.filePath },
   };
 }
 

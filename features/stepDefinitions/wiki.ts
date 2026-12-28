@@ -1770,71 +1770,19 @@ Then('file {string} should not contain JSON with:', async function(this: Applica
  * Remove workspace without deleting files (via API)
  */
 When('I remove workspace {string} keeping files', async function(this: ApplicationWorld, workspaceName: string) {
-  if (!this.app) {
-    throw new Error('Application not launched');
-  }
-
-  if (!await fs.pathExists(getSettingsPath(this))) {
-    throw new Error(`Settings file not found at ${getSettingsPath(this)}`);
-  }
-
-  // Read settings file to get workspace ID
-  const settings = await fs.readJson(getSettingsPath(this)) as { workspaces?: Record<string, IWorkspace> };
-  const workspaces: Record<string, IWorkspace> = settings.workspaces ?? {};
-
-  // Find workspace by name - check both settings.json and tidgi.config.json
-  let targetWorkspaceId: string | undefined;
-  for (const [id, workspace] of Object.entries(workspaces)) {
-    if (workspace.pageType) continue; // Skip page workspaces
-
-    let workspaceName_: string | undefined = workspace.name;
-
-    // If name is not in settings.json, try to read from tidgi.config.json
-    if (!workspaceName_ && isWikiWorkspace(workspace)) {
-      try {
-        const tidgiConfigPath = path.join(workspace.wikiFolderLocation, 'tidgi.config.json');
-        if (await fs.pathExists(tidgiConfigPath)) {
-          const tidgiConfig = await fs.readJson(tidgiConfigPath) as { name?: string };
-          workspaceName_ = tidgiConfig.name;
-        }
-      } catch {
-        // Ignore errors reading tidgi.config.json
-      }
-    }
-
-    if (workspaceName_ === workspaceName) {
-      targetWorkspaceId = id;
-      break;
-    }
-  }
-
-  if (!targetWorkspaceId) {
-    throw new Error(`No workspace found with name: ${workspaceName}`);
-  }
-
-  // Remove workspace via API (without showing dialog, directly call remove)
-  await this.app.evaluate(async ({ BrowserWindow }, { workspaceId }: { workspaceId: string }) => {
-    const windows = BrowserWindow.getAllWindows();
-    const mainWindow = windows.find(win => !win.isDestroyed() && win.webContents && win.webContents.getURL().includes('index.html'));
-
-    if (!mainWindow) {
-      throw new Error('Main window not found');
-    }
-
-    // Stop wiki and remove workspace without deleting files
-    await mainWindow.webContents.executeJavaScript(`
-      (async () => {
-        await window.service.wiki.stopWiki(${JSON.stringify(workspaceId)});
-        await window.service.workspaceView.removeWorkspaceView(${JSON.stringify(workspaceId)});
-        await window.service.workspace.remove(${JSON.stringify(workspaceId)});
-      })();
-    `);
-  }, { workspaceId: targetWorkspaceId });
-
-  // Wait for removal to propagate
-  await this.app.evaluate(async () => {
-    await new Promise(resolve => setTimeout(resolve, 500));
-  });
+  const mainWindow = await this.getWindow('main');
+  if (!mainWindow) throw new Error('Main window not found');
+  // The live rename and tidgi.config.json can both be complete before the debounced settings.json write.
+  await mainWindow.evaluate(async name => {
+    const { wiki, workspace, workspaceView } = window.service;
+    const matches = (await workspace.getWorkspacesAsList()).filter(item => !item.pageType && item.name === name);
+    if (matches.length !== 1) throw new Error(`Expected one workspace named ${name}, found ${matches.length}`);
+    const { id } = matches[0];
+    await wiki.stopWiki(id);
+    await workspaceView.removeWorkspaceView(id);
+    await workspace.remove(id);
+    if ((await workspace.getWorkspacesAsList()).some(item => item.id === id)) throw new Error(`Workspace ${name} was not removed`);
+  }, workspaceName);
 });
 
 /**

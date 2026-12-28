@@ -1,6 +1,6 @@
 /**
  * Integration test: every agent tool exercised with mocked AI + real tool execution.
- * Verifies filesystem side effects for wikiOperation.
+ * Verifies the Desktop Wiki worker calls and the results returned to the model.
  */
 import { WikiChannel } from '@/constants/channels';
 import { Client } from '@modelcontextprotocol/sdk/client';
@@ -78,7 +78,7 @@ describe('all tools integration', () => {
         modelId: 'mock-model',
         parameters: { temperature: 0.7 },
       },
-      toolPolicy: { allowedTools: ['workspacesList', 'wikiSearch', 'wikiOperation', 'ask-question', 'webFetch'] },
+      toolPolicy: { allowedTools: ['workspacesList', 'wikiSearch', 'wikiOperation', 'editTiddler', 'ask-question', 'webFetch'] },
     };
 
     vi.spyOn(definition, 'getAgentDef').mockResolvedValue(defaultAgent);
@@ -150,7 +150,7 @@ describe('all tools integration', () => {
       ...definition,
       toolPolicy: {
         allowedTools: ['mcpClient'],
-        disabledTools: mode === 'native' ? ['runToolScript'] : [],
+        disabledTools: mode === 'native' ? ['run-tool-script'] : [],
         options: { mcpClient: { useHostServer: false, command: 'test-mcp' } },
       },
     });
@@ -161,7 +161,7 @@ describe('all tools integration', () => {
     const id = testAgentInstance.id;
     const catalog = async () => {
       const { prepared } = await runtime.preparePromptPreview({ conversationId: id, signal: new AbortController().signal });
-      return prepared.executionTools.map(tool => tool.name).filter(name => name === 'mcpClient' || name.startsWith('mcp-'));
+      return prepared.executionTools.map(tool => tool.name).filter(name => name === 'mcpClient' || name.startsWith('mcp-server-'));
     };
     try {
       await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: ['mcpClient'] } });
@@ -171,19 +171,19 @@ describe('all tools integration', () => {
       await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: [] } });
       const available = await catalog();
 
-      const source = `export default async function({ tools }) { return await tools.call('mcp-lookup', { topic: 'notes' }); }`;
+      const source = `export default async function({ tools }) { return await tools.call('mcp-server-lookup', { topic: 'notes' }); }`;
       const generate = vi.fn<IExternalAPIService['generatePortableLlm']>()
-        .mockReturnValueOnce(mode === 'script' ? mockToolCall('runToolScript', { source }) : mockToolCall('mcp-lookup', { topic: 'notes' }))
+        .mockReturnValueOnce(mode === 'script' ? mockToolCall('run-tool-script', { source }) : mockToolCall('mcp-server-lookup', { topic: 'notes' }))
         .mockReturnValueOnce(mockChunk('Done'));
       mockExternalAPIService.generatePortableLlm = generate;
       await executeMessage('Look up notes');
       const names = generate.mock.calls[0][0].tools?.map(tool => tool.name);
       expect(names).not.toContain('mcpClient');
-      expect(names).toContain(mode === 'script' ? 'runToolScript' : 'mcp-lookup');
+      expect(names).toContain(mode === 'script' ? 'run-tool-script' : 'mcp-server-lookup');
       expect(call).toHaveBeenCalledOnce();
       expect(call.mock.calls[0][0]).toMatchObject({ name: 'lookup', arguments: { topic: 'notes' } });
       expect(JSON.stringify(generate.mock.calls[1][0].messages)).toContain('Found note');
-      expect(available).toEqual(['mcp-lookup']);
+      expect(available).toEqual(['mcp-server-lookup']);
     } finally {
       await cleanupMCPClient(id);
     }
@@ -233,14 +233,22 @@ describe('all tools integration', () => {
 
   // ── wiki-search ────────────────────────────────────────────
 
-  it.each(['wiki', 'Calendar'])('wiki-search: scopes results to requested workspace %s', async (workspaceName) => {
+  it.each([testWorkspace().id, 'calendar-child'])('wiki-search: scopes results to requested workspace %s', async workspaceId => {
     const mainWorkspace = testWorkspace();
-    const calendarWorkspace = { ...mainWorkspace, id: 'calendar-child', name: 'Calendar', isSubWiki: true, mainWikiID: mainWorkspace.id, tagNames: ['Calendar'] };
+    const calendarWorkspace = {
+      ...mainWorkspace,
+      id: 'calendar-child',
+      name: 'Calendar',
+      isSubWiki: true,
+      mainWikiID: mainWorkspace.id,
+      wikiFolderLocation: path.join(mainWorkspace.wikiFolderLocation, 'calendar'),
+      tagNames: ['Calendar'],
+    };
     mockWorkspaceService.getWorkspacesAsList = vi.fn().mockResolvedValue([mainWorkspace, calendarWorkspace]);
     mockExternalAPIService.generatePortableLlm = vi.fn()
       .mockReturnValueOnce(mockToolCall('wiki-search', {
-        workspaceName,
-        searchType: 'filter',
+        workspaceId,
+        mode: 'filter',
         filter: '[tag[test]]',
         limit: 10,
       }))
@@ -248,43 +256,39 @@ describe('all tools integration', () => {
 
     mockWikiService.wikiOperationInServer = vi.fn()
       .mockResolvedValueOnce(['TestNote1', 'TestNote2'])
-      .mockResolvedValueOnce('First note body')
-      .mockResolvedValueOnce('Second note body');
-
-    mockWorkspaceService.exists = vi.fn().mockResolvedValue(true);
+      .mockResolvedValueOnce([
+        { title: 'TestNote1', text: 'First note body' },
+        { title: 'TestNote2', text: 'Second note body' },
+        { title: 'SiblingNote', text: 'Not in the filtered set' },
+      ]);
 
     await executeMessage('搜索 wiki 中 tag 为 test 的笔记');
 
+    const filter = expect.stringContaining(encodeURIComponent('[tag[test]]'));
+    expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledTimes(2);
     expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledWith(
       WikiChannel.runFilter,
       mainWorkspace.id,
-      workspaceName === 'Calendar'
-        ? ['[tag[test]]', { wikiFolderLocation: calendarWorkspace.wikiFolderLocation, excludedWikiFolderLocations: [] }]
-        : ['[tag[test]]'],
+      workspaceId === calendarWorkspace.id
+        ? [filter, { wikiFolderLocation: calendarWorkspace.wikiFolderLocation, excludedWikiFolderLocations: [] }]
+        : [filter],
       expect.any(AbortSignal),
     );
     expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledWith(
-      WikiChannel.getTiddlerText,
+      WikiChannel.getTiddlersAsJson,
       mainWorkspace.id,
-      ['TestNote1'],
-      expect.any(AbortSignal),
-    );
-    expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledWith(
-      WikiChannel.getTiddlerText,
-      mainWorkspace.id,
-      ['TestNote2'],
+      ['[[TestNote1]decodeuricomponent[]] [[TestNote2]decodeuricomponent[]]'],
       expect.any(AbortSignal),
     );
 
-    expect(mockWikiService.wikiOperationInServer).not.toHaveBeenCalledWith(
-      WikiChannel.getTiddlerText,
-      expect.any(String),
-      ['SiblingNote'],
-      expect.any(AbortSignal),
-    );
     const persisted = await getPersistedMessages();
-    expect(persisted.find(message => message.role === 'tool')?.content).not.toContain('SiblingNote');
-    const assistant = (await getPersistedMessages()).filter(m => m.role === 'assistant');
+    const toolMessage = persisted.find(message => message.role === 'tool');
+    if (!toolMessage) throw new Error('Missing persisted wiki-search result');
+    const fullResult = await agentInstanceService.getAgentMessage(toolMessage.messageId);
+    expect(fullResult?.content).toContain('First note body');
+    expect(fullResult?.content).toContain('Second note body');
+    expect(fullResult?.content).not.toContain('SiblingNote');
+    const assistant = persisted.filter(m => m.role === 'assistant');
     expect(assistant[assistant.length - 1].content).toBe('搜索完成：找到了 2 条笔记。');
   }, 30000);
 
@@ -292,8 +296,8 @@ describe('all tools integration', () => {
     mockExternalAPIService.generatePortableLlm = vi.fn()
       .mockReturnValueOnce(
         mockToolCall('wiki-search', {
-          workspaceName: 'wiki',
-          searchType: 'filter',
+          workspaceId: testWorkspace().id,
+          mode: 'filter',
           filter: '[title=Broken]',
         }),
       )
@@ -301,9 +305,8 @@ describe('all tools integration', () => {
 
     mockWikiService.wikiOperationInServer = vi.fn()
       .mockResolvedValueOnce(['筛选器错误: Missing [ in filter expression']);
-    mockWorkspaceService.exists = vi.fn().mockResolvedValue(true);
-
     await executeMessage('精确查找 Broken');
+    expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledTimes(1);
 
     const toolMessage = (await getPersistedMessages())
       .find(message => message.role === 'tool');
@@ -313,32 +316,34 @@ describe('all tools integration', () => {
     expect(fullResult?.content).toContain('[title[Exact Title]]');
   }, 30000);
 
-  // ── wiki-operation add ─────────────────────────────────────
+  // ── wiki-put / wiki-read / wiki-patch / wiki-delete ─────────
 
-  it('wiki-operation: agent adds a tiddler (mock verified)', async () => {
+  it('wiki-put: agent writes the complete tiddler with structured tags and fields', async () => {
     const testTitle = `AI-Test-${Date.now()}`;
     const testText = '这是 AI 创建的测试笔记';
+    const tags = ['AI notes'];
+    const fields = { caption: 'New note', type: 'text/plain' };
 
     mockExternalAPIService.generatePortableLlm = vi.fn()
       .mockReturnValueOnce(
-        mockToolCall('wiki-operation', {
-          workspaceName: 'wiki',
-          operation: 'wiki-add-tiddler',
+        mockToolCall('wiki-put', {
+          workspaceId: testWorkspace().id,
           title: testTitle,
           text: testText,
+          tags,
+          fields,
         }),
       )
       .mockReturnValueOnce(mockChunk('已创建笔记。'));
 
     mockWikiService.wikiOperationInServer = vi.fn().mockResolvedValue(undefined);
-    mockWorkspaceService.exists = vi.fn().mockResolvedValue(true);
 
     await executeMessage(`在 wiki 中创建笔记 ${testTitle}`);
 
     expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledWith(
       WikiChannel.addTiddler,
-      'CJXwbR91GJmElyURHiGA1',
-      [testTitle, testText, '{}', JSON.stringify({ withDate: true })],
+      testWorkspace().id,
+      [testTitle, testText, JSON.stringify({ ...fields, tags }), JSON.stringify({ withDate: true })],
       expect.any(AbortSignal),
     );
 
@@ -346,55 +351,56 @@ describe('all tools integration', () => {
     expect(assistant[assistant.length - 1].content).toBe('已创建笔记。');
   }, 30000);
 
-  // ── wiki-operation set ─────────────────────────────────────
-
-  it('wiki-operation: agent edits tiddler (mock verified)', async () => {
+  it('wiki-read and wiki-patch: agent reads an exact title and replaces only the requested text', async () => {
     const testTitle = `AI-Edit-${Date.now()}`;
-    const updatedText = '更新后内容';
-
-    mockExternalAPIService.generatePortableLlm = vi.fn()
-      .mockReturnValueOnce(
-        mockToolCall('wiki-operation', {
-          workspaceName: 'wiki',
-          operation: 'wiki-set-tiddler-text',
-          title: testTitle,
-          text: updatedText,
-        }),
-      )
+    const note = { workspaceId: testWorkspace().id, title: testTitle };
+    const text = '正文：更新前内容';
+    const generate = vi.fn<IExternalAPIService['generatePortableLlm']>()
+      .mockReturnValueOnce(mockToolCall('wiki-read', note))
+      .mockReturnValueOnce(mockToolCall('wiki-patch', { ...note, oldString: '更新前', newString: '更新后' }))
       .mockReturnValueOnce(mockChunk('已更新。'));
-
-    mockWikiService.wikiOperationInServer = vi.fn().mockResolvedValue(undefined);
-    mockWorkspaceService.exists = vi.fn().mockResolvedValue(true);
+    mockExternalAPIService.generatePortableLlm = generate;
+    mockWikiService.wikiOperationInServer = vi.fn()
+      .mockResolvedValueOnce([{ title: testTitle, text }])
+      .mockResolvedValueOnce(text)
+      .mockResolvedValueOnce(undefined);
 
     await executeMessage(`更新笔记 ${testTitle}`);
 
-    expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledWith(
+    expect(JSON.stringify(generate.mock.calls[1][0].messages)).toContain(text);
+    expect(mockWikiService.wikiOperationInServer).toHaveBeenNthCalledWith(
+      1,
+      WikiChannel.getTiddlersAsJson,
+      note.workspaceId,
+      [`[[${testTitle}]decodeuricomponent[]]`],
+      expect.any(AbortSignal),
+    );
+    expect(mockWikiService.wikiOperationInServer).toHaveBeenNthCalledWith(
+      3,
       WikiChannel.setTiddlerText,
-      'CJXwbR91GJmElyURHiGA1',
-      [testTitle, updatedText],
+      note.workspaceId,
+      [testTitle, '正文：更新后内容'],
       expect.any(AbortSignal),
     );
   }, 30000);
 
-  it('wiki-operation: agent deletes tiddler (mock verified)', async () => {
+  it('wiki-delete: agent deletes a tiddler by exact title', async () => {
     const testTitle = `AI-Delete-${Date.now()}`;
 
     mockExternalAPIService.generatePortableLlm = vi.fn()
-      .mockReturnValueOnce(mockToolCall('wiki-operation', {
-        workspaceName: 'wiki',
-        operation: 'wiki-delete-tiddler',
+      .mockReturnValueOnce(mockToolCall('wiki-delete', {
+        workspaceId: testWorkspace().id,
         title: testTitle,
       }))
       .mockReturnValueOnce(mockChunk('已删除。'));
 
     mockWikiService.wikiOperationInServer = vi.fn().mockResolvedValue(undefined);
-    mockWorkspaceService.exists = vi.fn().mockResolvedValue(true);
 
     await executeMessage(`删除笔记 ${testTitle}`);
 
     expect(mockWikiService.wikiOperationInServer).toHaveBeenCalledWith(
       WikiChannel.deleteTiddler,
-      'CJXwbR91GJmElyURHiGA1',
+      testWorkspace().id,
       [testTitle],
       expect.any(AbortSignal),
     );

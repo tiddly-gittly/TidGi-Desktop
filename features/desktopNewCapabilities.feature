@@ -14,7 +14,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
   Scenario: A script reads a completed terminal task and cancels only the other task
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolScriptFile |
-      | | false | runToolScript | backgroundTerminal.mjs |
+      | | false | run-tool-script | backgroundTerminal.mjs |
       | BACKGROUND_CHECK_FINISHED | false | | |
     When I type "BACKGROUND_TERMINAL_CHECK" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
@@ -23,7 +23,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
     And I should not see a "running assistant" element with selector "[data-testid='assistant-run-status']"
     When I click on a "background tasks" element with selector "button:has(:text-matches('后台任务|背景工作|Background tasks'))"
     Then I should see a "short command" element with selector "[role='dialog'] [role='button']:has-text('E2E finish')"
-    And the mock provider should have received one paired "runToolScript" result in exactly two requests
+    And the mock provider should have received one paired "run-tool-script" result in exactly two requests
     And the last AI request tool message should contain "TIDGI_42; exit=0; finished=1; cancelled=1"
     And I should see a "successful command" element with selector "[role='dialog'] [role='button']:has-text('E2E finish'):has(:text-matches('成功|Succeeded'))"
     And I should see a "cancelled command" element with selector "[role='dialog'] [role='button']:has-text('E2E cancel'):has(:text-matches('已取消|Cancelled'))"
@@ -33,7 +33,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
   Scenario: A packaged tool script calls a real wiki tool and avatar generation stays a draft
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments |
-      | | false | runToolScript | {"source":"export default async ({tools}) => { const result = await tools.call('wiki-search', {workspaceName:'wiki', filter:'[title[Index]]'}); const title = result.split('Tiddler: ')[1].split('**')[0]; return 'SCRIPT_EXECUTED_IN_PACKAGED_APP: ' + title; }"} |
+      | | false | run-tool-script | {"source":"export default async ({tools}) => { const workspaceId = {{wikiWorkspaceId}}; const raw = await tools.call('wiki-search', {workspaceId, mode:'filter', filter:'[title[Index]]'}); const result = typeof raw === 'string' ? JSON.parse(raw) : raw; if (result.workspaceId !== workspaceId) throw new Error('Unexpected Wiki'); return 'SCRIPT_EXECUTED_IN_PACKAGED_APP: ' + result.items[0].title; }"} |
       | SCRIPT_FINAL_ANSWER | false | | |
     When I type "CAPABILITY_SCRIPT_REQUEST" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
@@ -43,9 +43,9 @@ Feature: Desktop persistent conversations and portable tool capabilities
     And I should not see a "running assistant" element with selector "[data-testid='assistant-run-status']"
     When I right-click on a "assistant avatar menu" element with selector "[data-testid='message-participant']:has-text('Capability Source')"
     And I click on a "generate avatar action" element with selector "[role='menuitem']:has-text('生成头像')"
-    Then the "avatar prompt" element with selector "[data-testid='agent-message-input']" should have value "请使用 generateImage 为当前会话“Capability Source”生成一个有辨识度的头像，然后使用 updateAvatar 将生成的图片设置为当前会话头像。"
+    Then the "avatar prompt" element with selector "[data-testid='agent-message-input']" should have value "请使用 image-generate 为当前会话“Capability Source”生成一个有辨识度的头像，然后使用 conversation-set-avatar 将生成的图片设置为当前会话头像。"
     And I should not see a "running assistant" element with selector "[data-testid='assistant-run-status']"
-    And the last AI request user message should not contain "请使用 generateImage"
+    And the last AI request user message should not contain "请使用 image-generate"
     And I capture the current window as "desktop-script-avatar-draft.png"
     When I close the TidGi application
     And I launch the TidGi application
@@ -56,7 +56,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
     When I click on a "persisted script tool" element with selector "[data-testid='tool-disclosure'] > summary"
     Then I should see "wiki-search" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] > summary" or its frames
     When I click on a "persisted wiki tool" element with selector "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] > summary"
-    Then I should see "Tiddler: Index" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] [data-testid='tool-history-controls'] > div:last-child" or its frames
+    Then I should see "Index" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] [data-testid='tool-history-controls'] > div:last-child:has-text('items'):has-text('title')" or its frames
     And I capture the current window as "desktop-script-after-restart.png"
 
   Scenario: Mentioning two conversations routes the message and wakes both recipients
@@ -91,7 +91,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
   Scenario: Clicking a completed child conversation name locates its real answer
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments |
-      | | false | runChildAgent | {"prompt":"Child answer anchor task","profileId":"e2e-desktop-capabilities","background":false} |
+      | | false | agent-delegate | {"prompt":"Child answer anchor task","profileId":"e2e-desktop-capabilities","background":false} |
       | CHILD_ANCHOR_ANSWER | false | | |
       | CHILD_ANCHOR_ANSWER | false | | |
       | CHILD_ANCHOR_ANSWER | false | | |

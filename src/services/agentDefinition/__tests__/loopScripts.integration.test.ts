@@ -239,7 +239,7 @@ describe('Desktop loop definition persistence and execution', () => {
       id: 'parent',
       metadata: { childProfile: 'child' },
       source: `export default async function run(ctx) {
-        const child = await ctx.tools.call('runChildAgent', {profileId: 'child', conversationId: 'child-conversation', prompt: ctx.input.message});
+        const child = await ctx.tools.call('agent-delegate', {profileId: 'child', conversationId: 'child-conversation', prompt: ctx.input.message});
         if (child.conversationRef?.conversationId !== 'child-conversation' || !child.conversationRef.messageId) throw new Error('Missing final child message reference');
         ctx.finish('parent:' + child.text);
       }`,

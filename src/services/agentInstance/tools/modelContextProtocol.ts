@@ -119,11 +119,14 @@ function normalizeMCPInputSchema(value: unknown): Record<string, PortableLlmJson
   return schema;
 }
 
+// Keep dynamically advertised names separate from the peer RPC tools mcp-call and mcp-discover.
+const serverToolPrefix = 'mcp-server-';
+
 export function createMCPModelToolDefinitions(
   tools: MCPClientState['tools'],
 ): Array<{ name: string; description?: string; inputSchema: Record<string, PortableLlmJsonValue> }> {
   return tools.map(tool => ({
-    name: `mcp-${tool.name}`,
+    name: `${serverToolPrefix}${tool.name}`,
     ...(tool.description === undefined ? {} : { description: tool.description }),
     inputSchema: normalizeMCPInputSchema(tool.inputSchema),
   }));
@@ -327,12 +330,12 @@ export const mcpDefinition = defineDesktopTool({
 
   async onResponseComplete(context) {
     const { config, toolCall, addToolResult, workflowContext, hooks, requestId, yieldToSelf } = context;
-    if (!config || !toolCall?.found || !toolCall.toolId.startsWith('mcp-')) return;
+    if (!config || !toolCall?.found || !toolCall.toolId.startsWith(serverToolPrefix)) return;
 
     const signal = workflowContext.operationSignal;
     if (signal?.aborted) return;
     const agentId = workflowContext.agent.id;
-    const mcpToolName = toolCall.toolId.replace(/^mcp-/, '');
+    const mcpToolName = toolCall.toolId.slice(serverToolPrefix.length);
     const connection = clientStates.get(agentId);
     const parameters = structuredClone(toolCall.parameters ?? {});
     if (context.toolConfig?.approval && !await approveDirectToolCall(context, parameters)) return;

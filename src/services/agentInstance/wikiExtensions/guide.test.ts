@@ -48,7 +48,7 @@ afterAll(async () => {
   if (directory) await rmdir(directory);
 });
 
-it('uses the actual plugin for every prompt, rejecting forged fields and extra local titles in installed namespaces', () => {
+it('uses the actual plugin for every prompt, rejecting forged fields and extra local titles in installed namespaces', async () => {
   const { wiki } = tw;
   const guide = wikiGuide(tw, 'test');
   for (const tag of [describeTag, dataSourceTag, actionsTag]) {
@@ -60,12 +60,18 @@ it('uses the actual plugin for every prompt, rejecting forged fields and extra l
   const snapshot = guide.list(scope);
   expect(snapshot.summary).toContain(`${board} (und) ${board}/Intro: Task board`);
   expect(snapshot.summary).toContain(`${other} (und) ${other}/Intro: Another board`);
-  const search = (source: string, query: string) => guide.run(scope, 'wiki_plugin_guide', { operation: 'search', query, source }, snapshot.revision);
-  return Promise.all([
+  const search = (root: string, query: string) => guide.run(scope, 'wiki-catalog', { operation: 'search', query, root }, snapshot.revision);
+  const catalog = await guide.run(scope, 'wiki-catalog', {}, snapshot.revision);
+  expect(catalog).toMatchObject({ total: 3 });
+  for (const root of [board, other, 'local']) {
+    expect(catalog).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ root, next: { operation: 'browse', root } })]) });
+  }
+  await Promise.all([
+    expect(guide.run(scope, 'wiki-catalog', { root: board }, snapshot.revision)).resolves.toMatchObject({ total: 3 }),
     expect(search(board, 'Fake')).resolves.toMatchObject({ total: 0 }),
     expect(search(board, 'Extra')).resolves.toMatchObject({ total: 0 }),
     expect(search('local', 'Extra')).resolves.toMatchObject({ total: 3 }),
-    expect(search(other, 'Foreign')).resolves.toMatchObject({ items: [{ title: `${board}/Foreign`, source: other }] }),
+    expect(search(other, 'Foreign')).resolves.toMatchObject({ items: [{ title: `${board}/Foreign`, root: other }] }),
   ]);
 });
 
@@ -78,7 +84,7 @@ it.each(prompts)('pins the origin of $title even for a byte-identical local over
     const overridden = guide.list(scope);
     expect(overridden.summary).toBe(original.summary);
     expect(overridden.revision).not.toBe(original.revision);
-    await expect(guide.run(scope, 'wiki_plugin_guide', { operation: 'read', title: prompt.title }, original.revision)).rejects.toThrow('changed');
+    await expect(guide.run(scope, 'wiki-catalog', { operation: 'read', title: prompt.title }, original.revision)).rejects.toThrow('changed');
   } finally {
     wiki.deleteTiddler(prompt.title);
   }
@@ -91,10 +97,12 @@ it('allows local edits but never reassigns an override to a different plugin', a
   wiki.addTiddler({ title, tags: [actionsTag], text: 'Local instructions' });
   try {
     const guide = wikiGuide(tw, 'test');
-    const read = () => guide.run(scope, 'wiki_plugin_guide', { operation: 'read', title }, guide.list(scope).revision);
-    await expect(read()).resolves.toMatchObject({ title, source: board, origin: 'override', text: 'Local instructions' });
+    const read = (root = board) => guide.run(scope, 'wiki-catalog', { operation: 'read', root, title }, guide.list(scope).revision);
+    await expect(read()).resolves.toMatchObject({ title, root: board, origin: 'override', text: 'Local instructions' });
+    await expect(read('local')).rejects.toThrow('unavailable');
     wiki.setText(title, 'plugin', undefined, other);
-    await expect(read()).resolves.toMatchObject({ title, source: board, origin: 'override' });
+    await expect(read()).resolves.toMatchObject({ title, root: board, origin: 'override' });
+    await expect(read(other)).rejects.toThrow('unavailable');
   } finally {
     wiki.deleteTiddler(title);
   }

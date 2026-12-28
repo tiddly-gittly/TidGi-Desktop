@@ -217,7 +217,7 @@ it('asks the selected executor for tool groups without transmitting local prompt
 
 it('projects only registered call names and scopes remote metadata to advertised groups', async () => {
   const { service } = await fixture();
-  const groups = ['wikiSearch', 'wiki-search', 'git', 'todoWrite', 'updateConversationIdentity'];
+  const groups = ['wikiSearch', 'wiki-search', 'git', 'todoWrite', 'conversation-set-identity'];
   Object.assign(service, { memeLoopRuntime: { getCoreRuntime: async () => ({ getConversationToolGroups: async () => groups }) } });
   const registry = new MemeLoopDesktopToolRegistry();
   try {
@@ -225,7 +225,7 @@ it('projects only registered call names and scopes remote metadata to advertised
     expect(local).toMatchObject({ remote: false, groups });
     expect(local.callsByGroup?.wikiSearch).toEqual(registry.getToolCallNames('wikiSearch'));
     expect(local.callsByGroup?.git).toEqual(registry.getToolCallNames('git'));
-    expect(local.callsByGroup).not.toHaveProperty('updateConversationIdentity');
+    expect(local.callsByGroup).not.toHaveProperty('conversation-set-identity');
     const remoteGroups = ['git', 'wiki-search', 'todoWrite'];
     mockExecutor(service, async () => ({ groups: remoteGroups }));
     await service.setConversationExecutionPeer('conversation', 'mwc');
@@ -377,7 +377,7 @@ it('does not write identity events for aborted, missing, volatile or closed conv
   expect(updateTabsObservable).not.toHaveBeenCalled();
 });
 
-it('runs updateConversationIdentity from runToolScript in the current conversation without image tools', async () => {
+it('runs updateConversationIdentity from run-tool-script in the current conversation without image tools', async () => {
   const { service, external } = await fixture({ title: 'Definition', withQuestion: false });
   vi.spyOn(container, 'get').mockReturnValue(service);
   const tools = new MemeLoopDesktopToolRegistry();
@@ -388,7 +388,7 @@ it('runs updateConversationIdentity from runToolScript in the current conversati
     version: '1',
     workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
     contributions: { prompts: [{ id: 'system', role: 'system', text: 'Test' }] },
-    toolPolicy: { allowedTools: ['updateConversationIdentity'], options: { updateConversationIdentity: {} } },
+    toolPolicy: { allowedTools: ['conversation-set-identity'], options: { 'conversation-set-identity': {} } },
   };
   vi.spyOn(service, 'getAgentDefinition').mockResolvedValue(definition);
   const requests: PortableLlmRequest[] = [];
@@ -400,9 +400,9 @@ it('runs updateConversationIdentity from runToolScript in the current conversati
       if (requests.length === 1) {
         titleBeforeModel = (await service.getAgentMetadata('conversation'))?.name;
         const source = `export default async function({ tools }) {
-          return await tools.call('updateConversationIdentity', { title: '  Release notes  ', shortName: '小栈' });
+          return await tools.call('conversation-set-identity', { title: '  Release notes  ', shortName: '小栈' });
         }`;
-        yield { type: 'tool-call', toolCallId: 'script', toolName: 'runToolScript', input: { source } };
+        yield { type: 'tool-call', toolCallId: 'script', toolName: 'run-tool-script', input: { source } };
         yield { type: 'finish', finishReason: 'tool-calls' };
       } else {
         yield { type: 'text-delta', id: 'answer', text: 'Done' };
@@ -426,7 +426,7 @@ it('runs updateConversationIdentity from runToolScript in the current conversati
     const steps = [];
     for await (const step of runner!({ conversationId: 'conversation', message: 'Task Agent测试' })) steps.push(step);
     expect(titleBeforeModel).toBe('Task Agent测试');
-    expect(requests[0]?.tools?.map(tool => tool.name), JSON.stringify(steps)).toContain('runToolScript');
+    expect(requests[0]?.tools?.map(tool => tool.name), JSON.stringify(steps)).toContain('run-tool-script');
     expect(await service.getConversationMeta('conversation'), JSON.stringify(steps)).toMatchObject({ title: 'Release notes', shortName: '小栈' });
     expect(external.getAIConfig).not.toHaveBeenCalled();
   } finally {

@@ -1,19 +1,20 @@
 import { container } from '@services/container';
 import serviceIdentifier from '@services/serviceIdentifier';
-import { conversationIdentityTool } from 'memeloop';
+import { conversationIdentityTool, type ToolDefinition } from 'memeloop';
 import { z } from 'zod/v4';
 import type { IAgentInstanceService } from '../interface';
 import { defineDesktopTool } from './defineToolDefinition';
 
 const { toolId, displayName, description, parameters } = conversationIdentityTool;
-const tools = { [toolId]: parameters };
+const configSchema = z.object({});
+type IdentitySchemas = Record<typeof toolId, typeof conversationIdentityTool.parameters>;
 
-export const updateConversationIdentityDefinition = defineDesktopTool({
+export const updateConversationIdentityDefinition: ToolDefinition<typeof configSchema, IdentitySchemas> = defineDesktopTool({
   toolId,
   displayName,
   description,
-  configSchema: z.object({}),
-  llmToolSchemas: tools,
+  configSchema,
+  llmToolSchemas: { [toolId]: parameters },
   async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
     if (!toolCall?.found || toolCall.toolId !== toolId) return;
     await executeToolCall(toolId, async (input, signal) => {

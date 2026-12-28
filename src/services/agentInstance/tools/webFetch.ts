@@ -19,18 +19,14 @@ export const WebFetchParameterSchema = z.object({
 
 export type WebFetchParameter = z.infer<typeof WebFetchParameterSchema>;
 
-const WebFetchToolSchema = z.object({
-  url: z.string().meta({ title: 'URL', description: 'The URL to fetch. Must be http or https.' }),
-  extractText: z.boolean().optional().default(true).meta({
-    title: 'Extract text',
-    description: 'If true, strips HTML tags and returns plain text. If false, returns raw HTML.',
-  }),
+const WebFetchToolSchema = z.strictObject({
+  url: z.url({ protocol: /^https?$/u }).meta({ title: 'URL', description: 'The HTTP or HTTPS URL to fetch.' }),
+  format: z.enum(['text', 'html']).optional().describe('Return plain text (default) or raw HTML.'),
+  timeoutMs: z.number().int().min(100).max(120_000).optional().describe('Timeout in milliseconds, including reading the response. Defaults to 30000.'),
 }).meta({
   title: 'web-fetch',
-  description: 'Fetch content from a URL. Returns the page text (HTML tags stripped by default). Useful for referencing external documentation or web resources.',
-  examples: [
-    { url: 'https://tiddlywiki.com/#HelloThere', extractText: true },
-  ],
+  description: 'Fetch a web page as plain text or raw HTML.',
+  examples: [{ url: 'https://tiddlywiki.com/#HelloThere', format: 'text' }],
 });
 
 /**
@@ -55,37 +51,37 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
-async function executeWebFetch(parameters: z.infer<typeof WebFetchToolSchema>, maxContentLength: number): Promise<ToolExecutionResult> {
-  const { url, extractText } = parameters;
-
-  // Validate URL
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(url);
-    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-      return { success: false, error: `Only http and https URLs are supported. Got: ${parsedUrl.protocol}` };
-    }
-  } catch {
-    return { success: false, error: `Invalid URL: ${url}` };
-  }
-
+async function executeWebFetch(
+  { url, format = 'text', timeoutMs = 30_000 }: z.infer<typeof WebFetchToolSchema>,
+  maxContentLength: number,
+  operationSignal: AbortSignal,
+): Promise<ToolExecutionResult> {
+  operationSignal.throwIfAborted();
   logger.debug('Fetching web content', { url });
 
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([operationSignal, deadline.signal]);
+  const timer = setTimeout(() => {
+    deadline.abort();
+  }, timeoutMs);
   try {
     const response = await net.fetch(url, {
+      signal,
       headers: {
         'User-Agent': 'TidGi-Desktop/1.0 (AI Agent Web Fetch)',
         Accept: 'text/html,application/xhtml+xml,text/plain,*/*',
       },
     });
 
+    signal.throwIfAborted();
     if (!response.ok) {
       return { success: false, error: `HTTP ${response.status} ${response.statusText} for ${url}` };
     }
 
     let content = await response.text();
+    signal.throwIfAborted();
 
-    if (extractText) {
+    if (format === 'text') {
       content = htmlToText(content);
     }
 
@@ -97,10 +93,14 @@ async function executeWebFetch(parameters: z.infer<typeof WebFetchToolSchema>, m
     return {
       success: true,
       data: content,
-      metadata: { url, contentLength: content.length, extractText },
+      metadata: { url, contentLength: content.length, format },
     };
   } catch (error) {
+    operationSignal.throwIfAborted();
+    if (deadline.signal.aborted) return { success: false, error: `Web fetch timed out after ${timeoutMs} ms` };
     return { success: false, error: `Fetch failed: ${error instanceof Error ? error.message : String(error)}` };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -115,6 +115,6 @@ export const webFetchDefinition = defineDesktopTool({
     if (!toolCall || !toolCall.found || toolCall.toolId !== 'web-fetch') return;
     if (workflowContext.operationSignal?.aborted) return;
     const maxLength = config?.maxContentLength ?? DEFAULT_WEB_FETCH_CONTENT_CHARACTERS;
-    await executeToolCall('web-fetch', (parameters) => executeWebFetch(parameters, maxLength));
+    await executeToolCall('web-fetch', (parameters, signal) => executeWebFetch(parameters, maxLength, signal));
   },
 });

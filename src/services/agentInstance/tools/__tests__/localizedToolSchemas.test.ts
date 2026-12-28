@@ -1,10 +1,15 @@
+import { createWikiToolSchemas } from '@memeloop/tiddlywiki';
 import { i18n } from '@services/libs/i18n';
 import { createInstance } from 'i18next';
 import { promptConcatStream, ToolApprovalBroker, type ToolApprovalRequest, type ToolHandlerContext, type ToolSchema } from 'memeloop';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
 import english from '../../../../../localization/locales/en/agent.json';
+import french from '../../../../../localization/locales/fr/agent.json';
+import japanese from '../../../../../localization/locales/ja/agent.json';
+import russian from '../../../../../localization/locales/ru/agent.json';
 import chinese from '../../../../../localization/locales/zh-Hans/agent.json';
+import traditionalChinese from '../../../../../localization/locales/zh-Hant/agent.json';
 import { bindDesktopTools, MemeLoopDesktopToolRegistry } from '../../runtime/toolRegistry';
 import { askQuestionDefinition } from '../askQuestion';
 import { desktopBuiltinToolDefinitions } from '../builtinToolDefinitions';
@@ -15,13 +20,15 @@ import { wikiSearchDefinition } from '../wikiSearch';
 import { zxScriptDefinition } from '../zxScript';
 
 const translations = createInstance();
+const sharedWikiNames = Object.keys(createWikiToolSchemas()).sort();
+const wikiLocales = { en: english, fr: french, ja: japanese, ru: russian, 'zh-Hans': chinese, 'zh-Hant': traditionalChinese };
 type RegisterModelTool = ToolHandlerContext<ToolSchema>['registerModelTool'];
 
 beforeAll(async () => {
   await translations.init({
     lng: 'en',
     defaultNS: 'agent',
-    resources: { en: { agent: english }, 'zh-Hans': { agent: chinese } },
+    resources: Object.fromEntries(Object.entries(wikiLocales).map(([language, agent]) => [language, { agent }])),
     interpolation: { escapeValue: false },
   });
   vi.spyOn(i18n, 't').mockImplementation(translations.t.bind(translations));
@@ -40,23 +47,54 @@ describe('Desktop tool request localization', () => {
   });
 
   it('translates model schemas at request time, including after a language change', async () => {
-    for (const [language, resources] of [['en', english], ['zh-Hans', chinese], ['en', english]] as const) {
+    for (const [language, resources] of [...Object.entries(wikiLocales), ['en', english] as const]) {
       await translations.changeLanguage(language);
       const registerModelTool = vi.fn<RegisterModelTool>();
       await wikiSearchDefinition.onProcessPrompts?.({ registerModelTool } as never);
-      const nativeSchema = registerModelTool.mock.calls[0][0].inputSchema;
+      const nativeSchema = registerModelTool.mock.calls.find(([tool]) => tool.name === 'wiki-search')?.[0].inputSchema;
+      const { Parameters } = resources.Schema.WikiSearch.Tool;
       expect(nativeSchema).toMatchObject({
         description: resources.Schema.WikiSearch.Tool.Description,
         properties: {
-          workspaceName: {
-            title: resources.Schema.WikiSearch.Tool.Parameters.workspaceName.Title,
-            description: resources.Schema.WikiSearch.Tool.Parameters.workspaceName.Description,
-          },
+          workspaceId: { title: Parameters.workspaceId.Title, description: Parameters.workspaceId.Description },
+          mode: { title: Parameters.mode.Title, description: Parameters.mode.Description, enum: ['keyword', 'filter', 'vector'], default: 'keyword' },
+          query: { title: Parameters.query.Title, description: Parameters.query.Description },
+          filter: { title: Parameters.filter.Title, description: Parameters.filter.Description },
         },
+        oneOf: ['keyword', 'filter', 'vector'].map(mode => ({
+          properties: { mode: { const: mode }, workspaceId: { description: Parameters.workspaceId.Description } },
+        })),
       });
-      expect(JSON.stringify(nativeSchema)).not.toContain('Schema.WikiSearch.');
+      expect(JSON.stringify(nativeSchema)).not.toMatch(/Schema\.WikiSearch\.|workspaceName|searchType/u);
     }
-    expect(wikiSearchDefinition.llmToolSchemas?.['wiki-search'].meta()?.description).toBe('Schema.WikiSearch.Tool.Description');
+    const schema = wikiSearchDefinition.llmToolSchemas!['wiki-search'];
+    expect(schema.toJSONSchema().description).toBe('Schema.WikiSearch.Tool.Description');
+    expect(schema.parse({ query: '早餐' })).toEqual({ query: '早餐' });
+    expect(() => schema.parse({ mode: 'filter', query: '早餐' })).toThrow();
+  });
+
+  it.each(Object.entries(wikiLocales))('localizes the shared Wiki catalog without changing field types (%s)', async (language, resources) => {
+    await translations.changeLanguage(language);
+    const registerModelTool = vi.fn<RegisterModelTool>();
+    for (const definition of desktopBuiltinToolDefinitions) {
+      if (Object.keys(definition.llmToolSchemas ?? {}).some(name => sharedWikiNames.includes(name))) {
+        await definition.onProcessPrompts?.({ registerModelTool } as never);
+      }
+    }
+    const catalog = Object.fromEntries(registerModelTool.mock.calls.map(([tool]) => [tool.name, tool.inputSchema]));
+    const { WikiTools, WorkspacesList } = resources.Schema;
+    expect(Object.keys(catalog).sort()).toEqual(sharedWikiNames);
+    expect(JSON.stringify(catalog)).not.toMatch(/\bSchema\.|workspaceName|searchType/u);
+    expect(catalog['wiki-list-workspaces']).toMatchObject({ description: WorkspacesList.Description });
+    expect(WorkspacesList.Description).toContain('{workspaces: [{workspaceId, title}]}');
+    expect(catalog['wiki-list']).toMatchObject({
+      description: WikiTools.List,
+      properties: { fields: { type: 'array', description: WikiTools.Parameters.fields.Description } },
+    });
+    expect(catalog['wiki-put']).toMatchObject({
+      description: WikiTools.Put,
+      properties: { fields: { type: 'object', description: WikiTools.Parameters.writeFields.Description } },
+    });
   });
 
   it('preserves names, enum values, examples, defaults and validation while translating nested metadata', async () => {
@@ -116,15 +154,30 @@ describe('Desktop tool request localization', () => {
       const prompts = [{ id: 'system', text: 'Keep this prompt unchanged.' }];
       const toolPolicy = bindDesktopTools({
         allowedTools: ['wikiSearch', 'git', 'wikiOperation'],
-        disabledTools: ['wiki-update-embeddings', 'git'],
+        disabledTools: ['wiki-reindex', 'git'],
         options: { wikiSearch: { sourceType: 'wiki' }, editTiddler: {} },
       });
       const context = { tools, workflowCapabilities: { toolDisclosure } };
       const [state] = await Array.fromAsync(promptConcatStream({ contributions: { prompts }, toolPolicy }, [], context as never));
       expect(state.processedPrompts).toEqual(prompts);
       expect(state.modelTools).toMatchObject([
-        { name: 'wiki-search', inputSchema: { required: ['workspaceName'] } },
-        { name: 'wiki-operation' },
+        {
+          name: 'wiki-search',
+          inputSchema: {
+            required: [],
+            properties: { workspaceId: { type: 'string' }, mode: { default: 'keyword' } },
+            oneOf: [{ required: ['query'] }, { required: ['mode', 'filter'] }, { required: ['mode', 'query'] }],
+          },
+        },
+        { name: 'wiki-read', inputSchema: { required: ['title'] } },
+        {
+          name: 'wiki-put',
+          inputSchema: {
+            required: ['title', 'text'],
+            properties: { tags: { type: 'array' }, fields: { type: 'object', additionalProperties: { type: 'string' } } },
+          },
+        },
+        { name: 'wiki-delete', inputSchema: { required: ['title'] } },
       ]);
     } finally {
       tools.dispose();
@@ -134,7 +187,7 @@ describe('Desktop tool request localization', () => {
   it.each(
     [
       ['ask-question', askQuestionDefinition, { question: 'Which workspace?' }],
-      ['mcp-lookup', mcpDefinition, { topic: 'example' }],
+      ['mcp-server-lookup', mcpDefinition, { topic: 'example' }],
     ] as const,
   )('enforces per-call approval outside the static executor: %s', async (toolId, definition, parameters) => {
     const toolApprovals = new ToolApprovalBroker({ runtimeId: 'runtime' });

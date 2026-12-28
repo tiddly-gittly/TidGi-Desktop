@@ -155,5 +155,6 @@ Feature: Agent Tools - Ask-question variants and turn action bar
     And there should be 2 open agent conversations
     And I should not see a "pending run" element with selector "[data-testid='assistant-run-status']"
     And I capture the current window as "assistant-switch-next-turn.png"
-    And the last AI request system prompt should not contain "wiki-operation"
+    And the last AI request system prompt should not contain "wiki-put"
+    And the last AI request system prompt should not contain "wiki-delete"
     And the last AI request should contain system prompt "You are a senior software engineer"

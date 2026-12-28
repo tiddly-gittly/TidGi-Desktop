@@ -1,7 +1,8 @@
-import { WikiChannel } from '@/constants/channels';
 import { BackgroundTaskService, createMemeLoopRuntime, type IToolRegistry, LoopRegistryImpl, MemoryBackgroundTaskStore } from 'memeloop';
 import { describe, expect, it, vi } from 'vitest';
 import { desktopBuiltinToolDefinitions } from '../../tools/builtinToolDefinitions';
+import { conversationTrashDefinition } from '../../tools/conversationTrash';
+import { editAgentDefinitionDefinition } from '../../tools/editAgentDefinition';
 import { DesktopAgentRunStateStore } from '../agentRunStateStore';
 import { MemeLoopDesktopRuntime } from '../runtime';
 import { bindDesktopTools, MemeLoopDesktopToolRegistry, normalizeDesktopToolPolicy } from '../toolRegistry';
@@ -42,22 +43,66 @@ describe('Desktop tool binding', () => {
     expect(bindDesktopTools({}).options).toHaveProperty('mcpClient');
   });
 
+  it('never grants permanent deletion via the recycle bin and enforces approval on opt-in', () => {
+    const defaults = bindDesktopTools({});
+    expect(defaults.allowedTools).toContain('conversationTrash');
+    expect(defaults.allowedTools).not.toContain('conversation-purge');
+    const policy = bindDesktopTools({
+      allowedTools: ['conversation-purge'],
+      options: { 'conversation-purge': { approval: { mode: 'auto', allowPatterns: ['.*'] } } },
+    });
+    expect(policy.options?.['conversation-purge']?.approval).toMatchObject({ mode: 'confirm', allowPatterns: [] });
+    const schema = conversationTrashDefinition.llmToolSchemas!['conversation-trash'];
+    expect(schema.safeParse({ action: 'purge', conversationId: 'id' }).success).toBe(false);
+    expect(schema.safeParse({ action: 'read' }).success).toBe(false);
+    expect(schema.safeParse({ action: 'list', beforeCursor: 'cursor' }).success).toBe(true);
+    expect(schema.safeParse({ action: 'restore', conversationId: 'id', beforeCursor: 'cursor' }).success).toBe(false);
+  });
+
+  it('preserves host-specific denials and never auto-approves arbitrary action tiddlers', () => {
+    const id = 'wiki-invoke-tiddler';
+    expect(bindDesktopTools({}).allowedTools).not.toContain(id);
+    expect(bindDesktopTools({ allowedTools: [id] }).options?.[id]?.approval).toMatchObject({ mode: 'confirm', allowPatterns: [] });
+    const old = normalizeDesktopToolPolicy({ disabledTools: ['edit-heartbeat', 'mcp-ui_evaluate', 'wiki-operation'] });
+    expect(old.disabledTools).toEqual(expect.arrayContaining(['persona-set-heartbeat', 'mcp-server-ui-evaluate', id, 'wiki-put', 'wiki-delete']));
+    expect(normalizeDesktopToolPolicy(old)).toEqual(old);
+  });
+
+  it('allows a one-field heartbeat pause, but validates every required setting on enable', () => {
+    const schema = editAgentDefinitionDefinition.llmToolSchemas!['persona-set-heartbeat'];
+    expect(schema.parse({ enabled: false })).toEqual({ enabled: false });
+    expect(schema.safeParse({ enabled: false, message: 'overwrite' }).success).toBe(false);
+    expect(schema.safeParse({ enabled: true }).success).toBe(false);
+    expect(schema.safeParse({ enabled: true, intervalSeconds: 60, message: 'ping', activeHoursStart: '25:01' }).success).toBe(false);
+    expect(schema.safeParse({ enabled: true, intervalSeconds: 60, message: 'ping', activeHoursStart: '09:15' }).success).toBe(true);
+  });
+
   it('requires confirmation to edit a definition even after explicit selection', () => {
     const policy = bindDesktopTools({ options, allowedTools: ['editAgentDefinition'] });
     expect(policy.options?.editAgentDefinition.approval).toEqual({ mode: 'confirm', allowPatterns: [] });
     expect(options.editAgentDefinition.approval).toEqual({ mode: 'auto', allowPatterns: ['.*'] });
   });
 
+  it('migrates stored Persona settings and grants together without registering the former call', () => {
+    const identity = { approval: { mode: 'confirm' } };
+    const old = { allowedTools: ['updateConversationIdentity'], options: { updateConversationIdentity: identity } };
+    const migrated = bindDesktopTools(old);
+    expect(migrated).toEqual({ allowedTools: ['conversation-set-identity'], options: { 'conversation-set-identity': identity } });
+    expect(bindDesktopTools(migrated)).toEqual(migrated);
+    expect(old.options.updateConversationIdentity).toBe(identity);
+    expect(desktopBuiltinToolDefinitions.flatMap(d => Object.keys(d.llmToolSchemas ?? {}))).not.toContain('updateConversationIdentity');
+  });
+
   it('maps saved child grants and exclusions to one call without reviving the old finish tool', () => {
     const spawnAgent = { defaultTimeoutMs: 1000, approval: { mode: 'confirm' as const } };
-    const oldPolicy = { allowedTools: ['summary', 'spawnAgent', 'runChildAgent'], options: { spawnAgent } };
-    expect(bindDesktopTools(oldPolicy)).toMatchObject({ allowedTools: ['runChildAgent'], options: { runChildAgent: spawnAgent } });
+    const oldPolicy = { allowedTools: ['summary', 'spawnAgent', 'agent-delegate'], options: { spawnAgent } };
+    expect(bindDesktopTools(oldPolicy)).toMatchObject({ allowedTools: ['agent-delegate'], options: { 'agent-delegate': spawnAgent } });
     expect(bindDesktopTools({ ...oldPolicy, disabledTools: ['spawn-agent'] })).toMatchObject({
       allowedTools: [],
-      disabledTools: ['runChildAgent'],
+      disabledTools: ['agent-delegate'],
       options: {},
     });
-    expect(bindDesktopTools({}).allowedTools).toContain('runChildAgent');
+    expect(bindDesktopTools({}).allowedTools).toContain('agent-delegate');
   });
 });
 
@@ -79,22 +124,22 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     try {
       const [first, second] = await Promise.all([desktop.getCoreRuntime(), desktop.getCoreRuntime()]);
       expect(first).toBe(second);
-      expect(register.mock.calls.filter(([name]) => name === 'terminal.start')).toHaveLength(1);
+      expect(register.mock.calls.filter(([name]) => name === 'terminal-start')).toHaveLength(1);
       registry = register.mock.contexts[0] as MemeLoopDesktopToolRegistry;
-      expect(registry.canCallFromScript('terminal.start')).toBe(true);
-      expect(registry.canCallFromScript('terminal.list')).toBe(true);
+      expect(registry.canCallFromScript('terminal-start')).toBe(true);
+      expect(registry.canCallFromScript('terminal-list')).toBe(true);
     } finally {
       register.mockRestore();
       await desktop.dispose();
       active.mockRestore();
       prune.mockRestore();
     }
-    expect(() => registry?.hasTool('terminal.start')).toThrow('desktop_tool_registry_disposed');
+    expect(() => registry?.hasTool('terminal-start')).toThrow('desktop_tool_registry_disposed');
   });
 
   it('grants script access only to the specific managed terminal registration', () => {
     const registry = new MemeLoopDesktopToolRegistry();
-    const name = 'terminal.start';
+    const name = 'terminal-start';
     const dispose = registry.registerManagedTerminalTool(name, vi.fn());
     expect(registry.canCallFromScript(name)).toBe(true);
     registry.registerTool(name, vi.fn());
@@ -134,19 +179,19 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
       backgroundTasks,
     }, { allowEphemeralRunState: true });
     try {
-      for (const name of ['runChildAgent', 'schedule-task']) {
+      for (const name of ['agent-delegate', 'schedule-create']) {
         expect(tools.listTools().filter(id => id === name)).toEqual([name]);
         expect(tools.getTool(name)).toBeUndefined();
         expect(tools.canCallFromScript?.(name)).toBe(true);
         expect(tools.getToolParameterSchema?.(name)).toBe(host.getToolParameterSchema(name));
       }
-      for (const name of ['listBackgroundTasks', 'getBackgroundTask', 'updateBackgroundTask', 'cancelBackgroundTask']) {
+      for (const name of ['background-task-list', 'background-task-get', 'background-task-update', 'background-task-cancel']) {
         expect(host.hasTool(name)).toBe(false);
         expect(tools.canCallFromScript?.(name)).toBe(enabled);
         expect(typeof tools.getTool(name)).toBe(enabled ? 'function' : 'undefined');
       }
       if (enabled) {
-        const list = tools.getTool('listBackgroundTasks') as (input: object, caller: { conversationId: string }) => Promise<unknown>;
+        const list = tools.getTool('background-task-list') as (input: object, caller: { conversationId: string }) => Promise<unknown>;
         expect(await list({}, { conversationId: 'parent' })).toMatchObject({ result: { items: [] } });
       }
     } finally {
@@ -161,18 +206,20 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     for (
       const id of [
         'wiki-search',
-        'wiki-operation',
+        'wiki-read',
+        'wiki-put',
+        'wiki-delete',
         'wiki-backlinks',
-        'wiki-toc',
+        'wiki-tree',
         'wiki-recent',
-        'wiki-list-tiddlers',
-        'wiki-get-errors',
-        'edit-tiddler',
-        'wiki-update-embeddings',
-        'runChildAgent',
-        'schedule-task',
-        'updateConversationIdentity',
-        'workspacesList',
+        'wiki-list',
+        'wiki-errors',
+        'wiki-patch',
+        'wiki-reindex',
+        'agent-delegate',
+        'schedule-create',
+        'conversation-set-identity',
+        'wiki-list-workspaces',
       ]
     ) {
       expect(actualSchemas.has(id)).toBe(true);
@@ -183,12 +230,13 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
       expect(registry.canCallFromScript(id)).toBe(false);
       expect(registry.listTools()).not.toContain(id);
     }
-    expect(registry.getToolCallNames('runChildAgent')).toEqual(['runChildAgent']);
-    for (const id of ['wikiSearch', 'wikiOperation', 'zx-script', 'mcp-ui_evaluate', 'git']) {
+    expect(registry.getToolCallNames('agent-delegate')).toEqual(['agent-delegate']);
+    for (const id of ['wikiSearch', 'wikiOperation', 'host-run-zx', 'mcp-server-ui-evaluate', 'git']) {
       expect(registry.canCallFromScript(id)).toBe(false);
     }
     expect(registry.canCallFromScript('wiki-operation', { operation: 'invokeActionString' })).toBe(false);
-    expect(registry.canCallFromScript('wiki-operation', { operation: WikiChannel.addTiddler })).toBe(true);
+    expect(registry.canCallFromScript('wiki-operation')).toBe(false);
+    expect(registry.getTool('wikiOperation')).toBeUndefined();
     const dispose = registry.registerOwnedTool('wiki-search', () => 'replacement');
     expect(registry.canCallFromScript('wiki-search')).toBe(false);
     dispose();
@@ -198,7 +246,7 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
 
   it('publishes a current-conversation-only identity patch with at least one nonempty field', () => {
     const registry = new MemeLoopDesktopToolRegistry();
-    const name = 'updateConversationIdentity';
+    const name = 'conversation-set-identity';
     expect(registry.getToolCallNames(name)).toEqual([name]);
     const schema = registry.getToolDefinitionRegistry().getToolDefinition(name)!.llmToolSchemas![name];
     for (const input of [{}, { title: '  ' }, { shortName: '""' }, { shortName: 1 }, { title: 'Task', conversationId: 'other' }, { title: 'Task', avatar: null }]) {
@@ -219,9 +267,9 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     expect(first.getPromptPlugins()).not.toBe(second.getPromptPlugins());
     expect(first.getToolDefinitionRegistry().getAllToolDefinitions().size).toBe(desktopBuiltinToolDefinitions.length);
     expect(first.hasTool('wikiOperation')).toBe(true);
-    expect(first.getToolCallNames('wikiOperation')).toEqual(['wiki-operation']);
-    expect(first.hasTool('wiki-operation')).toBe(true);
-    expect(first.listTools()).toContain('wiki-operation');
+    expect(first.getToolCallNames('wikiOperation')).toEqual(expect.arrayContaining(['wiki-put', 'wiki-delete']));
+    expect(first.hasTool('wiki-operation')).toBe(false);
+    expect(first.listTools()).toContain('wiki-put');
     expect(first.listTools()).toContain('ask-question');
 
     first.dispose();

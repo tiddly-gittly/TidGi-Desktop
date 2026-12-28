@@ -8,7 +8,7 @@ import type { INativeService } from '@services/native/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWikiService } from '@services/wiki/interface';
 import type { WikiWorker } from '@services/wiki/wikiWorker';
-import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
+import { isWikiWorkspace, type IWorkspaceService, WorkspaceType } from '@services/workspaces/interface';
 import type { ToolExecutionResult, ToolHandlerContext } from 'memeloop';
 import { firstValueFrom, fromEvent, takeUntil, timeout, toArray } from 'rxjs';
 import { z } from 'zod/v4';
@@ -22,10 +22,10 @@ export const ZxScriptParameterSchema = z.object({
 
 export type ZxScriptParameter = z.infer<typeof ZxScriptParameterSchema>;
 
-const ZxScriptToolSchema = z.object({
-  workspaceName: z.string().min(1).meta({
-    title: 'Workspace name',
-    description: 'Running local Wiki ID (preferred) or unique name. This does not set the shell working directory.',
+const ZxScriptToolSchema = z.strictObject({
+  workspaceId: z.string().min(1).meta({
+    title: 'Wiki workspace ID',
+    description: 'Use the exact ID of a running, writable local Wiki from the allowed list, not its title. This does not set the shell working directory.',
   }),
   script: z.string().meta({
     title: 'Script content',
@@ -33,27 +33,19 @@ const ZxScriptToolSchema = z.object({
   }),
   fileName: z.string().regex(/^[^/\\:\0]+\.mjs$/iu).default('agent-script.mjs').meta({ title: 'File name', description: 'A plain .mjs filename without a path' }),
 }).meta({
-  title: 'zx-script',
+  title: 'host-run-zx',
   description: [
-    'Run a one-shot zx script on the computer running TidGi via a running writable Wiki. Each call requires user approval. Runs with host permissions, not in a sandbox.',
+    'Run a one-shot zx script on the computer running TidGi. Use wiki-list-workspaces to match titles to allowed workspaceId values. Each call requires user approval.',
+    'Runs with host permissions, not in a sandbox.',
     'Use await $`...` for commands installed on this computer and node:fs/promises for local files. Use explicit paths. No interactive terminal.',
     'For SSH, use only the local ssh client and a configured host alias explicitly specified and authorized by the user.',
     'The client, trusted host key and non-interactive authentication must already be configured locally.',
     'Submit one non-interactive SSH command per call for separate approval, using ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes.',
     'If prerequisites are missing, stop. Do not request or handle credentials, change SSH configuration or bypass host key checks.',
   ].join(' '),
-  examples: [
-    { workspaceName: 'My Wiki', script: 'console.log((await $`node --version`).stdout)' },
-    { workspaceName: 'My Wiki', script: '/** tw */\nconsole.log($tw.wiki.getTiddlers().length);\n/** tw */' },
-  ],
 });
 
 type ScriptContext = ToolHandlerContext<typeof ZxScriptParameterSchema>['workflowContext'];
-
-interface ScriptTarget {
-  id: string;
-  worker: WikiWorker;
-}
 
 // Core passes input.runId as the response hook's requestId. A local executor
 // can also host Device RPC runs, so checking executionPeerId alone is insufficient.
@@ -65,7 +57,7 @@ async function isLocalRun(context: ScriptContext, runId: string | undefined) {
 }
 
 async function localScriptTargets({ agent, storage, localNodeId, operationSignal }: ScriptContext) {
-  const targets = new Map<string, ScriptTarget>();
+  const targets = new Map<string, WikiWorker>();
   if (!localNodeId || !agent?.id) return targets;
   const meta = await storage.getConversationMeta(agent.id, { signal: operationSignal });
   if (meta?.conversationId !== agent.id || meta.executionPeerId !== localNodeId || (meta.lifecycle && meta.lifecycle.state !== 'active')) return targets;
@@ -73,22 +65,17 @@ async function localScriptTargets({ agent, storage, localNodeId, operationSignal
   const workspaces = await container.get<IWorkspaceService>(serviceIdentifier.Workspace).getWorkspacesAsList();
   const wiki = container.get<IWikiService>(serviceIdentifier.Wiki);
   for (const workspace of workspaces ?? []) {
-    if (!isWikiWorkspace(workspace) || workspace.isSubWiki || workspace.hibernated || workspace.readOnlyMode) continue;
-    const { id, name } = workspace;
-    const worker = wiki.getWorker?.(id);
-    if (!worker) continue;
-    const target = { id, worker };
-    targets.set(id, target);
-    // A stopped Wiki with the same name must not silently redirect a call.
-    if (name && !workspaces.some(other => other.id !== id && (other.name === name || other.id === name))) targets.set(name, target);
+    if (!isWikiWorkspace(workspace) || workspace.isSubWiki || workspace.hibernated || workspace.readOnlyMode || workspace.workspaceType === WorkspaceType.html) continue;
+    const worker = wiki.getWorker?.(workspace.id);
+    if (worker) targets.set(workspace.id, worker);
   }
   return targets;
 }
 
-async function executeZxScript(workspaceId: string, parameters: z.infer<typeof ZxScriptToolSchema>, signal: AbortSignal, timeoutMs?: number): Promise<ToolExecutionResult> {
-  const { workspaceName, script, fileName } = parameters;
+async function executeZxScript(parameters: z.infer<typeof ZxScriptToolSchema>, signal: AbortSignal, timeoutMs?: number): Promise<ToolExecutionResult> {
+  const { workspaceId, script, fileName } = parameters;
   const nativeService = container.get<INativeService>(serviceIdentifier.NativeService);
-  logger.info('Executing zx script via agent tool', { workspaceName, fileName, scriptLength: script.length });
+  logger.info('Executing zx script via agent tool', { workspaceId, fileName, scriptLength: script.length });
 
   try {
     signal.throwIfAborted();
@@ -102,7 +89,7 @@ async function executeZxScript(workspaceId: string, parameters: z.infer<typeof Z
     return {
       success: true,
       data: output || '(script completed with no output)',
-      metadata: { workspaceName },
+      metadata: { workspaceId },
     };
   } catch (error) {
     return { success: false, error: `Script execution failed: ${error instanceof Error ? error.message : String(error)}` };
@@ -114,42 +101,48 @@ export const zxScriptDefinition = defineDesktopTool({
   displayName: 'ZX Script',
   description: 'Run individually approved zx scripts on the TidGi computer for local commands, files and preconfigured non-interactive SSH via the local client',
   configSchema: ZxScriptParameterSchema,
-  llmToolSchemas: { 'zx-script': ZxScriptToolSchema },
+  llmToolSchemas: { 'host-run-zx': ZxScriptToolSchema },
 
   async onProcessPrompts({ workflowContext, registerModelTool }) {
     const targets = await localScriptTargets(workflowContext);
     if (targets.size === 0) return;
+    const ids = [...targets.keys()];
     const schema = ZxScriptToolSchema.extend({
-      workspaceName: z.enum([...targets.keys()]).meta(ZxScriptToolSchema.shape.workspaceName.meta()!),
-    }).meta(ZxScriptToolSchema.meta()!);
-    for (const tool of createNativeModelToolDefinitions({ 'zx-script': schema })) registerModelTool(tool, { scriptCallable: true });
+      workspaceId: z.enum(ids).meta(ZxScriptToolSchema.shape.workspaceId.meta()!),
+    }).meta({
+      ...ZxScriptToolSchema.meta(),
+      examples: [
+        { workspaceId: ids[0], script: 'console.log((await $`node --version`).stdout)' },
+        { workspaceId: ids[0], script: '/** tw */\nconsole.log($tw.wiki.getTiddlers().length);\n/** tw */' },
+      ],
+    });
+    for (const tool of createNativeModelToolDefinitions({ 'host-run-zx': schema })) registerModelTool(tool, { scriptCallable: true });
   },
 
   async onResponseComplete({ config, toolConfig, toolCall, executeToolCall, workflowContext, requestId, addToolResult, yieldToSelf }) {
     if (!config) return;
-    if (!toolCall || !toolCall.found || toolCall.toolId !== 'zx-script') return;
+    if (!toolCall || !toolCall.found || toolCall.toolId !== 'host-run-zx') return;
     if (workflowContext.operationSignal?.aborted) return;
-    const name = toolCall.parameters.workspaceName;
+    const { workspaceId } = toolCall.parameters;
     const target = toolConfig.approval?.mode === 'confirm' && !toolConfig.approval.allowPatterns?.length &&
-      typeof name === 'string' && await isLocalRun(workflowContext, requestId) && (await localScriptTargets(workflowContext)).get(name);
+      typeof workspaceId === 'string' && await isLocalRun(workflowContext, requestId) && (await localScriptTargets(workflowContext)).get(workspaceId);
     if (!target) {
       addToolResult({
-        toolName: 'zx-script',
+        toolName: 'host-run-zx',
         parameters: toolCall.parameters,
-        result: 'zx-script requires a confirmed local run and a running writable Wiki. Specify the Wiki ID.',
+        result: 'host-run-zx requires a confirmed local run and a running writable Wiki. Specify an allowed workspaceId, not a title.',
         isError: true,
       });
       yieldToSelf();
       return;
     }
-    await executeToolCall('zx-script', async (parameters, signal) => {
-      // Do not transfer approval across a peer change, rename or worker restart.
+    await executeToolCall('host-run-zx', async (parameters, signal) => {
+      // An approval belongs to this local run, exact workspace ID and worker instance.
       if (!await isLocalRun(workflowContext, requestId)) return { success: false, error: 'The local run is no longer active.' };
-      const current = (await localScriptTargets(workflowContext)).get(parameters.workspaceName);
-      if (current?.id !== target.id || current.worker !== target.worker) {
+      if (parameters.workspaceId !== workspaceId || (await localScriptTargets(workflowContext)).get(workspaceId) !== target) {
         return { success: false, error: 'The local Wiki execution target changed during approval.' };
       }
-      return executeZxScript(current.id, parameters, signal, config.defaultTimeoutMs);
+      return executeZxScript(parameters, signal, config.defaultTimeoutMs);
     });
   },
 });

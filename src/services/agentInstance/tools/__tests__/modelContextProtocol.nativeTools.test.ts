@@ -25,7 +25,7 @@ describe('MCP native model tools', () => {
     expect(await resolveMCPHostConnection(config, 'memeloop:general-assistant', getPreferences)).toEqual({ config });
     expect(getPreferences).not.toHaveBeenCalled();
   });
-  it('projects discovered MCP schemas into provider-native tool definitions', () => {
+  it('namespaces MCP tools without rewriting the external identifier or schema', () => {
     expect(createMCPModelToolDefinitions([{
       name: 'read_file',
       description: 'Read a file',
@@ -35,7 +35,7 @@ describe('MCP native model tools', () => {
         required: ['path'],
       },
     }])).toEqual([{
-      name: 'mcp-read_file',
+      name: 'mcp-server-read_file',
       description: 'Read a file',
       inputSchema: {
         type: 'object',

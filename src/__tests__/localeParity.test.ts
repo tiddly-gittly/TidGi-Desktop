@@ -37,6 +37,73 @@ describe.each(['agent', 'translation'])('%s locale resources', namespace => {
   });
 });
 
+it.each(locales)('%s labels tool groups separately from callable tools and uses current names in prompts', locale => {
+  const readAgent = (name: string) => flattenValues(JSON.parse(fs.readFileSync(path.join(localesDirectory, name, 'agent.json'), 'utf8')));
+  const agent = readAgent(locale);
+  const prefix = 'Prompt.ToolNames.';
+  const names = (resource: Record<string, string>) => Object.keys(resource).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)).sort();
+  const ids = names(agent);
+  expect(ids).toEqual(names(readAgent('en')));
+  const groups = [
+    'alarmClock',
+    'backlinks',
+    'conversationTrash',
+    'editAgentDefinition',
+    'editTiddler',
+    'getErrors',
+    'git',
+    'listTiddlers',
+    'mcpClient',
+    'recent',
+    'toc',
+    'webFetch',
+    'wikiOperation',
+    'wikiSearch',
+    'workspacesList',
+    'zxScript',
+  ];
+  expect(ids).toEqual(expect.arrayContaining([
+    ...groups,
+    'agent-delegate',
+    'ask-question',
+    'run-tool-script',
+    'conversation-set-identity',
+    'conversation-set-avatar',
+    'image-generate',
+    'schedule-create',
+    'schedule-list',
+    'schedule-update',
+    'schedule-delete',
+    'background-task-on-finish',
+    'conversation-trash',
+    'conversation-purge',
+    'git-run',
+    'mcp-call',
+    'mcp-discover',
+    'web-fetch',
+    'wiki-list-workspaces',
+    'wiki-read',
+    'wiki-put',
+    'wiki-patch',
+    'wiki-delete',
+    'wiki-run-action',
+  ]));
+  for (const id of ids) {
+    if (!groups.includes(id) && !['goal', 'orchestration'].includes(id)) expect(id).toMatch(/^[a-z]+(?:-[a-z]+)+$/u);
+    expect(agent[prefix + id]).not.toBe(id);
+  }
+  expect(ids).not.toContain('schedule-task');
+  expect(ids).not.toContain('wiki-operation');
+  expect(agent[`${prefix}conversation-trash`]).not.toBe(agent[`${prefix}conversation-purge`]);
+  expect(agent[`${prefix}schedule-create`]).not.toBe(agent[`${prefix}background-task-on-finish`]);
+  const avatar = agent['Chat.Participant.GeneratePrompt'];
+  expect(avatar).toMatch(/image-generate.*conversation-set-avatar/u);
+  expect(avatar).not.toMatch(/generateImage|updateAvatar/u);
+  expect(interpolationVariables(avatar)).toEqual(['name']);
+  expect(agent['Schema.AlarmClock.TaskIdDescription']).toMatch(/schedule-create.*schedule-list/u);
+  expect(agent['ConversationHistory.TrashTool']).not.toMatch(/purge/u);
+});
+
 it.each(locales)('%s uses workflow terminology in the editor and device settings', locale => {
   const agent = flattenValues(JSON.parse(fs.readFileSync(path.join(localesDirectory, locale, 'agent.json'), 'utf8')));
   const general = flattenValues(JSON.parse(fs.readFileSync(path.join(localesDirectory, locale, 'translation.json'), 'utf8')));

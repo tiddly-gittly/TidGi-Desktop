@@ -5,7 +5,7 @@
     "Restore": "Restaurer",
     "Purge": "Supprimer définitivement",
     "ConfirmPurge": "Supprimer définitivement cette conversation sur tous les appareils synchronisés ?",
-    "TrashTool": "Lister, lire, restaurer ou supprimer les conversations de la corbeille. Utiliser purge sur demande explicite.",
+    "TrashTool": "Lister, lire ou restaurer les conversations de la corbeille.",
     "Title": "Toutes les conversations",
     "OtherDevices": "Autres appareils",
     "Retry": "Chargement impossible. Réessayer",
@@ -252,7 +252,7 @@
       "CopyConversationLink": "Copier le lien de la conversation",
       "CopyMessageLink": "Copier le lien du message",
       "CopyMessage": "Copier le message",
-      "GeneratePrompt": "Utilisez generateImage pour créer un avatar distinctif pour cette conversation, « {{name}} », puis updateAvatar pour définir l’image générée comme avatar de cette conversation."
+      "GeneratePrompt": "Utilisez image-generate pour créer un avatar distinctif pour cette conversation, « {{name}} », puis conversation-set-avatar pour définir l’image générée comme avatar de cette conversation."
     }
   },
   "Common": {
@@ -379,7 +379,7 @@
     "ScheduleDaily": "Quotidien (à une heure précise)",
     "ScheduleDailyTime": "Heure de réveil",
     "ScheduledWakeup": "Réveil planifié",
-    "ScheduledWakeupDescription": "Configurez une planification récurrente pour réveiller automatiquement cet agent et envoyer un rappel.",
+    "ScheduledWakeupDescription": "Réveillez cet agent une seule fois ou à intervalles réguliers, avec un rappel facultatif.",
     "ScheduleInterval": "Intervalle (toutes les N secondes/minutes/heures)",
     "ScheduleIntervalUnit": "Unité",
     "ScheduleIntervalValue": "Toutes les",
@@ -746,71 +746,92 @@
     "AssistantSwitchHelp": "Choisissez les invites et les groupes d’outils par défaut. La conversation et vos modifications enregistrées sont conservées.",
     "ToolGroups": "Groupes d’outils",
     "ToolNames": {
+      "agent-delegate": "Déléguer une tâche à un sous-agent",
+      "agent-run-create": "Lancer un agent",
+      "agent-run-wait": "Attendre qu’une exécution remplisse une condition",
+      "agent-workload-create": "Créer une charge de travail pour un agent",
       "alarmClock": "Gérer les tâches planifiées",
+      "artifact-submit": "Joindre un fichier à la réponse",
       "ask-question": "Interroger l’utilisateur",
-      "askUserQuestion": "Interroger l’utilisateur dans cette conversation",
-      "bash": "Exécuter des commandes Bash",
-      "demo.screenshot": "Capturer la page de démonstration",
-      "demo.start": "Démarrer un serveur de démonstration",
-      "demo.stop": "Arrêter un serveur de démonstration",
-      "edit_file": "Modifier des fichiers",
-      "file.list": "Lister le contenu d’un dossier",
-      "file.read": "Lire les fichiers de l’espace de travail",
-      "file.search": "Rechercher dans les fichiers de l’espace de travail",
-      "file.tail": "Lire la fin d’un fichier",
-      "file.write": "Écrire dans les fichiers de l’espace de travail",
-      "glob": "Trouver des fichiers par motif de chemin",
-      "goal": "Consulter et mettre à jour l’état de l’objectif",
-      "grep": "Rechercher un motif dans les fichiers",
-      "knowledge.backlinks": "Rechercher les liens entrants du wiki",
-      "knowledge.editTiddler": "Modifier les fiches du wiki",
-      "knowledge.getTiddler": "Lire une fiche du wiki",
-      "knowledge.listTiddlers": "Lister les fiches du wiki",
-      "knowledge.recent": "Voir les modifications récentes du wiki",
-      "knowledge.tiddlywikiPlugin": "Lister les modules du wiki",
-      "knowledge.toc": "Voir le sommaire du wiki",
-      "knowledge.wikiOperation": "Consulter et modifier le contenu du wiki",
-      "knowledge.wikiSearch": "Rechercher dans le wiki",
-      "knowledge.workspacesList": "Lister les espaces de travail du wiki",
-      "lsp": "Interroger les serveurs de langage",
-      "read_file": "Lire des fichiers",
-      "screenshot": "Capturer une page web",
-      "task": "Déléguer des tâches, même en arrière-plan",
-      "terminal.cancel": "Annuler une tâche du terminal",
-      "terminal.execute": "Exécuter des commandes dans le terminal",
-      "terminal.follow": "Suivre la sortie du terminal",
-      "terminal.getOutput": "Lire la sortie du terminal",
-      "terminal.list": "Lister les sessions du terminal",
-      "terminal.respond": "Envoyer une saisie au terminal",
-      "terminal.signal": "Envoyer un signal à un processus du terminal",
-      "terminal.start": "Ouvrir une session de terminal",
-      "vscode.listExtensions": "Lister les extensions de VS Code",
-      "vscode.open": "Ouvrir des fichiers dans VS Code",
-      "vscode.openFolder": "Ouvrir des dossiers dans VS Code",
-      "vscode.runCli": "Exécuter VS Code en ligne de commande",
-      "webSearch": "Rechercher sur le web",
-      "write_file": "Écrire dans des fichiers",
+      "background-task-cancel": "Annuler une tâche en arrière-plan",
+      "background-task-get": "Voir l’état et le résultat d’une tâche en arrière-plan",
+      "background-task-list": "Lister les tâches en arrière-plan",
+      "background-task-on-finish": "Reprendre une fois toutes les tâches sélectionnées terminées en arrière-plan",
+      "background-task-update": "Modifier une tâche en arrière-plan",
       "backlinks": "Rechercher les liens entrants",
-      "conversation_readMessages": "Lire les messages",
-      "conversation_send": "Écrire à d’autres conversations",
-      "conversationTrash": "Gérer la corbeille des conversations",
+      "code-lookup": "Interroger les serveurs de langage",
+      "conversation-purge": "Supprimer définitivement une conversation de la corbeille",
+      "conversation-read-messages": "Lire les messages",
+      "conversation-send": "Écrire à d’autres conversations",
+      "conversation-set-avatar": "Modifier l’avatar",
+      "conversation-set-identity": "Définir le titre et le nom court",
+      "conversation-trash": "Consulter et restaurer les conversations de la corbeille",
+      "conversationTrash": "Consulter et restaurer les conversations de la corbeille",
+      "edit-heartbeat": "Modifier les vérifications périodiques",
       "editAgentDefinition": "Modifier les paramètres du persona",
       "editTiddler": "Modifier les fiches du wiki",
-      "generateImage": "Générer des images",
+      "file-edit": "Modifier des fichiers",
+      "file-find": "Trouver des fichiers par motif de chemin",
+      "file-list": "Lister le contenu d’un dossier",
+      "file-read": "Lire les fichiers de l’espace de travail",
+      "file-search": "Rechercher dans les fichiers de l’espace de travail",
+      "file-tail": "Lire la fin d’un fichier",
+      "file-write": "Écrire dans les fichiers de l’espace de travail",
       "getErrors": "Voir les erreurs du wiki",
       "git": "Gestion de versions Git",
+      "git-log": "Rechercher dans l’historique Git",
+      "git-read-file": "Lire un fichier à partir d’un commit Git",
+      "git-run": "Exécuter des commandes Git",
+      "goal": "Consulter et mettre à jour l’état de l’objectif",
+      "host-run-zx": "Exécuter un script zx sur cet appareil",
+      "im-history-digest": "Résumer l’historique de discussion",
+      "im-list-conversations": "Lister les discussions",
+      "im-new-conversation": "Démarrer une discussion",
+      "im-switch-conversation": "Changer de discussion",
+      "image-generate": "Générer des images",
       "listTiddlers": "Lister les fiches du wiki",
+      "mcp-call": "Appeler un outil MCP",
+      "mcp-discover": "Rechercher les serveurs et outils MCP disponibles",
       "mcpClient": "Se connecter aux serveurs MCP",
-      "mcpForward": "Transmettre les appels MCP",
+      "orchestration": "Coordonner les tâches des agents",
+      "persona-edit-prompt": "Modifier une consigne du persona",
       "recent": "Voir les modifications récentes",
-      "spawnAgent": "Démarrer des sous-agents",
-      "summary": "Résumer la tâche",
+      "run-tool-script": "Exécuter un script d’outils",
+      "schedule-create": "Planifier un réveil unique ou récurrent",
+      "schedule-delete": "Supprimer une tâche planifiée",
+      "schedule-list": "Lister les tâches planifiées",
+      "schedule-update": "Modifier une tâche planifiée",
+      "terminal-cancel": "Annuler une tâche du terminal",
+      "terminal-follow": "Suivre la sortie du terminal",
+      "terminal-get-output": "Lire la sortie du terminal",
+      "terminal-list": "Lister les sessions du terminal",
+      "terminal-respond": "Envoyer une saisie au terminal",
+      "terminal-signal": "Envoyer un signal à un processus du terminal",
+      "terminal-start": "Ouvrir une session de terminal",
       "toc": "Voir le sommaire du wiki",
-      "submitArtifact": "Joindre un fichier à la réponse",
-      "updateAvatar": "Modifier l’avatar",
-      "updateConversationIdentity": "Définir le titre et le nom court",
-      "wiki_plugin_guide": "Lire les guides des modules du wiki",
+      "vscode-list-extensions": "Lister les extensions de VS Code",
+      "vscode-open": "Ouvrir des fichiers ou des dossiers dans VS Code",
+      "vscode-run-cli": "Exécuter VS Code en ligne de commande",
+      "web-fetch": "Récupérer des pages web",
+      "web-screenshot": "Capturer une page web",
+      "web-search": "Rechercher sur le web",
       "webFetch": "Récupérer des pages web",
+      "wiki-backlinks": "Rechercher les liens entrants du wiki",
+      "wiki-catalog": "Lire les guides des modules du wiki",
+      "wiki-delete": "Supprimer une fiche du wiki",
+      "wiki-errors": "Voir les erreurs du wiki",
+      "wiki-list": "Lister les fiches du wiki",
+      "wiki-list-plugins": "Lister les modules du wiki",
+      "wiki-list-workspaces": "Lister les espaces de travail du wiki",
+      "wiki-patch": "Remplacer du texte dans une fiche du wiki",
+      "wiki-put": "Créer ou remplacer une fiche du wiki",
+      "wiki-read": "Lire une fiche du wiki",
+      "wiki-recent": "Voir les modifications récentes du wiki",
+      "wiki-reindex": "Actualiser l’index de recherche du wiki",
+      "wiki-run-action": "Exécuter une action du wiki",
+      "wiki-run-query": "Interroger une source de données du wiki",
+      "wiki-search": "Rechercher dans le wiki",
+      "wiki-tree": "Voir le sommaire du wiki",
       "wikiOperation": "Modifier le contenu du wiki",
       "wikiSearch": "Rechercher dans le wiki",
       "workspacesList": "Lister les espaces de travail",
@@ -862,19 +883,19 @@
     "AlarmClock": {
       "ActiveHoursEndDescription": "HH:MM ; ignorer les exécutions après cette heure.",
       "ActiveHoursStartDescription": "HH:MM ; ignorer les exécutions avant cette heure.",
-      "AlarmDescription": "Mettre le flux de travail en pause jusqu’à une alarme unique. Utilisez Cron pour les tâches récurrentes.",
+      "AlarmDescription": "Réveiller cet agent une fois à l’heure indiquée ou à plusieurs reprises selon une expression cron.",
       "EnabledDescription": "Activer ou désactiver la tâche sans la supprimer.",
       "EnabledTitle": "Activée",
       "KindDescription": "« at » s’exécute une fois à une date ISO ; « cron » définit une planification récurrente.",
-      "ListDescription": "Lister toutes les tâches planifiées actives de cet agent.",
+      "ListDescription": "Lister les tâches planifiées actives et suspendues de cet agent sur cet appareil.",
       "MessageDescription": "Message envoyé à l’agent lors de l’exécution.",
-      "RemoveDescription": "Supprimer une tâche planifiée active par son ID.",
-      "TaskIdDescription": "ID de la tâche renvoyé par list-schedules.",
+      "RemoveDescription": "Supprimer une tâche planifiée par son identifiant.",
+      "TaskIdDescription": "Identifiant de la tâche renvoyé par schedule-create ou schedule-list.",
       "TaskIdTitle": "ID de tâche",
       "TaskNameDescription": "Libellé lisible de cette planification.",
       "TaskNameTitle": "Nom de la tâche",
       "TimezoneDescription": "Fuseau horaire IANA pour Cron, par exemple Europe/Paris.",
-      "UpdateDescription": "Modifier l’état, le message ou les heures actives d’une tâche planifiée.",
+      "UpdateDescription": "Modifier l’horaire, le nom, le message ou les heures d’activité d’une tâche, la suspendre ou la reprendre.",
       "WakeAtDescription": "Date et heure ISO 8601 auxquelles réveiller l’agent."
     },
     "AIConfig": {
@@ -919,12 +940,12 @@
       "Tool": {
         "Parameters": {
           "commitHash": {
-            "Description": "soumettre le hachage",
-            "Title": "hash de soumission"
+            "Description": "Empreinte du commit Git renvoyée par git-log.",
+            "Title": "Empreinte du commit"
           },
           "filePath": {
-            "Description": "Chemin du fichier (pour le mode de recherche de fichiers)",
-            "Title": "chemin du fichier"
+            "Description": "Chemin du fichier par rapport à la racine du dépôt.",
+            "Title": "Chemin du fichier"
           },
           "maxLines": {
             "Description": "Nombre maximum de lignes (500 par défaut)",
@@ -954,17 +975,9 @@
             "Description": "Date de fin (format ISO 8601)",
             "Title": "date de fin"
           },
-          "workspaceName": {
-            "Description": "Nom ou ID de l'espace de travail à rechercher",
-            "Title": "Nom de l'espace de travail"
-          }
-        },
-        "ReadFile": {
-          "Parameters": {
-            "commitHash": {},
-            "filePath": {},
-            "maxLines": {},
-            "workspaceName": {}
+          "workspaceId": {
+            "Description": "Utilisez la valeur exacte de workspaceId renvoyée par wiki-list-workspaces, et non le nom affiché.",
+            "Title": "Identifiant de l’espace de travail"
           }
         }
       }
@@ -1036,7 +1049,7 @@
       "Title": "réponse"
     },
     "WikiOperation": {
-      "Description": "Effectuer des opérations sur les Tiddlers (ajout, suppression ou définition de texte) dans l'espace de travail Wiki",
+      "Description": "Créer, remplacer ou supprimer des tiddlers dans un espace de travail Wiki.",
       "Title": "Opérations Wiki",
       "Tool": {
         "Parameters": {
@@ -1074,12 +1087,12 @@
       "ToolResultDurationTitle": "nombre de tours consécutifs des résultats de l'outil"
     },
     "WikiSearch": {
-      "Description": "Rechercher le contenu de l'espace de travail TiddlyWiki à l'aide d'expressions de filtre",
+      "Description": "Rechercher et lire des tiddlers ou actualiser l’index vectoriel du Wiki.",
       "SourceType": "type de source de données",
       "SourceTypeTitle": "type source",
       "Title": "Recherche Wiki",
       "Tool": {
-        "Description": "Rechercher le contenu des Tiddlers dans l'espace de travail Wiki (prend en charge la recherche par filtre traditionnelle et la recherche sémantique vectorielle)",
+        "Description": "Rechercher des tiddlers par mot-clé (par défaut), filtre TiddlyWiki ou similarité vectorielle. Utiliser wiki-read pour lire un résultat.",
         "Parameters": {
           "filter": {
             "Description": "Expression de filtre TiddlyWiki",
@@ -1090,20 +1103,20 @@
             "Title": "limiter"
           },
           "query": {
-            "Description": "Texte de requête utilisé pour la recherche vectorielle (langage naturel)",
+            "Description": "Mot-clé littéral ou requête en langage naturel pour la recherche vectorielle.",
             "Title": "requête"
           },
-          "searchType": {
-            "Description": "Choisissez un mode de recherche basé sur des règles ou sur la similarité.",
-            "Title": "type de recherche"
+          "mode": {
+            "Description": "Utiliser query en mode keyword ou vector et filter en mode filter.",
+            "Title": "Mode de recherche"
           },
           "threshold": {
             "Description": "Seuil de similarité (0-1), les résultats vectoriels en dessous de ce seuil seront filtrés.",
             "Title": "seuil"
           },
-          "workspaceName": {
-            "Description": "Nom ou ID de l'espace de travail à rechercher",
-            "Title": "Nom de l'espace de travail"
+          "workspaceId": {
+            "Description": "Identifiant exact fourni par wiki-list-workspaces. Si omis, utiliser le Wiki associé à la conversation ou le seul Wiki disponible.",
+            "Title": "Identifiant de l’espace de travail"
           }
         },
         "UpdateEmbeddings": {
@@ -1121,8 +1134,34 @@
       "ToolResultDuration": "Le nombre de tours pendant lesquels les résultats de l'exécution des outils restent visibles dans la conversation, après quoi ils seront affichés en gris.",
       "ToolResultDurationTitle": "nombre de tours consécutifs avec résultat d'outil"
     },
+    "WikiTools": {
+      "Backlinks": "Rechercher les tiddlers qui pointent vers le titre indiqué.",
+      "Delete": "Supprimer un tiddler par son titre exact.",
+      "Errors": "Vérifier les erreurs de rendu du tiddler indiqué ou des dix notes les plus récentes si title est omis.",
+      "List": "Lister par page les tiddlers répondant à tous les critères et renvoyer les champs demandés.",
+      "ListPlugins": "Lister les extensions installées dans ce Wiki.",
+      "Patch": "Remplacer l’unique occurrence littérale de oldString par newString sans modifier les autres champs.",
+      "Put": "Créer ou remplacer un tiddler en fournissant le texte intégral. Utiliser wiki-patch pour une modification partielle.",
+      "Read": "Lire le texte et les champs d’un tiddler par son titre exact.",
+      "Recent": "Lister les tiddlers modifiés récemment, du plus récent au plus ancien.",
+      "Tree": "Suivre les étiquettes depuis le tiddler racine pour générer un sommaire.",
+      "Parameters": {
+        "daysAgo": { "Title": "Nombre de jours", "Description": "Limiter les résultats aux tiddlers modifiés au cours des derniers jours indiqués." },
+        "depth": { "Title": "Profondeur", "Description": "Nombre maximal de niveaux à développer sous la racine." },
+        "fields": { "Title": "Champs renvoyés", "Description": "Liste des noms de champs à renvoyer. Par défaut : title, tags et modified." },
+        "newString": { "Title": "Remplacement", "Description": "Texte littéral de remplacement. Une chaîne vide supprime le passage." },
+        "offset": { "Title": "Décalage", "Description": "Nombre de résultats à ignorer." },
+        "oldString": { "Title": "Texte original", "Description": "Texte exact présent une seule fois dans le tiddler." },
+        "prefix": { "Title": "Préfixe du titre", "Description": "Ne retenir que les titres commençant par cette chaîne." },
+        "root": { "Title": "Racine", "Description": "Titre du tiddler racine." },
+        "tag": { "Title": "Étiquette", "Description": "Ne retenir que les tiddlers portant cette étiquette." },
+        "tags": { "Title": "Étiquettes", "Description": "Liste des noms d’étiquettes à enregistrer." },
+        "type": { "Title": "Type de contenu", "Description": "Valeur du champ type du tiddler à rechercher." },
+        "writeFields": { "Title": "Champs supplémentaires", "Description": "Champs de type chaîne, tels que type ou caption. Fournir title, text et tags séparément." }
+      }
+    },
     "WorkspacesList": {
-      "Description": "Lister à la demande les espaces de travail wiki disponibles avec leur identifiant (id) et leur nom (name). Utilisez le nom comme valeur de workspaceName dans les outils wiki.",
+      "Description": "Lister les espaces de travail Wiki au format {workspaces: [{workspaceId, title}]}. Transmettre aux outils Wiki la valeur exacte de workspaceId, pas le titre affiché.",
       "Title": "Liste des espaces de travail"
     }
   },
@@ -1206,7 +1245,7 @@
     },
     "Git": {
       "Error": {
-        "WorkspaceNotFound": "Le nom ou l'ID de l'espace de travail \"{{workspaceName}}\" n'existe pas."
+        "WorkspaceNotFound": "Aucun espace de travail wiki ne porte l’identifiant « {{workspaceId}} ». Utilisez wiki-list-workspaces pour obtenir un workspaceId valide."
       }
     },
     "Schema": {

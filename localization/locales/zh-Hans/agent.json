@@ -5,7 +5,7 @@
     "Restore": "恢复会话",
     "Purge": "彻底删除",
     "ConfirmPurge": "彻底删除这条会话？此操作会同步至所有关联设备，删除后无法恢复。",
-    "TrashTool": "查看、读取、恢复或彻底删除回收站中的会话。仅在用户明确要求彻底删除时使用 purge。",
+    "TrashTool": "列出、读取或恢复回收站中的会话。",
     "Title": "全部会话",
     "OtherDevices": "其他设备的会话",
     "Retry": "无法加载会话，重试",
@@ -253,7 +253,7 @@
       "CopyConversationLink": "复制当前会话深度链接",
       "CopyMessageLink": "复制这句话的深度链接",
       "CopyMessage": "复制这句话",
-      "GeneratePrompt": "请使用 generateImage 为当前会话“{{name}}”生成一个有辨识度的头像，然后使用 updateAvatar 将生成的图片设置为当前会话头像。"
+      "GeneratePrompt": "请使用 image-generate 为当前会话“{{name}}”生成一个有辨识度的头像，然后使用 conversation-set-avatar 将生成的图片设置为当前会话头像。"
     }
   },
   "Common": {
@@ -380,7 +380,7 @@
     "ScheduleDaily": "每天（指定时间）",
     "ScheduleDailyTime": "唤醒时间",
     "ScheduledWakeup": "定时唤醒",
-    "ScheduledWakeupDescription": "配置重复计划，自动唤醒此智能体并发送提醒消息。",
+    "ScheduledWakeupDescription": "设置单次或重复唤醒此智能体，可附带提醒消息。",
     "ScheduleInterval": "固定间隔（每 N 秒/分钟/小时）",
     "ScheduleIntervalUnit": "单位",
     "ScheduleIntervalValue": "每隔",
@@ -731,71 +731,92 @@
     "AssistantSwitchHelp": "选择默认提示词和工具组。当前会话和已保存的自定义设置会保留。",
     "ToolGroups": "工具组",
     "ToolNames": {
+      "agent-delegate": "向子智能体委派任务",
+      "agent-run-create": "启动智能体运行",
+      "agent-run-wait": "等待智能体运行满足指定条件",
+      "agent-workload-create": "创建智能体工作负载",
       "alarmClock": "管理定时任务",
+      "artifact-submit": "发送回复附件",
       "ask-question": "向用户提问",
-      "askUserQuestion": "在当前会话中向用户提问",
-      "bash": "运行 Bash 命令",
-      "demo.screenshot": "截取演示页面",
-      "demo.start": "启动演示服务器",
-      "demo.stop": "停止演示服务器",
-      "edit_file": "编辑文件",
-      "file.list": "列出目录内容",
-      "file.read": "读取工作区文件",
-      "file.search": "搜索工作区文件内容",
-      "file.tail": "查看文件末尾",
-      "file.write": "写入工作区文件",
-      "glob": "按路径模式查找文件",
-      "goal": "查看和更新目标状态",
-      "grep": "按模式搜索文件内容",
-      "knowledge.backlinks": "查找 Wiki 反向链接",
-      "knowledge.editTiddler": "编辑 Wiki 条目",
-      "knowledge.getTiddler": "读取 Wiki 条目",
-      "knowledge.listTiddlers": "列出 Wiki 条目",
-      "knowledge.recent": "查看 Wiki 最近修改",
-      "knowledge.tiddlywikiPlugin": "列出 Wiki 插件",
-      "knowledge.toc": "查看 Wiki 目录",
-      "knowledge.wikiOperation": "查询和修改 Wiki 内容",
-      "knowledge.wikiSearch": "搜索 Wiki",
-      "knowledge.workspacesList": "列出 Wiki 工作区",
-      "lsp": "查询代码语言服务",
-      "read_file": "读取文件",
-      "screenshot": "截取网页",
-      "task": "委派任务（可后台运行）",
-      "terminal.cancel": "取消终端任务",
-      "terminal.execute": "执行终端命令",
-      "terminal.follow": "跟踪终端输出",
-      "terminal.getOutput": "读取终端输出",
-      "terminal.list": "列出终端会话",
-      "terminal.respond": "向终端发送输入",
-      "terminal.signal": "向终端进程发送信号",
-      "terminal.start": "启动终端会话",
-      "vscode.listExtensions": "列出 VS Code 扩展",
-      "vscode.open": "在 VS Code 中打开文件",
-      "vscode.openFolder": "在 VS Code 中打开文件夹",
-      "vscode.runCli": "运行 VS Code 命令行工具",
-      "webSearch": "搜索互联网",
-      "write_file": "写入文件",
+      "background-task-cancel": "取消后台任务",
+      "background-task-get": "查看后台任务状态和结果",
+      "background-task-list": "列出后台任务",
+      "background-task-on-finish": "所选后台任务全部结束后继续",
+      "background-task-update": "更新后台任务",
       "backlinks": "查找反向链接",
-      "conversation_readMessages": "读取会话消息",
-      "conversation_send": "向其他会话发消息",
-      "conversationTrash": "管理会话回收站",
+      "code-lookup": "查询代码语言服务",
+      "conversation-purge": "永久删除回收站中的会话",
+      "conversation-read-messages": "读取会话消息",
+      "conversation-send": "向其他会话发消息",
+      "conversation-set-avatar": "更新头像",
+      "conversation-set-identity": "设置会话标题和简称",
+      "conversation-trash": "查看和恢复回收站中的会话",
+      "conversationTrash": "查看和恢复回收站中的会话",
+      "edit-heartbeat": "编辑定期检查设置",
       "editAgentDefinition": "编辑身份预设",
       "editTiddler": "编辑 Wiki 条目",
-      "generateImage": "生成图片",
+      "file-edit": "编辑文件",
+      "file-find": "按路径模式查找文件",
+      "file-list": "列出目录内容",
+      "file-read": "读取工作区文件",
+      "file-search": "搜索工作区文件内容",
+      "file-tail": "查看文件末尾",
+      "file-write": "写入工作区文件",
       "getErrors": "查看 Wiki 错误",
       "git": "Git 版本控制",
+      "git-log": "搜索 Git 提交记录",
+      "git-read-file": "读取指定 Git 提交中的文件",
+      "git-run": "运行 Git 命令",
+      "goal": "查看和更新目标状态",
+      "host-run-zx": "在此设备上运行 zx 脚本",
+      "im-history-digest": "总结聊天记录",
+      "im-list-conversations": "列出聊天会话",
+      "im-new-conversation": "新建聊天会话",
+      "im-switch-conversation": "切换聊天会话",
+      "image-generate": "生成图片",
       "listTiddlers": "列出 Wiki 条目",
+      "mcp-call": "调用 MCP 工具",
+      "mcp-discover": "查找可用的 MCP 服务器和工具",
       "mcpClient": "连接 MCP 服务",
-      "mcpForward": "转发 MCP 调用",
+      "orchestration": "协调智能体任务",
+      "persona-edit-prompt": "编辑身份提示词",
       "recent": "查看最近修改",
-      "spawnAgent": "启动子智能体",
-      "summary": "总结任务",
+      "run-tool-script": "运行工具脚本",
+      "schedule-create": "创建单次或重复唤醒计划",
+      "schedule-delete": "删除定时任务",
+      "schedule-list": "列出定时任务",
+      "schedule-update": "更新定时任务",
+      "terminal-cancel": "取消终端任务",
+      "terminal-follow": "跟踪终端输出",
+      "terminal-get-output": "读取终端输出",
+      "terminal-list": "列出终端会话",
+      "terminal-respond": "向终端发送输入",
+      "terminal-signal": "向终端进程发送信号",
+      "terminal-start": "启动终端会话",
       "toc": "查看 Wiki 目录",
-      "submitArtifact": "发送回复附件",
-      "updateAvatar": "更新头像",
-      "updateConversationIdentity": "设置会话标题和简称",
-      "wiki_plugin_guide": "查阅 Wiki 插件指南",
+      "vscode-list-extensions": "列出 VS Code 扩展",
+      "vscode-open": "在 VS Code 中打开文件或文件夹",
+      "vscode-run-cli": "运行 VS Code 命令行工具",
+      "web-fetch": "获取网页内容",
+      "web-screenshot": "截取网页",
+      "web-search": "搜索互联网",
       "webFetch": "获取网页内容",
+      "wiki-backlinks": "查找 Wiki 反向链接",
+      "wiki-catalog": "查阅 Wiki 插件指南",
+      "wiki-delete": "删除 Wiki 条目",
+      "wiki-errors": "查看 Wiki 错误",
+      "wiki-list": "列出 Wiki 条目",
+      "wiki-list-plugins": "列出 Wiki 插件",
+      "wiki-list-workspaces": "列出 Wiki 工作区",
+      "wiki-patch": "替换 Wiki 条目中的文本",
+      "wiki-put": "新建或覆盖 Wiki 条目",
+      "wiki-read": "读取 Wiki 条目",
+      "wiki-recent": "查看 Wiki 最近修改",
+      "wiki-reindex": "更新 Wiki 搜索索引",
+      "wiki-run-action": "执行 Wiki 操作",
+      "wiki-run-query": "查询 Wiki 数据源",
+      "wiki-search": "搜索 Wiki",
+      "wiki-tree": "查看 Wiki 目录",
       "wikiOperation": "修改 Wiki 内容",
       "wikiSearch": "搜索 Wiki",
       "workspacesList": "列出工作区",
@@ -847,19 +868,19 @@
     "AlarmClock": {
       "ActiveHoursEndDescription": "HH:MM；跳过此时间之后的运行。",
       "ActiveHoursStartDescription": "HH:MM；跳过此时间之前的运行。",
-      "AlarmDescription": "设置一次性唤醒，在此之前暂停工作流。重复任务请使用 Cron 计划。",
+      "AlarmDescription": "在指定时间唤醒此智能体一次，或通过 cron 表达式重复唤醒。",
       "EnabledDescription": "启用或停用任务，而不删除任务。",
       "EnabledTitle": "启用",
       "KindDescription": "“at”在 ISO 日期时间运行一次；“cron”定义重复计划。",
-      "ListDescription": "列出此智能体的所有活跃计划任务。",
+      "ListDescription": "列出此智能体在本设备上已启用和已暂停的定时任务。",
       "MessageDescription": "计划触发时发送给此智能体的消息。",
-      "RemoveDescription": "按 ID 删除活跃计划任务。",
-      "TaskIdDescription": "list-schedules 返回的计划任务 ID。",
+      "RemoveDescription": "按 ID 删除定时任务。",
+      "TaskIdDescription": "schedule-create 或 schedule-list 返回的定时任务 ID。",
       "TaskIdTitle": "任务 ID",
       "TaskNameDescription": "此计划便于阅读的名称。",
       "TaskNameTitle": "任务名称",
       "TimezoneDescription": "Cron 表达式使用的 IANA 时区，例如 Asia/Shanghai。",
-      "UpdateDescription": "更新现有计划任务的状态、消息或活跃时段。",
+      "UpdateDescription": "修改定时任务的时间、名称、消息或活跃时段，也可暂停或恢复任务。",
       "WakeAtDescription": "唤醒智能体的 ISO 8601 日期时间。"
     },
     "AIConfig": {
@@ -904,11 +925,11 @@
       "Tool": {
         "Parameters": {
           "commitHash": {
-            "Description": "提交哈希值",
+            "Description": "git-log 返回的 Git 提交哈希值。",
             "Title": "提交哈希"
           },
           "filePath": {
-            "Description": "文件路径（用于文件搜索模式）",
+            "Description": "相对于仓库根目录的文件路径。",
             "Title": "文件路径"
           },
           "maxLines": {
@@ -939,9 +960,9 @@
             "Description": "结束日期（ISO 8601 格式）",
             "Title": "结束日期"
           },
-          "workspaceName": {
-            "Description": "要搜索的工作区名称或ID",
-            "Title": "工作区名称"
+          "workspaceId": {
+            "Description": "请原样填写 wiki-list-workspaces 返回的 workspaceId，不要使用显示名称。",
+            "Title": "工作区 ID"
           }
         }
       }
@@ -1012,7 +1033,7 @@
       "Title": "响应"
     },
     "WikiOperation": {
-      "Description": "在维基工作区中执行 条目操作（添加、删除或设置文本）",
+      "Description": "在 Wiki 工作区中新建、完整替换或删除条目。",
       "Title": "Wiki 操作",
       "Tool": {
         "Parameters": {
@@ -1050,12 +1071,12 @@
       "ToolResultDurationTitle": "工具结果持续轮数"
     },
     "WikiSearch": {
-      "Description": "使用筛选器表达式搜索 TiddlyWiki 工作区内容",
+      "Description": "搜索和读取条目，或更新 Wiki 向量索引。",
       "SourceType": "数据源类型",
       "SourceTypeTitle": "源类型",
       "Title": "Wiki 搜索",
       "Tool": {
-        "Description": "在Wiki工作空间中搜索Tiddler内容（支持传统filter搜索和向量语义搜索）",
+        "Description": "按关键词（默认）、TiddlyWiki 筛选器或向量相似度搜索条目。用 wiki-read 读取匹配的条目。",
         "Parameters": {
           "filter": {
             "Description": "TiddlyWiki 筛选器表达式",
@@ -1066,20 +1087,20 @@
             "Title": "限制"
           },
           "query": {
-            "Description": "向量搜索时使用的查询文本（自然语言）",
+            "Description": "按字面匹配的关键词，或向量搜索使用的自然语言查询。",
             "Title": "查询"
           },
-          "searchType": {
-            "Description": "选择基于规则或基于相似度的一个搜索模式",
-            "Title": "搜索类型"
+          "mode": {
+            "Description": "keyword 和 vector 模式使用 query；filter 模式改用 filter。",
+            "Title": "搜索模式"
           },
           "threshold": {
             "Description": "相似度阈值（0-1），低于此阈值的向量结果将被过滤",
             "Title": "阈值"
           },
-          "workspaceName": {
-            "Description": "要搜索的工作区名称或ID",
-            "Title": "工作区名称"
+          "workspaceId": {
+            "Description": "wiki-list-workspaces 返回的准确 ID。省略时使用会话绑定的 Wiki，或唯一可用的 Wiki。",
+            "Title": "工作区 ID"
           }
         },
         "UpdateEmbeddings": {
@@ -1097,8 +1118,34 @@
       "ToolResultDuration": "工具执行结果在对话中保持可见的轮数，超过此轮数后结果将变灰显示",
       "ToolResultDurationTitle": "工具结果持续轮数"
     },
+    "WikiTools": {
+      "Backlinks": "查找链接到指定标题的条目。",
+      "Delete": "按准确标题删除条目。",
+      "Errors": "检查指定条目的渲染错误；省略 title 时检查最近的十条笔记。",
+      "List": "分页列出符合所有条件的条目，仅返回指定字段。",
+      "ListPlugins": "列出此 Wiki 已安装的插件。",
+      "Patch": "将唯一匹配的原文 oldString 替换为 newString，保留其他字段。",
+      "Put": "新建或完整替换条目。必须提供完整正文；局部修改请用 wiki-patch。",
+      "Read": "按准确标题读取条目正文和字段。",
+      "Recent": "列出最近修改的条目，按修改时间从新到旧排列。",
+      "Tree": "从根条目沿标签层级展开目录。",
+      "Parameters": {
+        "daysAgo": { "Title": "回溯天数", "Description": "仅包含最近指定天数内修改的条目。" },
+        "depth": { "Title": "深度", "Description": "从根条目向下展开的最大层数。" },
+        "fields": { "Title": "返回字段", "Description": "要返回的字段名称列表，默认返回 title、tags 和 modified。" },
+        "newString": { "Title": "替换文本", "Description": "按字面写入的替换文本，使用空字符串删除匹配的原文。" },
+        "offset": { "Title": "偏移量", "Description": "跳过的匹配条目数。" },
+        "oldString": { "Title": "原文", "Description": "当前条目中恰好出现一次的完整原文片段。" },
+        "prefix": { "Title": "标题前缀", "Description": "仅包含标题以此字符串开头的条目。" },
+        "root": { "Title": "根条目", "Description": "目录根条目的标题。" },
+        "tag": { "Title": "标签", "Description": "仅包含带有此标签的条目。" },
+        "tags": { "Title": "标签列表", "Description": "要保存的标签名称列表。" },
+        "type": { "Title": "内容类型", "Description": "匹配条目的 type 字段。" },
+        "writeFields": { "Title": "附加字段", "Description": "值为字符串的字段对象，如 type、caption。请单独传入 title、text 和 tags。" }
+      }
+    },
     "WorkspacesList": {
-      "Description": "按需列出可用 Wiki 工作区的 ID（id）和名称（name）。调用 Wiki 工具时，将名称用作 workspaceName。",
+      "Description": "以 {workspaces: [{workspaceId, title}]} 格式列出 Wiki 工作区。调用 Wiki 工具时请原样传入 workspaceId，不要使用显示名称。",
       "Title": "工作区列表"
     }
   },
@@ -1182,7 +1229,7 @@
     },
     "Git": {
       "Error": {
-        "WorkspaceNotFound": "工作区名称或ID\"{{workspaceName}}\"不存在"
+        "WorkspaceNotFound": "找不到 ID 为“{{workspaceId}}”的 Wiki 工作区。请用 wiki-list-workspaces 获取有效的 workspaceId。"
       }
     },
     "Schema": {

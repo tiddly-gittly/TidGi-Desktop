@@ -3,107 +3,104 @@ import { i18n } from '@services/libs/i18n';
 import { t } from '@services/libs/i18n/placeholder';
 import { z } from 'zod/v4';
 import { defineDesktopTool } from './defineToolDefinition';
-import { addTask, getActiveTasksForAgent, removeTaskScoped, updateTaskScoped } from './scheduledTaskManager';
+import { addTask, getActiveTasksForAgent, removeTaskScoped, type ScheduledTask, updateTaskScoped } from './scheduledTaskManager';
 
 export const AlarmClockParameterSchema = z.object({}).meta({ title: t('EditAgent.ScheduledWakeup'), description: t('EditAgent.ScheduledWakeupDescription') });
 
 export type AlarmClockParameter = z.infer<typeof AlarmClockParameterSchema>;
 
-// ─── schedule-task / list-schedules / remove-schedule / update-schedule ──────
+const scheduleId = z.string().trim().min(1).describe('Schedule ID returned by schedule-create or schedule-list.');
+const name = z.string().trim().min(1).meta({
+  title: t('Schema.AlarmClock.TaskNameTitle'),
+  description: t('Schema.AlarmClock.TaskNameDescription'),
+});
+const message = z.string().meta({ title: t('EditAgent.ScheduleMessage'), description: t('Schema.AlarmClock.MessageDescription') });
+const hour = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
+const activeHoursStart = hour.meta({ title: t('EditAgent.ActiveHoursStart'), description: t('Schema.AlarmClock.ActiveHoursStartDescription') });
+const activeHoursEnd = hour.meta({ title: t('EditAgent.ActiveHoursEnd'), description: t('Schema.AlarmClock.ActiveHoursEndDescription') });
 
-const ScheduleTaskToolSchema = z.strictObject({
-  afterTasks: z.array(z.string().trim().min(1)).min(1).max(128).optional().meta({
-    description: 'Resume once after all listed background tasks in this conversation have ended, including failures and cancellations. Do not specify a clock schedule.',
-  }),
-  resume: z.string().trim().min(1).max(4096).optional().meta({ description: 'Required continuation prompt for afterTasks.' }),
-  yield: z.boolean().optional().meta({ description: 'With afterTasks, yield the current turn after the registration succeeds.' }),
-  kind: z.enum(['at', 'cron']).optional().meta({
-    title: t('EditAgent.ScheduleMode'),
-    description: t('Schema.AlarmClock.KindDescription'),
-  }),
-  wakeAtISO: z.string().optional().meta({
+const once = z.strictObject({
+  kind: z.literal('at'),
+  wakeAtISO: z.iso.datetime({ offset: true, local: true }).meta({
     title: t('EditAgent.ScheduleDailyTime'),
     description: t('Schema.AlarmClock.WakeAtDescription'),
   }),
-  cronExpression: z.string().optional().meta({
+});
+const recurring = z.strictObject({
+  kind: z.literal('cron'),
+  cronExpression: z.string().trim().min(1).meta({
     title: t('EditAgent.ScheduleCronExpr'),
     description: t('EditAgent.ScheduleCronHelp'),
   }),
-  timezone: z.string().optional().meta({
+  timezone: z.string().trim().min(1).optional().meta({
     title: t('EditAgent.ScheduleTimezone'),
     description: t('Schema.AlarmClock.TimezoneDescription'),
   }),
-  message: z.string().optional().meta({
-    title: t('EditAgent.ScheduleMessage'),
-    description: t('Schema.AlarmClock.MessageDescription'),
-  }),
-  activeHoursStart: z.string().optional().meta({
-    title: t('EditAgent.ActiveHoursStart'),
-    description: t('Schema.AlarmClock.ActiveHoursStartDescription'),
-  }),
-  activeHoursEnd: z.string().optional().meta({
-    title: t('EditAgent.ActiveHoursEnd'),
-    description: t('Schema.AlarmClock.ActiveHoursEndDescription'),
-  }),
-  name: z.string().optional().meta({
-    title: t('Schema.AlarmClock.TaskNameTitle'),
-    description: t('Schema.AlarmClock.TaskNameDescription'),
-  }),
-}).refine(parameters => {
-  if (parameters.afterTasks) {
-    return parameters.resume !== undefined && Object.keys(parameters).every(key => ['afterTasks', 'resume', 'yield'].includes(key));
-  }
-  if (parameters.resume !== undefined || parameters.yield !== undefined) return false;
-  if (parameters.kind === 'at') return !!parameters.wakeAtISO?.trim() && parameters.cronExpression === undefined;
-  return parameters.kind === 'cron' && !!parameters.cronExpression?.trim() && parameters.wakeAtISO === undefined;
-}, { message: 'Use exactly one of: afterTasks + resume (optional yield), kind "at" + wakeAtISO, or kind "cron" + cronExpression.' }).meta({
-  title: 'schedule-task',
-  description: 'Schedule a wake by time (at or cron), or resume once after selected background tasks finish (afterTasks + resume).',
 });
-
-const ListSchedulesToolSchema = z.object({}).meta({
-  title: 'list-schedules',
-  description: t('Schema.AlarmClock.ListDescription'),
-});
-
-const RemoveScheduleToolSchema = z.object({
-  taskId: z.string().meta({
-    title: t('Schema.AlarmClock.TaskIdTitle'),
-    description: t('Schema.AlarmClock.TaskIdDescription'),
-  }),
-}).meta({
-  title: 'remove-schedule',
-  description: t('Schema.AlarmClock.RemoveDescription'),
-});
-
-const UpdateScheduleToolSchema = z.object({
-  taskId: z.string().meta({
-    title: t('Schema.AlarmClock.TaskIdTitle'),
-    description: t('Schema.AlarmClock.TaskIdDescription'),
-  }),
-  enabled: z.boolean().optional().meta({
-    title: t('Schema.AlarmClock.EnabledTitle'),
-    description: t('Schema.AlarmClock.EnabledDescription'),
-  }),
-  message: z.string().optional().meta({
-    title: t('EditAgent.ScheduleMessage'),
-    description: t('Schema.AlarmClock.MessageDescription'),
-  }),
-  activeHoursStart: z.string().optional().meta({ title: t('EditAgent.ActiveHoursStart'), description: t('Schema.AlarmClock.ActiveHoursStartDescription') }),
-  activeHoursEnd: z.string().optional().meta({ title: t('EditAgent.ActiveHoursEnd'), description: t('Schema.AlarmClock.ActiveHoursEndDescription') }),
-}).meta({
-  title: 'update-schedule',
-  description: t('Schema.AlarmClock.UpdateDescription'),
-});
-
-// ─── Tool definition ──────────────────────────────────────────────────────────
-
-const scheduleTools = {
-  'schedule-task': ScheduleTaskToolSchema,
-  'list-schedules': ListSchedulesToolSchema,
-  'remove-schedule': RemoveScheduleToolSchema,
-  'update-schedule': UpdateScheduleToolSchema,
+const createFields = {
+  name: name.optional(),
+  message: message.optional(),
+  activeHoursStart: activeHoursStart.optional(),
+  activeHoursEnd: activeHoursEnd.optional(),
 };
+const updateFields = {
+  scheduleId,
+  name: name.optional(),
+  enabled: z.boolean().optional().meta({ title: t('Schema.AlarmClock.EnabledTitle'), description: t('Schema.AlarmClock.EnabledDescription') }),
+  message: message.nullish(),
+  activeHoursStart: activeHoursStart.nullish(),
+  activeHoursEnd: activeHoursEnd.nullish(),
+};
+
+// Strict branches project to oneOf in both native model requests and tools.describe.
+const scheduleTools = {
+  'schedule-create': z.discriminatedUnion('kind', [once.extend(createFields), recurring.extend(createFields)])
+    .refine(input => (input.activeHoursStart === undefined) === (input.activeHoursEnd === undefined), 'Provide both active hours or neither.')
+    .meta({
+      type: 'object',
+      title: 'schedule-create',
+      description: 'Wake this agent once at an ISO datetime or repeatedly with cron. Provide both active hours or neither. Returns scheduleId.',
+    }),
+  'schedule-list': z.strictObject({}).meta({
+    title: 'schedule-list',
+    description: 'List active and paused clock schedules for this agent on this device, including scheduleId and next run.',
+  }),
+  'schedule-update': z.xor([
+    once.extend(updateFields),
+    recurring.extend(updateFields),
+    z.strictObject(updateFields).refine(input => Object.keys(input).length > 1, 'Provide at least one change.').meta({ minProperties: 2 }),
+  ]).meta({
+    type: 'object',
+    title: 'schedule-update',
+    description: 'Omit kind to keep the time, or replace the entire clock rule with at or cron (omitted timezone uses device time). ' +
+      'Use enabled to pause or resume. Set message or both active hours to null to clear them.',
+  }),
+  'schedule-delete': z.strictObject({ scheduleId }).meta({
+    title: 'schedule-delete',
+    description: t('Schema.AlarmClock.RemoveDescription'),
+  }),
+};
+
+function clockRule(input: z.infer<typeof once> | z.infer<typeof recurring>): ScheduledTask['schedule'] {
+  return input.kind === 'at'
+    ? { kind: 'at', wakeAtISO: input.wakeAtISO }
+    : { kind: 'cron', expression: input.cronExpression, timezone: input.timezone };
+}
+
+function describeSchedule(task: ScheduledTask) {
+  const { schedule } = task;
+  return {
+    scheduleId: task.id,
+    name: task.name,
+    kind: schedule.kind,
+    ...(schedule.kind === 'at' ? { wakeAtISO: schedule.wakeAtISO } : { cronExpression: schedule.expression, timezone: schedule.timezone }),
+    enabled: task.enabled,
+    activeHoursStart: task.activeHoursStart,
+    activeHoursEnd: task.activeHoursEnd,
+    nextRunAt: task.nextRunAt,
+    runCount: task.runCount,
+  };
+}
 
 export const alarmClockDefinition = defineDesktopTool({
   toolId: 'alarmClock',
@@ -112,107 +109,56 @@ export const alarmClockDefinition = defineDesktopTool({
   configSchema: AlarmClockParameterSchema,
   llmToolSchemas: scheduleTools,
 
-  async onResponseComplete({ toolCall, executeToolCall, workflowContext, requestId }) {
-    if (!toolCall) return;
-    if (!toolCall.found) return;
-    const agentId = workflowContext.agent.id;
+  async onResponseComplete({ toolCall, executeToolCall, workflowContext }) {
+    if (!toolCall?.found) return;
+    const agentInstanceId = workflowContext.agent.id;
     const agentDefinitionId = workflowContext.agent.agentDefId;
-    const localNodeId = workflowContext.localNodeId;
-    const scope = (taskId: string) => {
-      if (!localNodeId) throw new Error('local device identity is unavailable');
-      return { taskId, agentInstanceId: agentId, agentDefinitionId, executionNodeId: localNodeId };
+    const scope = () => {
+      const executionNodeId = workflowContext.localNodeId;
+      if (!executionNodeId) throw new Error('local device identity is unavailable');
+      return { agentInstanceId, agentDefinitionId, executionNodeId };
     };
 
-    // ── schedule-task ─────────────────────────────────────────────────────
-    if (toolCall.toolId === 'schedule-task') {
-      await executeToolCall('schedule-task', async (parameters, signal) => {
-        if (parameters.afterTasks && parameters.resume) {
-          const { backgroundTasks } = workflowContext;
-          if (!backgroundTasks) return { success: false, error: 'Background tasks are unavailable' };
-          signal.throwIfAborted();
-          const receipt = await backgroundTasks.schedule({
-            conversationId: agentId,
-            runId: requestId,
-            toolCallId: toolCall.toolCallId,
-            afterTasks: [...new Set(parameters.afterTasks)],
-            resume: parameters.resume,
-            yield: parameters.yield,
-            signal,
-          });
-          const { taskId, revision, state } = receipt;
-          return { success: true, data: JSON.stringify({ taskId, revision, state }) };
-        }
-        if (!localNodeId) throw new Error('local device identity is unavailable');
-        if (!parameters.kind) throw new Error('A clock schedule requires a kind');
-        const schedule = parameters.kind === 'at'
-          ? { kind: 'at' as const, wakeAtISO: parameters.wakeAtISO! }
-          : { kind: 'cron' as const, expression: parameters.cronExpression!, timezone: parameters.timezone };
-
+    if (toolCall.toolId === 'schedule-create') {
+      await executeToolCall('schedule-create', async (parameters, signal) => {
+        const owner = scope();
         const task = await addTask({
-          agentInstanceId: agentId,
-          agentDefinitionId,
+          ...owner,
+          originNodeId: owner.executionNodeId,
           name: parameters.name ?? i18n.t('EditAgent.ScheduledWakeup'),
           scheduleKind: parameters.kind,
-          schedule,
+          schedule: clockRule(parameters),
           payload: parameters.message ? { message: parameters.message } : undefined,
           activeHoursStart: parameters.activeHoursStart,
           activeHoursEnd: parameters.activeHoursEnd,
           createdBy: 'agent-tool',
           enabled: true,
-          executionNodeId: localNodeId,
-          originNodeId: localNodeId,
-        });
-
-        return {
-          success: true,
-          data: i18n.t('Tool.AlarmClock.TaskCreated', {
-            taskId: task.id,
-            nextRun: task.nextRunAt ?? i18n.t('Tool.AlarmClock.Unknown'),
-          }),
-        };
+        }, { signal });
+        return { success: true, data: JSON.stringify(describeSchedule(task)) };
       });
-      return;
-    }
-
-    // ── list-schedules ────────────────────────────────────────────────────
-    if (toolCall.toolId === 'list-schedules') {
-      await executeToolCall('list-schedules', async () => {
-        const tasks = await getActiveTasksForAgent(agentId);
-        if (tasks.length === 0) {
-          return { success: true, data: i18n.t('Tool.AlarmClock.NoActiveTasks') };
-        }
-        const summary = tasks.map(task =>
-          i18n.t('Tool.AlarmClock.TaskSummary', {
-            taskId: task.id,
-            name: task.name,
-            nextRun: task.nextRunAt ?? i18n.t('Tool.AlarmClock.Unknown'),
-            runCount: task.runCount,
-          })
-        ).join('\n');
-        return { success: true, data: i18n.t('Tool.AlarmClock.ActiveTasks', { summary }) };
+    } else if (toolCall.toolId === 'schedule-list') {
+      await executeToolCall('schedule-list', async () => {
+        const { executionNodeId } = scope();
+        const tasks = await getActiveTasksForAgent(agentInstanceId, { executionNodeIds: [executionNodeId] });
+        const items = tasks.filter(task => task.agentDefinitionId === agentDefinitionId).map(describeSchedule);
+        return { success: true, data: JSON.stringify({ items }) };
       });
-      return;
-    }
-
-    // ── remove-schedule ───────────────────────────────────────────────────
-    if (toolCall.toolId === 'remove-schedule') {
-      await executeToolCall('remove-schedule', async (parameters) => {
-        await removeTaskScoped(scope(parameters.taskId));
-        return { success: true, data: i18n.t('Tool.AlarmClock.TaskRemoved', { taskId: parameters.taskId }) };
-      });
-      return;
-    }
-
-    // ── update-schedule ───────────────────────────────────────────────────
-    if (toolCall.toolId === 'update-schedule') {
-      await executeToolCall('update-schedule', async (parameters) => {
-        await updateTaskScoped(scope(parameters.taskId), {
+    } else if (toolCall.toolId === 'schedule-update') {
+      await executeToolCall('schedule-update', async (parameters, signal) => {
+        const task = await updateTaskScoped({ ...scope(), taskId: parameters.scheduleId }, {
+          ...('kind' in parameters && { schedule: clockRule(parameters) }),
+          ...(parameters.name !== undefined && { name: parameters.name }),
           ...(parameters.enabled !== undefined && { enabled: parameters.enabled }),
-          ...(parameters.message !== undefined && { payload: { message: parameters.message } }),
+          ...(parameters.message !== undefined && { payload: parameters.message === null ? null : { message: parameters.message } }),
           ...(parameters.activeHoursStart !== undefined && { activeHoursStart: parameters.activeHoursStart }),
           ...(parameters.activeHoursEnd !== undefined && { activeHoursEnd: parameters.activeHoursEnd }),
-        });
-        return { success: true, data: i18n.t('Tool.AlarmClock.TaskUpdated', { taskId: parameters.taskId }) };
+        }, { signal });
+        return { success: true, data: JSON.stringify(describeSchedule(task)) };
+      });
+    } else if (toolCall.toolId === 'schedule-delete') {
+      await executeToolCall('schedule-delete', async (parameters, signal) => {
+        await removeTaskScoped({ ...scope(), taskId: parameters.scheduleId }, { signal });
+        return { success: true, data: JSON.stringify({ scheduleId: parameters.scheduleId, deleted: true }) };
       });
     }
   },
