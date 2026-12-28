@@ -99,7 +99,7 @@ describe('SQLite nullable AgentDefinition projection', () => {
     const resolved = await resolveDesktopAgentDefinition({ agentId, definitionId, agentDefinitionService: definitions, agentInstanceService: instances });
     expect(resolved).toMatchObject({
       contributions: overrides.contributions,
-      toolPolicy: { disabledTools: ['wikiSearch', 'git'], allowedTools: ['webFetch'], options: { webFetch: {} } },
+      toolPolicy: { disabledTools: ['wikiSearch', 'git', 'git-run'], allowedTools: ['webFetch'], options: { webFetch: {} } },
       workflowInputs: { shared: 'chat', inherited: 'from definition' },
     });
     expect(resolved?.toolPolicy?.options).not.toHaveProperty('zxScript');
