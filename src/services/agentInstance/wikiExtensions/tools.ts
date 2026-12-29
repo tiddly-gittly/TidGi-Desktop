@@ -5,7 +5,7 @@ import type { IWikiService } from '@services/wiki/interface';
 import { permitWikiToolAction } from '@services/wiki/wikiOperations/sender/wikiToolAction';
 import type { WikiWorker } from '@services/wiki/wikiWorker';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
-import { runScript, type ScriptTools } from 'memeloop/scripts';
+import { runScript, type ScriptTools, type ScriptToolSource } from 'memeloop/scripts';
 import { randomUUID } from 'node:crypto';
 
 /** The registry can persist this snapshot. Neither source nor a callable module path crosses discovery. */
@@ -16,6 +16,7 @@ export interface WikiToolDescriptor {
   revision: string;
   location: 'wiki' | 'client';
   title: string;
+  source?: ScriptToolSource;
   /** Present on native ai-tool modules, including those with language "und". */
   language?: string;
 }

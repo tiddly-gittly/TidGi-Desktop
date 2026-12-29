@@ -4,14 +4,18 @@
 /**
  * @typedef {import('memeloop').BackgroundTaskView} Task
  * @typedef {Awaited<ReturnType<import('memeloop').BackgroundTaskService['get']>>} TaskDetails
+ * @typedef {Awaited<ReturnType<import('memeloop').BackgroundTaskService['list']>>} TaskPage
  * @typedef {{sessionId: string, output: string}} TerminalOutput
- * @typedef {{'terminal-start': Task, 'terminal-get-output': string | TerminalOutput,
- *   'background-task-get': TaskDetails, 'background-task-cancel': Task, 'background-task-list': {items: Task[]}}} Replies
- * @param {{tools: {call<K extends keyof Replies>(name: K, input: object): Promise<Replies[K]>}}} context
+ * @typedef {{'terminal-start': Task, 'terminal-get-output': string | TerminalOutput, 'background-task-cancel': Task}} Replies
+ * @param {{tools: {
+ *   call(name: 'background-task-read', input: {taskId: string}): Promise<TaskDetails>;
+ *   call(name: 'background-task-read', input: {cursor?: string, limit?: number}): Promise<TaskPage>;
+ *   call<K extends keyof Replies>(name: K, input: object): Promise<Replies[K]>;
+ * }}} context
  */
 export default async function checkTerminals({ tools }) {
   /** @param {string} taskId */
-  const get = taskId => tools.call('background-task-get', { taskId });
+  const get = taskId => tools.call('background-task-read', { taskId });
   /** @param {Task} task */
   const cancel = ({ taskId, revision }) => tools.call('background-task-cancel', { taskId, revision });
   /**
@@ -42,7 +46,7 @@ export default async function checkTerminals({ tools }) {
     active = fast;
     if (!fast.taskId) throw new Error('Expected a short-command receipt');
     const completed = await waitFor('short command to finish', async () => {
-      const { items } = await tools.call('background-task-list', {});
+      const { items } = await tools.call('background-task-read', {});
       return find(items, fast.taskId)?.state === 'finished' && get(fast.taskId);
     });
     active = undefined;
@@ -80,7 +84,7 @@ export default async function checkTerminals({ tools }) {
       stopped.taskId !== slow.taskId || stopped.resourceId !== running.resourceId || stopped.state !== 'cancelled' ||
       stopped.result?.ok !== false || stopped.result.summary !== 'Cancelled'
     ) throw new Error(`Invalid cancellation receipt: ${JSON.stringify(stopped)}`);
-    const { items } = await tools.call('background-task-list', {});
+    const { items } = await tools.call('background-task-read', {});
     const finished = find(items, fast.taskId);
     const target = find(items, slow.taskId);
     if (finished?.state !== 'finished' || finished.ok !== true || target?.state !== 'cancelled' || target.ok !== false) {

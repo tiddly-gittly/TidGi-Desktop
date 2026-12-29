@@ -6,6 +6,8 @@ import { persistAction, type WikiToolMode } from './toolsWorker';
 export interface GuideScope {
   readOnly: boolean;
   modules: Array<Pick<WikiModuleTool, 'title' | 'name' | 'revision'>>;
+  /** Set only by the bound desktop adapter, never by the caller's arguments. */
+  promptName?: string;
 }
 
 export function wikiGuide(instance: ITiddlyWiki, workspaceId: string, mode: WikiToolMode = instance.syncer ? 'persistent' : 'memory') {
@@ -27,7 +29,7 @@ export function wikiGuide(instance: ITiddlyWiki, workspaceId: string, mode: Wiki
   return {
     list: (scope: GuideScope) => directory(scope).snapshot(),
     async run(scope: GuideScope, operation: WikiOperation, input: Record<string, unknown>, revision: string) {
-      const invoke = () => directory(scope).execute(operation, input, revision);
+      const invoke = () => directory(scope).execute(operation, input, revision, scope.promptName);
       if (operation !== 'wiki-run-action' || mode !== 'persistent') return invoke();
       if (!instance.syncer) throw new Error('Wiki filesystem syncer is unavailable');
       return persistAction(instance, invoke);

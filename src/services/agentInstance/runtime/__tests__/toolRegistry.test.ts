@@ -43,6 +43,19 @@ describe('Desktop tool binding', () => {
     expect(bindDesktopTools({}).options).toHaveProperty('mcpClient');
   });
 
+  it.each([
+    ['mcp-ui_snapshot', 'tidgi-ui-snapshot'],
+    ['mcp-ui-snapshot', 'tidgi-ui-snapshot'],
+    ['mcp-server-ui_snapshot', 'tidgi-ui-snapshot'],
+    ['mcp-server-ui-snapshot', 'tidgi-ui-snapshot'],
+    ['mcp-server-read_file', 'tidgi-read_file'],
+  ])('preserves the old exclusion %s after renaming the app tool', (old, current) => {
+    const policy = normalizeDesktopToolPolicy({ disabledTools: [old] });
+    expect(policy.disabledTools).toEqual(expect.arrayContaining([old, current]));
+    expect(normalizeDesktopToolPolicy(policy)).toEqual(policy);
+    expect(normalizeDesktopToolPolicy({ disabledTools: [current] }).disabledTools).toEqual([current]);
+  });
+
   it('never grants permanent deletion via the recycle bin and enforces approval on opt-in', () => {
     const defaults = bindDesktopTools({});
     expect(defaults.allowedTools).toContain('conversationTrash');
@@ -91,6 +104,16 @@ describe('Desktop tool binding', () => {
     expect(bindDesktopTools(migrated)).toEqual(migrated);
     expect(old.options.updateConversationIdentity).toBe(identity);
     expect(desktopBuiltinToolDefinitions.flatMap(d => Object.keys(d.llmToolSchemas ?? {}))).not.toContain('updateConversationIdentity');
+  });
+
+  it('carries background read exclusions forward without migrating grants or approvals', () => {
+    const old = ['background-task-list', 'background-task-get'];
+    const saved = { allowedTools: old, options: { 'background-task-get': { approval: { mode: 'auto' } } } };
+    expect(normalizeDesktopToolPolicy(saved)).toEqual(saved);
+    expect(bindDesktopTools({ allowedTools: ['background-task-read'], disabledTools: old })).toMatchObject({
+      allowedTools: [],
+      disabledTools: ['background-task-read'],
+    });
   });
 
   it('maps saved child grants and exclusions to one call without reviving the old finish tool', () => {
@@ -185,14 +208,22 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
         expect(tools.canCallFromScript?.(name)).toBe(true);
         expect(tools.getToolParameterSchema?.(name)).toBe(host.getToolParameterSchema(name));
       }
-      for (const name of ['background-task-list', 'background-task-get', 'background-task-update', 'background-task-cancel']) {
+      for (const name of ['background-task-read', 'background-task-update', 'background-task-cancel']) {
         expect(host.hasTool(name)).toBe(false);
         expect(tools.canCallFromScript?.(name)).toBe(enabled);
         expect(typeof tools.getTool(name)).toBe(enabled ? 'function' : 'undefined');
       }
-      if (enabled) {
-        const list = tools.getTool('background-task-list') as (input: object, caller: { conversationId: string }) => Promise<unknown>;
-        expect(await list({}, { conversationId: 'parent' })).toMatchObject({ result: { items: [] } });
+      for (const old of ['background-task-list', 'background-task-get']) {
+        expect(tools.canCallFromScript?.(old)).toBe(false);
+        expect(tools.getTool(old)).toBeUndefined();
+      }
+      if (backgroundTasks) {
+        const read = tools.getTool('background-task-read') as (input: object, caller: { conversationId: string }) => Promise<unknown>;
+        const caller = { conversationId: 'parent' };
+        expect(await read({}, caller)).toMatchObject({ result: { items: [] } });
+        const { taskId } = await backgroundTasks.start({ ...caller, kind: 'agent', label: 'Review' }, async () => ({ ok: true, summary: 'done' }));
+        expect(await read({ taskId }, caller)).toMatchObject({ result: { taskId, kind: 'agent' } });
+        await expect(read({ taskId, limit: 1 }, caller)).rejects.toThrow();
       }
     } finally {
       await runtime.dispose();

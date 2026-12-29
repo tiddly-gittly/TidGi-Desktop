@@ -102,9 +102,10 @@ export function createWikiToolRuntime(host: Host) {
         throw new Error('rpc_permission_denied');
       }
       const policy = await services.getToolPolicy(conversationId);
-      return tools.filter(tool => permitsWikiTool(policy, tool.name)).map(({ name, description, parameters, revision, guide }) => ({
+      return tools.filter(tool => permitsWikiTool(policy, tool.name)).map(({ name, description, parameters, revision, guide, source }) => ({
         name,
         description,
+        ...(source && { source }),
         parameters,
         revision,
         ...(guide === undefined ? {} : { guide }),
@@ -115,7 +116,7 @@ export function createWikiToolRuntime(host: Host) {
       const workspaceId = await instances.getConversationWorkspace(conversationId);
       if (!workspaceId) throw new Error('rpc_permission_denied');
       signal?.throwIfAborted();
-      if (!permitsWikiTool(await services.getToolPolicy(conversationId), call.name)) throw new Error('rpc_permission_denied');
+      if (!permitsWikiTool(await services.getToolPolicy(conversationId), call.name, call.args.title)) throw new Error('rpc_permission_denied');
       return executeOnce(database, call, workspaceId, async () => {
         const tools = await remoteCatalog(call, workspaceId);
         const tool = tools.find(item => item.name === call.name && item.revision === call.expectedRevision);
@@ -144,7 +145,7 @@ export function createWikiToolRuntime(host: Host) {
         return tools.filter(tool => permitsWikiTool(policy, tool.name)).map(tool => ({
           ...tool,
           async execute(arguments_, invocation) {
-            if (!permitsWikiTool(await services.getToolPolicy(conversationId), tool.name)) throw new Error('rpc_permission_denied');
+            if (!permitsWikiTool(await services.getToolPolicy(conversationId), tool.name, arguments_.title)) throw new Error('rpc_permission_denied');
             return tool.execute(arguments_, invocation);
           },
         }));

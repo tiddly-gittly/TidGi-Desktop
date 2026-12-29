@@ -251,7 +251,8 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     Then the paginated JSON in "[data-testid='prompt-preview-audit-detail'] pre" with next button "[data-testid='prompt-preview-audit-detail-next']" should contain these texts and exclude "Schema.WikiSearch.":
       | UNSENT_PREVIEW_INPUT |
       | run-tool-script |
-      | tools.list() |
+      | tools.tree() |
+      | tools.tree(root) |
       | tools.search(query) |
       | tools.describe(name) |
       | tools.call(name, args) |

@@ -23,13 +23,15 @@ type DirectCallContext = Pick<
 >;
 
 /** Dynamic MCP calls and turn-ending tools cannot use executeToolCall, which owns static tool approval and always continues the loop. */
-export async function approveDirectToolCall(context: DirectCallContext, parameters: Record<string, unknown>): Promise<boolean> {
+export async function approveDirectToolCall(context: DirectCallContext, parameters: Record<string, unknown>, formerNames: readonly string[] = []): Promise<boolean> {
   const { toolCall, toolConfig, workflowContext, requestId } = context;
   if (!toolCall?.found) return false;
   const approval = toolConfig.approval;
   const { toolId: toolName, originalText } = toolCall;
   const { toolApprovals, runtimeId, operationSignal } = workflowContext;
   let decision = evaluateApproval(approval, toolName, parameters);
+  // A renamed MCP tool must still respect old denials, never inherit old grants.
+  if (approval?.denyPatterns?.length && formerNames.some(name => evaluateApproval(approval, name, parameters) === 'deny')) decision = 'deny';
   if (decision === 'pending' && toolApprovals && runtimeId && requestId) {
     const conversationId = workflowContext.agent.id;
     decision = await toolApprovals.requestApproval({

@@ -3,6 +3,7 @@ import { WikiChannel } from '@/constants/channels';
 import { container } from '@services/container';
 import type { wikiOperationRpc } from '@services/wiki/wikiOperations/executor/wikiOperationInServer';
 import { createWorkerMethodProxy } from 'electron-ipc-cat/host';
+import { runScript } from 'memeloop/scripts';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -41,6 +42,7 @@ it('requires live authorization and disk acknowledgement across the Wiki worker 
     `title: Schedule
 tags: $:/tags/AI/Prompt/Actions
 description: Create a sample using caption
+parameters: {"type":"object","properties":{"caption":{"type":"string"}},"required":["caption"],"additionalProperties":false}
 
 <$action-setfield $tiddler="Breakfast" tags="Sample" text=<<caption>>/>`,
   );
@@ -101,7 +103,7 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     expect(readonly[0].guide).toBe('local (und) Guide: Notes');
     expect(readonly[0].description).not.toContain('Guide: Notes');
     await expect(readonly[0].execute({}, invocation)).resolves.toMatchObject({
-      items: [{ root: 'local', kind: 'local', count: 3, next: { operation: 'browse', root: 'local' } }],
+      items: [{ root: 'local', type: 'local', count: 3, next: { operation: 'browse', root: 'local' } }],
     });
     await expect(readonly[0].execute({ root: 'local', limit: 1 }, invocation)).resolves.toMatchObject({ total: 3, nextOffset: 1 });
     expect(await readonly[0].execute({ operation: 'read', root: 'local', title: 'Guide' }, invocation)).toMatchObject({ title: 'Guide', text: 'Notes' });
@@ -112,6 +114,17 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     const guide = writable.find(item => item.name === 'wiki-catalog')!;
     const schedule = writable.find(item => item.name === 'wiki-run-action')!;
     const search = writable.find(item => item.name === 'wiki-run-query')!;
+    const direct = writable.find(item => item.name === 'wiki:action:Schedule')!;
+    expect(direct.source).toEqual({ type: 'Actions', tiddlerTitle: 'Schedule', origin: 'local' });
+    expect(inspect.source).toEqual({ type: 'ai-tool', tiddlerTitle: 'Inspect.js', origin: 'local' });
+    await expect(direct.execute({ title: 'Other' }, invocation)).rejects.toThrow('Invalid Wiki tool arguments');
+    for (const disabled of [direct.name, schedule.name]) {
+      disabledTools.push(disabled);
+      expect((await catalog()).some(entry => entry.name === direct.name)).toBe(false);
+      await expect(direct.execute({ caption: 'blocked' }, invocation)).rejects.toThrow('rpc_permission_denied');
+      await expect(schedule.execute({ title: 'Schedule', variables: { caption: 'blocked' } }, invocation)).rejects.toThrow('rpc_permission_denied');
+      disabledTools.pop();
+    }
     await expect(guide.execute({ operation: 'search' }, invocation)).rejects.toThrow('Invalid wiki-catalog arguments');
     await expect(schedule.execute({ title: 'Schedule', limit: 1 }, invocation)).rejects.toThrow('Invalid wiki-run-action arguments');
     await expect(search.execute({ title: 'SearchNotes', root: 'local' }, invocation)).rejects.toThrow('Invalid wiki-run-query arguments');
@@ -200,6 +213,30 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
     await expect(schedule.execute(action, invocation)).resolves.toEqual({ invoked: true, title: 'Schedule' });
     expect(await readFile(file('Breakfast'), 'utf8')).toContain('Breakfast at eight');
     await expect(search.execute({ title: 'SearchNotes' }, invocation)).resolves.toEqual({ items: ['Breakfast'], total: 1 });
+    disabledTools.push('wiki-catalog');
+    const published = await catalog();
+    const get = (name: string) => published.find(entry => entry.name === name);
+    expect(get('wiki-catalog')).toBeUndefined();
+    const resultFromScript = await runScript({
+      tools: { list: () => published, get, call: (name, args, signal) => get(name)!.execute(args, { ...invocation, signal }) },
+      script: `export default async ({ tools }) => {
+        const [hit] = await tools.search("Schedule");
+        const query = (await tools.tree("wiki:local")).find(entry => entry.source.type === "DataSource");
+        const action = await tools.call(hit.name, {caption: "Published directly"});
+        return {hit, query, action, titles: await tools.call(query.name), js: await tools.describe("inspect")};
+      }`,
+    });
+    expect(resultFromScript).toMatchObject({
+      hit: { source: direct.source },
+      query: { source: { tiddlerTitle: 'SearchNotes' } },
+      js: { source: inspect.source },
+      action: { invoked: true, title: 'Schedule' },
+      titles: { items: ['Breakfast'], total: 1 },
+    });
+    expect(await readFile(file('Breakfast'), 'utf8')).toContain('Published directly');
+    workspace.readOnlyMode = true;
+    await expect(direct.execute({ caption: 'blocked' }, invocation)).rejects.toThrow('rpc_permission_denied');
+    workspace.readOnlyMode = false;
     const [review] = await hooks();
     expect(review.descriptor.point).toBe('agent.beforeTurnEnd@1');
     expect(await review.invoke({ tools: [{ name: 'store', succeeded: 1, failed: 0 }] })).toEqual({ action: 'continue', prompt: 'Notes' });

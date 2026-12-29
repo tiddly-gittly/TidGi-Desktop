@@ -52,7 +52,8 @@ function expectOmittedOptionalFields(value: AgentDefinition | undefined, except?
 
 async function resolveDefinition(): Promise<AgentDefinition | null> {
   const instances = new AgentInstanceService();
-  vi.spyOn(instances, 'getAgentMetadata').mockResolvedValue(undefined);
+  const repository = database.getRepository(AgentInstanceEntity);
+  vi.spyOn(instances, 'getAgentMetadata').mockImplementation(id => getAgentMetadata(repository, id));
   return await resolveDesktopAgentDefinition({
     agentId: 'sqlite-conversation',
     definitionId: baseDefinition.id,
@@ -117,6 +118,13 @@ describe('SQLite nullable AgentDefinition projection', () => {
     const stored = await database.getRepository(AgentDefinitionEntity).findOneByOrFail({ id: baseDefinition.id });
     for (const field of optionalFields) expect(stored[field], field).toBeNull();
 
+    const unbound = await resolveDefinition();
+    expect(unbound?.contributions).toEqual({ settings: { noteHandoff: false } });
+    await database.getRepository(AgentInstanceEntity).save({
+      id: 'sqlite-conversation',
+      agentDefId: baseDefinition.id,
+      status: { state: 'idle' },
+    });
     const resolved = await resolveDefinition();
     expect(resolved?.id).toBe(baseDefinition.id);
     expect(resolved?.contributions).toBeUndefined();

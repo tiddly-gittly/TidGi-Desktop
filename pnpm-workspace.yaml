@@ -57,11 +57,11 @@ allowBuilds:
 blockExoticSubdeps: false
 
 minimumReleaseAgeExclude:
-  - 'memeloop-cli@0.6.0 || 0.6.3 || 0.7.0'
-  - 'memeloop@0.6.0 || 0.7.0 || 0.7.1 || 0.8.0'
-  - '@memeloop/tiddlywiki@0.1.0 || 0.2.1'
-  - '@memeloop/libp2p@0.5.0 || 0.6.0 || 0.6.1'
-  - '@memeloop/react-ui@0.5.0 || 0.6.0 || 0.6.1 || 0.7.0'
+  - 'memeloop-cli@0.6.0 || 0.6.3 || 0.7.0 || 0.8.0'
+  - 'memeloop@0.6.0 || 0.7.0 || 0.7.1 || 0.8.0 || 0.9.0'
+  - '@memeloop/tiddlywiki@0.1.0 || 0.2.1 || 0.3.0'
+  - '@memeloop/libp2p@0.5.0 || 0.6.0 || 0.6.1 || 0.6.2'
+  - '@memeloop/react-ui@0.5.0 || 0.6.0 || 0.6.1 || 0.7.0 || 0.7.1'
   - '@typescript-eslint/eslint-plugin@8.61.0'
   - '@typescript-eslint/parser@8.61.0'
   - '@typescript-eslint/project-service@8.61.0'

@@ -1,4 +1,4 @@
-import { assertWikiOperationInput, isWikiOperation, wikiOperations } from '@memeloop/tiddlywiki';
+import { assertWikiOperationInput, assertWikiPromptInput, isWikiOperation, wikiOperations, wikiPromptOperation, wikiPromptToolName } from '@memeloop/tiddlywiki';
 import type { IWikiService } from '@services/wiki/interface';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
 import type { ConversationTool, ToolPolicy } from 'memeloop';
@@ -22,9 +22,14 @@ export interface WikiToolServices {
   executeHook?: typeof executeWikiHook;
 }
 
-export function permitsWikiTool(policy: ToolPolicy | null, name: string): boolean {
-  return policy !== null && !policy.disabledTools?.includes(name) &&
-    (policy.allowedTools === undefined || policy.allowedTools.includes(name));
+export function permitsWikiTool(policy: ToolPolicy | null, name: string, title?: unknown): boolean {
+  const operation = wikiPromptOperation(name) ?? name;
+  // Apply an individual checkbox even to compatibility calls and receipt replay.
+  const entry = typeof title === 'string' && (name === 'wiki-run-action' || name === 'wiki-run-query')
+    ? wikiPromptToolName(name === 'wiki-run-action' ? 'Actions' : 'DataSource', title)
+    : name;
+  return policy !== null && !policy.disabledTools?.includes(entry) && !policy.disabledTools?.includes(operation) &&
+    (policy.allowedTools === undefined || policy.allowedTools.includes(operation));
 }
 
 /** Both tools and hooks are bound to a running Wiki, not the currently visible tab. */
@@ -98,10 +103,10 @@ export async function conversationCatalog(
   const items = workspace.readOnlyMode ? [] : await discover(workspaceId);
   const current = await checkBinding();
   const policy = await services.getToolPolicy(conversationId);
-  const requireTool = async (name: string, signal?: AbortSignal, scope?: GuideScope) => {
+  const requireTool = async (name: string, signal?: AbortSignal, scope?: GuideScope, title?: unknown) => {
     const latest = await services.getToolPolicy(conversationId);
     if (
-      worker !== wiki.getWorker(workspaceId) || !permitsWikiTool(latest, name) ||
+      worker !== wiki.getWorker(workspaceId) || !permitsWikiTool(latest, name, title) ||
       scope?.modules.some(module => !permitsWikiTool(latest, module.name))
     ) throw new Error('rpc_permission_denied');
     signal?.throwIfAborted();
@@ -111,6 +116,7 @@ export async function conversationCatalog(
     name: tool.name,
     description: tool.description,
     parameters: tool.parameters,
+    ...(tool.source && { source: tool.source }),
     revision: tool.revision,
     async execute(arguments_, invocation) {
       if (invocation.conversationId !== conversationId) throw new Error('rpc_permission_denied');
@@ -129,12 +135,17 @@ export async function conversationCatalog(
   const guide = await worker.listWikiGuides(scope);
   if ((await checkBinding()).readOnlyMode !== scope.readOnly) throw new Error('rpc_permission_denied');
   if (!guide) return tools;
-  for (const name of guide.operations) {
+  const entries = [
+    ...guide.operations.map(operation => ({ operation, prompt: undefined })),
+    ...(guide.promptTools ?? []).map(prompt => ({ operation: prompt.operation, prompt })),
+  ];
+  for (const { operation, prompt } of entries) {
+    const name = prompt?.name ?? operation;
     if (!permitsWikiTool(policy, name)) continue;
     const revision = createHash('sha256').update(JSON.stringify([workspaceId, name, guide.revision])).digest('hex');
     tools.push({
       name,
-      ...wikiOperations[name],
+      ...(prompt ? { description: prompt.description, parameters: structuredClone(prompt.parameters), source: { ...prompt.source } } : wikiOperations[operation]),
       revision,
       ...(name === 'wiki-catalog' && guide.summary && { guide: guide.summary }),
       async execute(arguments_, invocation) {
@@ -142,22 +153,23 @@ export async function conversationCatalog(
         const { signal } = invocation;
         // Pin the requested title and variables before any asynchronous checks or consent dialog.
         const input = structuredClone(arguments_);
-        await requireTool(name, signal, scope);
-        assertWikiOperationInput(name, input);
-        if (name !== 'wiki-catalog') {
-          const { title } = input;
+        if (prompt) assertWikiPromptInput(prompt, input);
+        else assertWikiOperationInput(operation, input);
+        const title = prompt?.source.tiddlerTitle ?? input.title;
+        await requireTool(name, signal, scope, title);
+        if (operation !== 'wiki-catalog') {
           if (typeof title !== 'string' || !title.trim()) throw new TypeError('Expected a published tiddler title');
           await approve({
             name,
             title,
-            description: wikiOperations[name].description,
+            description: prompt?.description ?? wikiOperations[operation].description,
             revision: createHash('sha256').update(JSON.stringify([revision, title])).digest('hex'),
           }, signal);
         }
         const active = await checkBinding(signal, !scope.readOnly);
         if (active.readOnlyMode !== scope.readOnly) throw new Error('rpc_permission_denied');
-        await requireTool(name, signal, scope);
-        return worker.runWikiGuide(scope, name, input, guide.revision);
+        await requireTool(name, signal, scope, title);
+        return worker.runWikiGuide(prompt ? { ...scope, promptName: name } : scope, operation, input, guide.revision);
       },
     });
   }

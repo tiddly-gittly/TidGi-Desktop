@@ -76,6 +76,18 @@ function isBuiltinHost(config: ModelContextProtocolParameter, definitionId: stri
   return !config.command && definitionId.startsWith('memeloop:') && config.serverUrl === 'http://127.0.0.1:38385/mcp';
 }
 
+type MCPSource = 'tidgi' | 'external';
+
+function mcpSource(config: ModelContextProtocolParameter, definitionId: string): MCPSource {
+  const useHost = config.useHostServer === true || (config.useHostServer === undefined && isBuiltinHost(config, definitionId));
+  return useHost ? 'tidgi' : 'external';
+}
+
+// Connection identity can include credentials. Keep it in memory only.
+function mcpConnectionKey(source: MCPSource, config: ModelContextProtocolParameter, token?: string): string {
+  return JSON.stringify([source, config.command, config.args, config.serverUrl, token]);
+}
+
 function toolTimeoutMs(config: ModelContextProtocolParameter, definitionId: string): number | undefined {
   if (config.toolTimeoutSecond !== undefined) return config.toolTimeoutSecond * 1000;
   // MemeLoop ships timeoutSecond: 30 in its host profiles, even before a
@@ -90,19 +102,22 @@ export async function resolveMCPHostConnection(
   config: ModelContextProtocolParameter,
   definitionId: string,
   getPreferences: () => Pick<IPreferenceService, 'get'>,
-): Promise<{ config: ModelContextProtocolParameter; token?: string } | undefined> {
-  const useHost = config.useHostServer === true || (config.useHostServer === undefined && isBuiltinHost(config, definitionId));
-  if (!useHost) return { config };
+): Promise<{ source: MCPSource; config: ModelContextProtocolParameter; token?: string } | undefined> {
+  const source = mcpSource(config, definitionId);
+  if (source === 'external') return { source, config };
   const preferences = getPreferences();
   if (!await preferences.get('mcpServerEnabled')) return undefined;
   const port = await preferences.get('mcpServerPort');
   const token = await preferences.get('mcpServerRequireToken') ? (await preferences.get('mcpServerToken')).trim() : undefined;
-  return { config: { ...config, command: undefined, serverUrl: `http://127.0.0.1:${port}/mcp` }, token };
+  return { source, config: { ...config, command: undefined, serverUrl: `http://127.0.0.1:${port}/mcp` }, token };
 }
 
 /** Per-instance MCP client state, keyed by agent instance ID */
 interface MCPClientState {
   connectionKey: string;
+  source: MCPSource;
+  /** Exact model name → original wire name, scoped to this connection. */
+  routes: Map<string, string>;
   /** Available tools from the MCP server */
   tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>;
   client: Client;
@@ -119,17 +134,23 @@ function normalizeMCPInputSchema(value: unknown): Record<string, PortableLlmJson
   return schema;
 }
 
-// Keep dynamically advertised names separate from the peer RPC tools mcp-call and mcp-discover.
-const serverToolPrefix = 'mcp-server-';
-
 export function createMCPModelToolDefinitions(
   tools: MCPClientState['tools'],
+  source: MCPSource = 'external',
 ): Array<{ name: string; description?: string; inputSchema: Record<string, PortableLlmJsonValue> }> {
+  // Only the resolved app connection owns tidgi-; never infer it from a wire name or URL.
+  const prefix = source === 'tidgi' ? 'tidgi-' : 'mcp-server-';
   return tools.map(tool => ({
-    name: `${serverToolPrefix}${tool.name}`,
+    name: `${prefix}${tool.name}`,
     ...(tool.description === undefined ? {} : { description: tool.description }),
     inputSchema: normalizeMCPInputSchema(tool.inputSchema),
   }));
+}
+
+function formerHostToolNames(wireName: string): string[] {
+  const names = [wireName];
+  if (wireName.startsWith('ui-')) names.push(`ui_${wireName.slice(3)}`);
+  return names.flatMap(name => [`mcp-server-${name}`, `mcp-${name}`]);
 }
 
 const clientStates = new Map<string, MCPClientState>();
@@ -180,6 +201,7 @@ async function connectAndListTools(
   config: ModelContextProtocolParameter,
   agentId: string,
   connectionKey: string,
+  source: MCPSource,
   signal?: AbortSignal,
   token?: string,
 ): Promise<MCPClientState['tools']> {
@@ -211,6 +233,8 @@ async function connectAndListTools(
 
     clientStates.set(agentId, {
       connectionKey,
+      source,
+      routes: new Map(),
       tools,
       client,
       connected: true,
@@ -272,6 +296,8 @@ async function callMCPTool(
 export async function cleanupMCPClient(agentId: string): Promise<void> {
   const state = clientStates.get(agentId);
   if (state) {
+    // Revoke routes before awaiting close; a replacement may connect in the meantime.
+    clientStates.delete(agentId);
     try {
       if (state.client && typeof (state.client as { close?: () => Promise<void> }).close === 'function') {
         await (state.client as { close: () => Promise<void> }).close();
@@ -279,7 +305,6 @@ export async function cleanupMCPClient(agentId: string): Promise<void> {
     } catch (error) {
       logger.warn('MCP cleanup error', { error, agentId });
     }
-    clientStates.delete(agentId);
   }
 }
 
@@ -293,7 +318,7 @@ export const mcpDefinition = defineDesktopTool({
   configSchema: ModelContextProtocolParameterSchema,
   // No static llmToolSchemas — MCP tools are dynamic
 
-  async onProcessPrompts({ config, workflowContext, registerModelTool }) {
+  async onProcessPrompts({ config, workflowContext, registerModelTool, toolPolicy }) {
     const agentId = workflowContext?.agent?.id;
     const signal = workflowContext?.operationSignal;
     if (!agentId || signal?.aborted) return;
@@ -306,10 +331,9 @@ export const mcpDefinition = defineDesktopTool({
       await cleanupMCPClient(agentId);
       return;
     }
-    const { config: effectiveConfig, token } = connection;
+    const { config: effectiveConfig, source, token } = connection;
     if (signal?.aborted) return;
-    // This value stays in process memory and is never logged or persisted.
-    const connectionKey = JSON.stringify([effectiveConfig.command, effectiveConfig.args, effectiveConfig.serverUrl, token]);
+    const connectionKey = mcpConnectionKey(source, effectiveConfig, token);
 
     // Connect if not already connected
     let state = clientStates.get(agentId);
@@ -318,31 +342,43 @@ export const mcpDefinition = defineDesktopTool({
       state = undefined;
     }
     if (!state?.connected) {
-      const tools = await connectAndListTools(effectiveConfig, agentId, connectionKey, signal, token);
+      const tools = await connectAndListTools(effectiveConfig, agentId, connectionKey, source, signal, token);
       state = clientStates.get(agentId);
       if (!tools.length) return;
     }
 
-    if (!state?.tools.length || signal?.aborted) return;
+    if (!state?.tools.length || state.connectionKey !== connectionKey || signal?.aborted) return;
 
-    for (const tool of createMCPModelToolDefinitions(state.tools)) registerModelTool(tool, { scriptCallable: true });
+    state.routes.clear();
+    for (const [index, tool] of createMCPModelToolDefinitions(state.tools, state.source).entries()) {
+      if (toolPolicy?.disabledTools?.includes(tool.name)) continue;
+      registerModelTool(tool, { scriptCallable: true });
+      state.routes.set(tool.name, state.tools[index].name);
+    }
   },
 
   async onResponseComplete(context) {
     const { config, toolCall, addToolResult, workflowContext, hooks, requestId, yieldToSelf } = context;
-    if (!config || !toolCall?.found || !toolCall.toolId.startsWith(serverToolPrefix)) return;
+    if (!config || !toolCall?.found) return;
 
     const signal = workflowContext.operationSignal;
     if (signal?.aborted) return;
     const agentId = workflowContext.agent.id;
-    const mcpToolName = toolCall.toolId.slice(serverToolPrefix.length);
     const connection = clientStates.get(agentId);
+    if (!connection?.connected || connection.source !== mcpSource(config, workflowContext.agent.agentDefId)) return;
+    // Two external servers may advertise the same tool name across a profile change.
+    if (connection.source === 'external' && connection.connectionKey !== mcpConnectionKey('external', config)) return;
+    const mcpToolName = connection.routes.get(toolCall.toolId);
+    if (mcpToolName === undefined) return;
     const parameters = structuredClone(toolCall.parameters ?? {});
-    if (context.toolConfig?.approval && !await approveDirectToolCall(context, parameters)) return;
+    if (context.toolConfig?.approval) {
+      const formerNames = connection.source === 'tidgi' ? formerHostToolNames(mcpToolName) : [];
+      if (!await approveDirectToolCall(context, parameters, formerNames)) return;
+    }
 
     // Never transfer a pending approval to a newly connected server.
     const timeoutMs = toolTimeoutMs(config, workflowContext.agent.agentDefId);
-    const result = connection === clientStates.get(agentId)
+    const result = connection === clientStates.get(agentId) && connection.routes.get(toolCall.toolId) === mcpToolName
       ? await callMCPTool(agentId, mcpToolName, parameters, signal, timeoutMs)
       : { success: false, error: 'MCP connection changed during approval.' };
     if (!result || signal?.aborted) return;

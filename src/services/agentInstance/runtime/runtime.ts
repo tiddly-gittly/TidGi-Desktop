@@ -84,6 +84,13 @@ export async function resolveDesktopAgentDefinition(options: {
   const overrides = instance?.agentDefId === options.definitionId ? instance : undefined;
   const { contributions: merged, workflowInputs } = resolvePromptSource(definition, overrides);
   const contributions = { ...merged };
+  // Core applies contribution settings after host preferences. A Persona or chat
+  // may opt out, but cannot grant a handoff or redirect it to another Wiki.
+  const disableHandoff = !overrides || overrides.preview || overrides.volatile || definition.contributions?.settings?.noteHandoff === false;
+  if (disableHandoff || contributions.settings) {
+    const { knowledgeWorkspaceId: _target, noteHandoff, ...settings } = contributions.settings ?? {};
+    contributions.settings = disableHandoff || noteHandoff === false ? { ...settings, noteHandoff: false } : settings;
+  }
   if (options.messageFormat) {
     contributions.prompts = [
       ...contributions.prompts ?? [],
@@ -108,7 +115,7 @@ export async function resolveDesktopAgentDefinition(options: {
   }
   return {
     ...definition,
-    ...(merged || options.messageFormat ? { contributions } : {}),
+    ...(merged || options.messageFormat || disableHandoff ? { contributions } : {}),
     toolPolicy,
     ...(workflowInputs && { workflowInputs }),
     ...(overrides?.modelConfig && { modelConfig: overrides.modelConfig }),
@@ -200,7 +207,6 @@ export class MemeLoopDesktopRuntime {
       agentDefinitionService: IAgentDefinitionService;
       getMessageFormat: () => IPreferences['agentMessageFormat'];
       getWorkflowSettings?: WorkflowContext['getWorkflowSettings'];
-      workflowKnowledge?: WorkflowContext['workflowKnowledge'];
       importArtifact?: WorkflowContext['importArtifact'];
       resolveConversationTools?: WorkflowContext['resolveConversationTools'];
       resolveWorkflowHookHandlers?: WorkflowContext['resolveWorkflowHookHandlers'];
@@ -385,7 +391,6 @@ export class MemeLoopDesktopRuntime {
       ),
       loopScriptPolicy: this.options.loopScriptPolicy,
       getWorkflowSettings: this.options.getWorkflowSettings,
-      workflowKnowledge: this.options.workflowKnowledge,
       resolveSmallModelRoute: () => resolveDesktopSmallModelRoute(this.options.externalAPIService, this.options.deviceNetworkService),
       goals: this.options.goals,
       conversationInbox: this.options.conversationInbox,

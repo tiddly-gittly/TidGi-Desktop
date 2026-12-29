@@ -13,6 +13,7 @@ import { cleanupMCPClient } from '@services/agentInstance/tools/modelContextProt
 import { container } from '@services/container';
 import type { IDatabaseService } from '@services/database/interface';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
+import type { IPreferenceService } from '@services/preferences/interface';
 import serviceIdentifier from '@services/serviceIdentifier';
 import { SupportedStorageServices } from '@services/types';
 import type { IWikiService } from '@services/wiki/interface';
@@ -142,7 +143,17 @@ describe('all tools integration', () => {
     return page.items;
   }
 
-  it.each(['native', 'script'])('offers and executes discovered MCP tools without offering the group ID (%s)', async mode => {
+  it.each([
+    { mode: 'native', host: true },
+    { mode: 'script', host: true },
+    { mode: 'native', host: false },
+    { mode: 'script', host: false },
+  ])('offers and executes only the discovered MCP name ($mode, host: $host)', async ({ mode, host }) => {
+    const preferences = container.get<IPreferenceService>(serviceIdentifier.Preference);
+    const settings = { ...preferences.getPreferences(), mcpServerEnabled: true, mcpServerPort: 28285, mcpServerRequireToken: false };
+    const get = vi.spyOn(preferences, 'get').mockImplementation(async key => settings[key]);
+    const name = host ? 'tidgi-ui-snapshot' : 'mcp-server-ui-snapshot';
+    const wrongName = host ? 'mcp-server-ui-snapshot' : 'tidgi-ui-snapshot';
     const definitions = container.get<IAgentDefinitionService>(serviceIdentifier.AgentDefinition);
     const definition = await definitions.getAgentDef(testAgentInstance.agentDefId);
     if (!definition) throw new Error('Missing test definition');
@@ -151,40 +162,57 @@ describe('all tools integration', () => {
       toolPolicy: {
         allowedTools: ['mcpClient'],
         disabledTools: mode === 'native' ? ['run-tool-script'] : [],
-        options: { mcpClient: { useHostServer: false, command: 'test-mcp' } },
+        options: { mcpClient: host ? { useHostServer: true } : { command: 'test-mcp' } },
       },
     });
     vi.spyOn(Client.prototype, 'connect').mockResolvedValue(undefined);
-    const list = vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [{ name: 'lookup', inputSchema: { type: 'object' } }] });
-    const call = vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({ content: [{ type: 'text', text: 'Found note' }] });
+    const list = vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [{ name: 'ui-snapshot', inputSchema: { type: 'object' } }] });
+    const call = vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({ content: [{ type: 'text', text: 'Snapshot result' }] });
     const runtime = await agentInstanceService.getDurableAgentRuntime();
     const id = testAgentInstance.id;
     const catalog = async () => {
       const { prepared } = await runtime.preparePromptPreview({ conversationId: id, signal: new AbortController().signal });
-      return prepared.executionTools.map(tool => tool.name).filter(name => name === 'mcpClient' || name.startsWith('mcp-server-'));
+      return prepared.executionTools.map(tool => tool.name).filter(tool => tool === 'mcpClient' || tool.startsWith('mcp-server-') || tool.startsWith('tidgi-'));
     };
     try {
       await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: ['mcpClient'] } });
       expect(await runtime.getConversationToolGroups(id)).toContain('mcpClient');
       expect(await catalog()).toEqual([]);
       expect(list).not.toHaveBeenCalled();
+      const disabled = mode === 'native' ? 'mcp-server-ui-snapshot' : 'mcp-ui_snapshot';
+      await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: [disabled] } });
+      expect(await catalog()).toEqual([]);
+      expect(list).toHaveBeenCalledOnce();
       await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: [] } });
-      const available = await catalog();
+      expect(await catalog()).toEqual([name]);
 
-      const source = `export default async function({ tools }) { return await tools.call('mcp-server-lookup', { topic: 'notes' }); }`;
-      const generate = vi.fn<IExternalAPIService['generatePortableLlm']>()
-        .mockReturnValueOnce(mode === 'script' ? mockToolCall('run-tool-script', { source }) : mockToolCall('mcp-server-lookup', { topic: 'notes' }))
+      const source = `export default async function({ tools }) {
+        const hits = await tools.search('${host ? '太记快照' : 'MCP'}');
+        const unrelated = await tools.search('${host ? 'MCP' : '太记快照'}');
+        const target = hits.find(hit => hit.name === '${name}');
+        if (!target || unrelated.some(hit => hit.name === target.name)) throw Error('Wrong discovery category');
+        return tools.call(target.name, { workspaceId: 'main-window' });
+      }`;
+      const generate = vi.fn<IExternalAPIService['generatePortableLlm']>();
+      if (mode === 'native') {
+        // Native models can emit names outside the advertised catalog.
+        generate.mockReturnValueOnce(mockToolCall(wrongName, {}))
+          .mockReturnValueOnce(mockToolCall(host ? 'tidgi-ui-click' : 'mcp-server-ui-click', {}));
+      }
+      generate
+        .mockReturnValueOnce(mode === 'script' ? mockToolCall('run-tool-script', { source }) : mockToolCall(name, { workspaceId: 'main-window' }))
         .mockReturnValueOnce(mockChunk('Done'));
       mockExternalAPIService.generatePortableLlm = generate;
-      await executeMessage('Look up notes');
+      await executeMessage('Take a snapshot');
       const names = generate.mock.calls[0][0].tools?.map(tool => tool.name);
       expect(names).not.toContain('mcpClient');
-      expect(names).toContain(mode === 'script' ? 'run-tool-script' : 'mcp-server-lookup');
+      expect(names).not.toContain(wrongName);
+      expect(names).toContain(mode === 'script' ? 'run-tool-script' : name);
       expect(call).toHaveBeenCalledOnce();
-      expect(call.mock.calls[0][0]).toMatchObject({ name: 'lookup', arguments: { topic: 'notes' } });
-      expect(JSON.stringify(generate.mock.calls[1][0].messages)).toContain('Found note');
-      expect(available).toEqual(['mcp-server-lookup']);
+      expect(call.mock.calls[0][0]).toMatchObject({ name: 'ui-snapshot', arguments: { workspaceId: 'main-window' } });
+      expect(JSON.stringify(generate.mock.calls.at(-1)?.[0].messages)).toContain('Snapshot result');
     } finally {
+      get.mockRestore();
       await cleanupMCPClient(id);
     }
   });
