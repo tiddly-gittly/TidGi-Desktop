@@ -423,21 +423,34 @@ describe('FileSystemAdaptor - Save Operations', () => {
         hasMetaFile: false,
       });
 
+      const attemptTimes: number[] = [];
+      const callback = vi.fn();
+      const message = 'Failed to save "TestTiddler": File is locked';
       mockUtils.saveTiddlerToFile.mockImplementation((_t, _f, cb) => {
+        attemptTimes.push(Date.now());
         const error: NodeJS.ErrnoException = new Error('File is locked');
         error.code = 'EBUSY';
         cb(error);
       });
 
-      const callback = vi.fn();
+      vi.useFakeTimers({ now: 0, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      try {
+        await Promise.all([
+          expect(adaptor.saveTiddler(tiddler, callback)).rejects.toThrow(message),
+          vi.runAllTimersAsync(),
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
 
-      await expect(adaptor.saveTiddler(tiddler, callback)).rejects.toThrow();
-
-      expect(callback).toHaveBeenCalledWith(expect.objectContaining({
-        message: expect.stringContaining('Failed to save'),
+      // Immediate first attempt, then 50 ms doubling up to the 2 s cap.
+      expect(attemptTimes).toEqual([0, 50, 150, 350, 750, 1550, 3150, 5150, 7150, 9150]);
+      expect(callback).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message }));
+      expect(mockWiki.addTiddler).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        title: '$:/temp/filesystem/error/TestTiddler',
+        'error-type': 'file-save-error',
+        text: expect.stringContaining(`after 10 retries.\n\nError: ${message}`),
       }));
-      expect(mockUtils.saveTiddlerToFile).toHaveBeenCalledTimes(10); // Default max retries
-      expect(mockWiki.addTiddler).toHaveBeenCalled(); // Error notification created
     });
 
     it('should not retry on non-lock errors', async () => {

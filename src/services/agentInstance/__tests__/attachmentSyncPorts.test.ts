@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DesktopAttachmentUploadStore } from '../attachmentUploadStore';
 import * as conversationEventQueries from '../conversationEventQueries';
@@ -35,7 +35,10 @@ describe('Desktop production attachment sync ports', () => {
   });
 
   it('resumes durable staging after reopening and keeps the renderer chunk limit', async () => {
-    const data = new Uint8Array(2 * chunkSize + 17).fill(42);
+    const data = new Uint8Array(2 * chunkSize + 17);
+    data.fill(42, 0, chunkSize);
+    data.fill(43, chunkSize, 2 * chunkSize);
+    data.fill(44, 2 * chunkSize);
     const reference = referenceFor(data);
     expect(await service.stageAttachmentChunk(reference, 0, data.subarray(0, chunkSize))).toBe(chunkSize);
     expect(await service.stageAttachmentChunk(reference, chunkSize, data.subarray(chunkSize, 2 * chunkSize))).toBe(2 * chunkSize);
@@ -44,10 +47,17 @@ describe('Desktop production attachment sync ports', () => {
     store = new DesktopAttachmentUploadStore(directory);
     Reflect.set(service, 'attachmentUploadStore', store);
     expect(await service.stageAttachmentChunk(reference, 0, data.subarray(0, chunkSize))).toBe(2 * chunkSize);
-    await service.stageAttachmentChunk(reference, 2 * chunkSize, data.subarray(2 * chunkSize));
+    expect(await service.stageAttachmentChunk(reference, 2 * chunkSize, data.subarray(2 * chunkSize))).toBe(data.byteLength);
     await service.commitStagedAttachment(reference.contentHash);
     expect(await service.verifyAttachment(reference.contentHash)).toBe(true);
-    expect(await service.readAttachmentRange(reference.contentHash, 0, chunkSize)).toEqual(data.subarray(0, chunkSize));
+    for (const offset of [0, chunkSize, 2 * chunkSize]) {
+      const expected = data.subarray(offset, offset + chunkSize);
+      const actual = await service.readAttachmentRange(reference.contentHash, offset, chunkSize);
+      assert.instanceOf(actual, Uint8Array);
+      expect(actual.byteLength).toBe(expected.byteLength);
+      expect(Buffer.from(actual.buffer, actual.byteOffset, actual.byteLength).equals(expected)).toBe(true);
+    }
+    await expect(service.readAttachmentRange(reference.contentHash, 0, chunkSize + 1)).rejects.toThrow('range');
     await expect(service.readAgentAttachmentRange(reference.contentHash, 0, chunkSize)).rejects.toThrow('range');
     for (const method of ['stageAttachmentChunk', 'commitStagedAttachment', 'verifyAttachment']) {
       expect(AgentInstanceServiceIPCDescriptor.properties).not.toHaveProperty(method);
