@@ -1,5 +1,6 @@
-import type { IWikiWorkspace, IWorkspace } from '@services/workspaces/interface';
-import { type AgentDefinition, type LoopScriptCapabilities, resolveWorkflowSettings, type WorkflowSettings } from 'memeloop';
+import type { IWikiWorkspace, IWorkspace, IWorkspaceService } from '@services/workspaces/interface';
+import { WorkspaceType } from '@services/workspaces/workspaceType';
+import { type AgentDefinition, effectiveToolPolicy, type LoopScriptCapabilities, resolveWorkflowSettings, type WorkflowSettings } from 'memeloop';
 
 export interface DesktopWorkflow extends LoopScriptCapabilities {
   workflowId: string;
@@ -21,17 +22,42 @@ const wikiBindingName = /^([0-9a-f]{64})-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[8
 // discards extra reference fields. This is a settings key, never an approval.
 export const inlineWorkflowModulePrefix = 'tidgi-bound-profile:';
 
+function validWorkspaceId(id: unknown): id is string {
+  return typeof id === 'string' && id.length > 0 && id === id.trim();
+}
+
 export function writableKnowledgeWorkspace(workspace: IWorkspace | undefined): workspace is IWikiWorkspace {
-  return !!workspace && 'wikiFolderLocation' in workspace && !workspace.readOnlyMode && !workspace.hibernated && !workspace.isSubWiki;
+  return !!workspace && validWorkspaceId(workspace.id) && 'wikiFolderLocation' in workspace &&
+    typeof workspace.wikiFolderLocation === 'string' && !!workspace.wikiFolderLocation.trim() &&
+    (workspace.workspaceType === undefined || workspace.workspaceType === WorkspaceType.folder) &&
+    !workspace.readOnlyMode && !workspace.hibernated && !workspace.isSubWiki;
 }
 
 export function hasKnowledgeTools({ toolPolicy }: Pick<AgentDefinition, 'toolPolicy'>): boolean {
-  return [['wikiSearch', 'wiki-search'], ['wikiOperation', 'wiki-put']].every(([toolId, call]) => {
-    if (toolPolicy?.disabledTools?.some(id => id === toolId || id === call) || (toolPolicy?.allowedTools && !toolPolicy.allowedTools.includes(toolId))) return false;
+  // This module also runs in Preferences. Use the browser-safe policy resolver for legacy exclusions.
+  const disabled = new Set(effectiveToolPolicy(toolPolicy)?.disabledTools);
+  return [['wikiSearch', 'wiki-read', 'wiki-search'], ['wikiOperation', 'wiki-put']].every(([toolId, ...calls]) => {
+    if (disabled.has(toolId) || calls.some(call => disabled.has(call)) || (toolPolicy?.allowedTools && !toolPolicy.allowedTools.includes(toolId))) return false;
     const approval = toolPolicy?.options?.[toolId]?.approval;
-    // A background handoff cannot satisfy a tool's interactive approval policy.
+    // Do not request an unattended handoff when a required tool needs confirmation.
     return approval === undefined || (!!approval && typeof approval === 'object' && 'mode' in approval && approval.mode === 'auto');
   });
+}
+
+/** Only an explicit local selection can supply a target for the normal Wiki tools. */
+export async function desktopWorkflowSettings(
+  profile: AgentDefinition,
+  preferences: Record<string, WorkflowSettings>,
+  workspaces: Pick<IWorkspaceService, 'get'>,
+): Promise<WorkflowSettings> {
+  const { knowledgeWorkspaceId, noteHandoff, ...values } = preferences[desktopWorkflowId(profile)] ?? {};
+  if (noteHandoff === true && profile.contributions?.settings?.noteHandoff !== false && validWorkspaceId(knowledgeWorkspaceId) && hasKnowledgeTools(profile)) {
+    const workspace = await workspaces.get(knowledgeWorkspaceId).catch(() => undefined);
+    if (writableKnowledgeWorkspace(workspace) && workspace.id === knowledgeWorkspaceId) {
+      return { ...values, noteHandoff: true, knowledgeWorkspaceId };
+    }
+  }
+  return { ...values, noteHandoff: false };
 }
 
 /** Match profiles that resolve to the same script without persisting inline source. */

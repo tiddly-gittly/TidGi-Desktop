@@ -1,5 +1,6 @@
 // @vitest-environment node
 import 'reflect-metadata';
+import type { WikiDirectorySnapshot } from '@memeloop/tiddlywiki';
 import { AgentRunStateEntity } from '@services/database/schema/conversationEvent';
 import { WikiToolReceiptEntity } from '@services/database/schema/wikiToolReceipt';
 import { createConversationToolsRpcClient } from 'memeloop/device-network';
@@ -35,7 +36,10 @@ afterEach(async () => {
 function owner() {
   const state = { peer: 'executor', binding: 'executor' as string | undefined, trusted: true, wiki: 'notes', revision: tool.revision, stopped: false };
   const execute = vi.fn(async () => ({ status: 'done' }));
-  const worker = { listWikiGuides: async () => ({ summary: '', revision: 'empty', operations: [] }) };
+  const worker = {
+    listWikiGuides: async (): Promise<WikiDirectorySnapshot> => ({ summary: '', revision: 'empty', operations: [], promptTools: [] }),
+    runWikiGuide: vi.fn(async () => ({ invoked: true })),
+  };
   const confirm = vi.fn(async (_access: WikiToolAccess, _signal: AbortSignal) => true);
   const host = {
     database,
@@ -81,6 +85,44 @@ function owner() {
 }
 
 describe('paired Wiki tool calls', () => {
+  it('preserves exact Wiki titles and provenance through RPC and checks both exclusions before receipt replay', async () => {
+    const { connect, host } = owner();
+    const pluginTitle = '$:/plugins/linonetwo/tw-calendar';
+    const title = `${pluginTitle}/agent/Actions`;
+    const name = `wiki:action:${title}`;
+    const source = { type: 'Actions', origin: 'shadow', pluginTitle, tiddlerTitle: title } as const;
+    const worker = host.wiki.getWorker();
+    worker.listWikiGuides = async () => ({
+      summary: '',
+      revision: 'calendar',
+      operations: ['wiki-run-action'],
+      promptTools: [{
+        name,
+        description: 'Save event',
+        operation: 'wiki-run-action',
+        source,
+        declared: false,
+        parameters: { type: 'object' },
+      }],
+    });
+    host.getToolPolicy.mockResolvedValue({ allowedTools: ['wiki-run-action'] });
+    const client = connect();
+    const [legacy, direct] = await client.list(scope);
+    expect(direct).toMatchObject({ name, source });
+    const request = { ...scope, name, expectedRevision: direct.revision, callId: 'save', args: {} };
+    const compatibility = { ...scope, name: legacy.name, expectedRevision: legacy.revision, callId: 'legacy', args: { title } };
+    await expect(client.execute(request)).resolves.toEqual({ invoked: true });
+    expect(worker.runWikiGuide).toHaveBeenCalledWith(expect.objectContaining({ promptName: name }), 'wiki-run-action', {}, 'calendar');
+    await expect(client.execute(compatibility)).resolves.toEqual({ invoked: true });
+    for (const disabled of [name, 'wiki-run-action']) {
+      host.getToolPolicy.mockResolvedValue({ disabledTools: [disabled] });
+      await expect(client.execute(request)).rejects.toThrow('rpc_permission_denied');
+      await expect(client.execute(compatibility)).rejects.toThrow('rpc_permission_denied');
+      expect((await client.list(scope)).some(row => row.name === name)).toBe(false);
+    }
+    expect(worker.runWikiGuide).toHaveBeenCalledTimes(2);
+  });
+
   it('refreshes an explicitly relisted catalog and rejects a superseded revision before consent', async () => {
     const { connect, state, host, confirm, execute } = owner();
     const client = connect();

@@ -2,6 +2,7 @@ import type { IAgentDefinitionService } from '@services/agentDefinition/interfac
 import { type AgentDefinition, type AgentRuntimeView, CONVERSATION_READ_TOOL_ID, CONVERSATION_SEND_TOOL_ID, toPersona } from 'memeloop';
 import { describe, expect, it, vi } from 'vitest';
 import type { IAgentInstanceService } from '../../interface';
+import { defaultWorkflowId, desktopWorkflowSettings } from '../../workflowSettings';
 import { createDesktopAgentDefinitionResolver } from '../runtime';
 
 function fixture(base: Partial<AgentDefinition> = {}, local: Partial<AgentRuntimeView> = {}, format?: 'wikitext') {
@@ -41,6 +42,42 @@ function fixture(base: Partial<AgentDefinition> = {}, local: Partial<AgentRuntim
 }
 
 describe('Desktop Persona resolution', () => {
+  it('keeps local handoff consent and target authoritative over Persona and conversation settings', async () => {
+    const settings = { noteHandoff: true, knowledgeWorkspaceId: 'other', threshold: 0.7 };
+    const f = fixture({ contributions: { settings } }, { contributions: { settings: { knowledgeWorkspaceId: 'third' } } });
+    const profile = (await f.read())!;
+    expect(profile.contributions?.settings).toEqual({ threshold: 0.7 });
+    expect(f.definition.contributions?.settings?.knowledgeWorkspaceId).toBe('other');
+    expect(f.instance.contributions?.settings?.knowledgeWorkspaceId).toBe('third');
+
+    const get = vi.fn().mockResolvedValue({ id: 'selected', wikiFolderLocation: 'mock' });
+    const selected = { noteHandoff: true, knowledgeWorkspaceId: 'selected' };
+    const preferences = { [defaultWorkflowId]: selected };
+    expect(await desktopWorkflowSettings(profile, {}, { get })).toEqual({ noteHandoff: false });
+    expect(await desktopWorkflowSettings(profile, preferences, { get })).toEqual(selected);
+    f.instance.toolPolicy = { disabledTools: ['wiki-read'] };
+    expect(await desktopWorkflowSettings((await f.read())!, preferences, { get })).toEqual({ noteHandoff: false });
+    expect(get.mock.calls).toEqual([['selected']]);
+  });
+
+  it('does not let a chat re-enable a handoff the Persona declined', async () => {
+    const f = fixture({ contributions: { settings: { noteHandoff: false } } }, { contributions: { settings: { noteHandoff: true } } });
+    expect((await f.read())?.contributions?.settings).toEqual({ noteHandoff: false });
+  });
+
+  it.each([
+    { preview: true },
+    { volatile: true },
+    { agentDefId: 'different' },
+    { contributions: { settings: { noteHandoff: false } } },
+  ])('withholds handoff settings for %j', async local => {
+    const f = fixture({}, local);
+    const get = vi.fn();
+    const preferences = { [defaultWorkflowId]: { noteHandoff: true, knowledgeWorkspaceId: 'selected' } };
+    expect(await desktopWorkflowSettings((await f.read())!, preferences, { get })).toEqual({ noteHandoff: false });
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it.each(['spawnAgent', 'spawn-agent', 'runChildAgent'])('applies saved %s permissions before intersecting with current selections', async oldName => {
     const approval = { mode: 'confirm' as const };
     const f = fixture({

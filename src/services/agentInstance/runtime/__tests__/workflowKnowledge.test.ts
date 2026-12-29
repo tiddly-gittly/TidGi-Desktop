@@ -1,19 +1,12 @@
-import { WikiChannel } from '@/constants/channels';
-import type { IWikiWorkspace } from '@services/workspaces/interface';
+import { WorkspaceType } from '@services/workspaces/workspaceType';
+import { type AgentDefinition, resolveWorkflowSettings, type WorkflowSettings } from 'memeloop';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultWorkflowId, defaultWorkflowSendMode, desktopWorkflowId, hasKnowledgeTools, inlineWorkflowModulePrefix } from '../../workflowSettings';
-import { createWorkflowKnowledge } from '../workflowKnowledge';
+import { defaultWorkflowId, defaultWorkflowSendMode, desktopWorkflowId, desktopWorkflowSettings, hasKnowledgeTools, inlineWorkflowModulePrefix } from '../../workflowSettings';
 
-const note = { conversationId: 'fixture', title: 'Memeloop/fixture/peer-2-message', text: 'A verified result.' };
-
-function fixture() {
-  const workspace = { id: 'target', name: 'Fixture wiki', wikiFolderLocation: 'mock', readOnlyMode: false } as IWikiWorkspace;
-  const authorize = vi.fn().mockResolvedValue({ noteHandoff: true, knowledgeWorkspaceId: workspace.id });
-  const get = vi.fn().mockResolvedValue(workspace);
-  const wikiOperationInServer = vi.fn();
-  const port = createWorkflowKnowledge({ authorize, workspaces: { get }, wiki: { wikiOperationInServer } });
-  return { workspace, authorize, get, wikiOperationInServer, port };
-}
+const profile: AgentDefinition = { id: 'assistant', name: 'Assistant', description: '', workflow: { kind: 'builtin', id: defaultWorkflowId } };
+const workspace = { id: 'target', name: 'Team', wikiFolderLocation: 'mock', workspaceType: WorkspaceType.folder };
+const enabled = { threshold: 0.75, noteHandoff: true, knowledgeWorkspaceId: workspace.id };
+const disabled = { threshold: 0.75, noteHandoff: false };
 
 describe('Desktop workflow preferences', () => {
   it('shares builtin scripts by id, isolates inline scripts and falls back when a mode is removed', () => {
@@ -46,46 +39,72 @@ describe('Desktop workflow preferences', () => {
     const allowedTools = ['wikiOperation', 'wikiSearch'];
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools } })).toBe(true);
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools: [] } })).toBe(false);
-    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['wikiSearch'] } })).toBe(false);
-    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['wiki-put'] } })).toBe(false);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools: ['wikiSearch'] } })).toBe(false);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools: ['wikiOperation'] } })).toBe(false);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['wiki-delete'] } })).toBe(true);
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools, options: { wikiOperation: { approval: { mode: 'confirm' } } } } })).toBe(false);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, options: { wikiSearch: { approval: { mode: 'confirm' } } } } })).toBe(false);
   });
 });
 
-describe('Desktop workflow knowledge handoff (in-memory wiki)', () => {
-  it('writes to the opted-in ID, verifies exact text and reuses the same version on retry', async () => {
-    const { port, get, wikiOperationInServer } = fixture();
-    wikiOperationInServer.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValue(note.text);
-    const reference = await port.writeAndRead(note);
-    expect(JSON.parse(reference)).toEqual({ workspaceId: 'target', workspaceName: 'Fixture wiki', title: note.title });
-    expect(await port.writeAndRead(note)).toBe(reference);
-    expect(get).toHaveBeenCalledWith('target');
-    expect(wikiOperationInServer.mock.calls.map(([operation]) => String(operation))).toEqual([
-      WikiChannel.getTiddlerText,
-      WikiChannel.addTiddler,
-      WikiChannel.getTiddlerText,
-      WikiChannel.getTiddlerText,
-    ]);
-    expect(wikiOperationInServer.mock.calls[1]).toMatchObject([WikiChannel.addTiddler, 'target', [note.title, note.text, '{"type":"text/plain"}', '{"withDate":true}'], undefined]);
+describe('Desktop workflow knowledge handoff settings', () => {
+  const preferences = { [defaultWorkflowId]: Object.freeze(enabled) };
+
+  it('passes the exact local ID through a select with no static options and rechecks it on each resolution', async () => {
+    const get = vi.fn().mockResolvedValueOnce(workspace).mockResolvedValueOnce({ ...workspace, hibernated: true });
+    const values = await desktopWorkflowSettings(profile, preferences, { get });
+    expect(get).toHaveBeenCalledWith(workspace.id);
+    expect(values).toEqual(enabled);
+    expect(resolveWorkflowSettings({
+      settings: {
+        threshold: { type: 'number', label: 'Threshold' },
+        noteHandoff: { type: 'boolean', label: 'Notes', requires: 'knowledge.readWrite', default: false },
+        knowledgeWorkspaceId: { type: 'select', label: 'Wiki' },
+      },
+    }, values)).toEqual(enabled);
+    expect(await desktopWorkflowSettings(profile, preferences, { get })).toEqual(disabled);
   });
 
-  it('never writes without consent, to a read-only wiki, outside the conversation, or after cancellation', async () => {
-    const { workspace, port, authorize, wikiOperationInServer } = fixture();
-    authorize.mockResolvedValueOnce({ noteHandoff: false, knowledgeWorkspaceId: 'target' });
-    await expect(port.writeAndRead(note)).rejects.toThrow('not_authorized');
-    await expect(port.writeAndRead({ ...note, title: 'Memeloop/other/x' })).rejects.toThrow('not_authorized');
-    workspace.readOnlyMode = true;
-    await expect(port.writeAndRead(note)).rejects.toThrow('workspace_unavailable');
-    await expect(port.writeAndRead({ ...note, signal: AbortSignal.abort() })).rejects.toThrow();
-    expect(wikiOperationInServer).not.toHaveBeenCalled();
+  it('does not infer consent or a target from another workflow or a malformed preference', async () => {
+    const get = vi.fn();
+    const other: AgentDefinition = { ...profile, workflow: { kind: 'source', source: 'custom' } };
+    expect(await desktopWorkflowSettings(other, preferences, { get })).toEqual({ noteHandoff: false });
+    const invalid: WorkflowSettings[] = [
+      { ...enabled, noteHandoff: false },
+      { ...enabled, noteHandoff: 'true' },
+      { threshold: 0.75, noteHandoff: true },
+      { threshold: 0.75, knowledgeWorkspaceId: workspace.id },
+      ...['', ' ', ' target ', 4, true].map(knowledgeWorkspaceId => ({ ...enabled, knowledgeWorkspaceId })),
+    ];
+    for (const values of invalid) {
+      expect(await desktopWorkflowSettings(profile, { [defaultWorkflowId]: values }, { get })).toEqual(disabled);
+    }
+    expect(get).not.toHaveBeenCalled();
   });
 
-  it('refuses to overwrite a different version or return an unverified reference', async () => {
-    const { port, wikiOperationInServer } = fixture();
-    wikiOperationInServer.mockResolvedValueOnce('User edit');
-    await expect(port.writeAndRead(note)).rejects.toThrow('version_conflict');
-    expect(wikiOperationInServer).toHaveBeenCalledTimes(1);
-    wikiOperationInServer.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValueOnce('different');
-    await expect(port.writeAndRead(note)).rejects.toThrow('verification_failed');
+  it.each(['wikiSearch', 'wikiOperation', 'wiki-read', 'wiki-search', 'wiki-put', 'knowledge.getTiddler', 'wiki-operation'])('honors the %s exclusion', async id => {
+    const get = vi.fn();
+    const restricted = { ...profile, toolPolicy: { allowedTools: ['wikiSearch', 'wikiOperation'], disabledTools: [id] } };
+    expect(await desktopWorkflowSettings(restricted, preferences, { get })).toEqual(disabled);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    undefined,
+    { id: workspace.id, name: 'Not a Wiki' },
+    { ...workspace, wikiFolderLocation: '' },
+    { ...workspace, id: 'other' },
+    { ...workspace, readOnlyMode: true },
+    { ...workspace, isSubWiki: true, mainWikiID: 'other' },
+    { ...workspace, workspaceType: WorkspaceType.html },
+  ])('never substitutes another workspace when the lookup returns %j', async result => {
+    const get = vi.fn().mockResolvedValue(result);
+    expect(await desktopWorkflowSettings(profile, preferences, { get })).toEqual(disabled);
+    expect(get.mock.calls).toEqual([[workspace.id]]);
+  });
+
+  it('keeps other settings when the workspace lookup fails', async () => {
+    const get = vi.fn().mockRejectedValue(new Error('unavailable'));
+    expect(await desktopWorkflowSettings(profile, preferences, { get })).toEqual(disabled);
   });
 });

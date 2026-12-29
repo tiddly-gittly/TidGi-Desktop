@@ -75,6 +75,7 @@ it.each(locales)('%s labels tool groups separately from callable tools and uses 
     'schedule-update',
     'schedule-delete',
     'background-task-on-finish',
+    'background-task-read',
     'conversation-trash',
     'conversation-purge',
     'git-run',
@@ -93,6 +94,8 @@ it.each(locales)('%s labels tool groups separately from callable tools and uses 
     expect(agent[prefix + id]).not.toBe(id);
   }
   expect(ids).not.toContain('schedule-task');
+  expect(ids).not.toContain('background-task-list');
+  expect(ids).not.toContain('background-task-get');
   expect(ids).not.toContain('wiki-operation');
   expect(agent[`${prefix}conversation-trash`]).not.toBe(agent[`${prefix}conversation-purge`]);
   expect(agent[`${prefix}schedule-create`]).not.toBe(agent[`${prefix}background-task-on-finish`]);

@@ -1,5 +1,5 @@
 import { WIKI_SAVE_TIMEOUT_MS } from '@/constants/wiki';
-import { createWikiModules } from '@memeloop/tiddlywiki';
+import { createWikiModules, wikiToolSource } from '@memeloop/tiddlywiki';
 import { waitForTiddlerDeletion, waitForTiddlerPersistence } from '@services/wiki/wikiWorker/tiddlerPersistence';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { createHash } from 'node:crypto';
@@ -84,7 +84,7 @@ function resolveDesktopTool({ wiki }: ITiddlyWiki, workspaceId: string, title: s
     kind === 'action' && location === 'client' ? { ...implementation, location } : implementation,
     null, // Preserve the desktop revision format used by existing approvals.
   ])).digest('hex');
-  const descriptor: WikiToolDescriptor = { name, description, parameters, revision, location, title };
+  const descriptor: WikiToolDescriptor = { name, description, parameters, revision, location, title, source: wikiToolSource(wiki, title, kind) };
   return { descriptor, implementation, sources, field };
 }
 
@@ -174,8 +174,9 @@ export class WikiToolHost {
     if (this.mode === 'readonly') throw new Error('rpc_permission_denied');
     if ('language' in descriptor && typeof descriptor.language === 'string') {
       const { location, language, ...module } = descriptor;
-      if (location !== 'wiki') throw new Error('Wiki tool unavailable or changed; refresh the tool list');
-      const value = await this.runModule(callId, signal => this.modules.executeTool({ ...module, language }, input, signal));
+      const { source } = module;
+      if (location !== 'wiki' || !source) throw new Error('Wiki tool unavailable or changed; refresh the tool list');
+      const value = await this.runModule(callId, signal => this.modules.executeTool({ ...module, language, source }, input, signal));
       return { location, value };
     }
     const tool = this.resolve(descriptor.title);

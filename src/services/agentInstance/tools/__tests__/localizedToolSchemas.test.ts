@@ -1,4 +1,5 @@
 import { createWikiToolSchemas } from '@memeloop/tiddlywiki';
+import { Client } from '@modelcontextprotocol/sdk/client';
 import { i18n } from '@services/libs/i18n';
 import { createInstance } from 'i18next';
 import { promptConcatStream, ToolApprovalBroker, type ToolApprovalRequest, type ToolHandlerContext, type ToolSchema } from 'memeloop';
@@ -14,7 +15,7 @@ import { bindDesktopTools, MemeLoopDesktopToolRegistry } from '../../runtime/too
 import { askQuestionDefinition } from '../askQuestion';
 import { desktopBuiltinToolDefinitions } from '../builtinToolDefinitions';
 import { defineDesktopTool } from '../defineToolDefinition';
-import { mcpDefinition } from '../modelContextProtocol';
+import { cleanupMCPClient, mcpDefinition } from '../modelContextProtocol';
 import { createNativeModelToolDefinitions } from '../nativeModelTools';
 import { wikiSearchDefinition } from '../wikiSearch';
 import { zxScriptDefinition } from '../zxScript';
@@ -194,7 +195,15 @@ describe('Desktop tool request localization', () => {
     const addToolResult = vi.fn();
     const yieldToHuman = vi.fn();
     const yieldToSelf = vi.fn();
+    const workflowContext = { runtimeId: 'runtime', agent: { id: 'chat', agentDefId: 'custom' }, toolApprovals };
+    const config = definition === mcpDefinition ? { command: 'test-mcp', toolResultDuration: 1 } : {};
+    const listTools = definition === mcpDefinition
+      ? vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [{ name: 'lookup', inputSchema: { type: 'object' } }] })
+      : undefined;
     try {
+      if (definition === mcpDefinition) {
+        await definition.onProcessPrompts?.({ config, workflowContext, registerModelTool: vi.fn() } as never);
+      }
       const review = vi.fn((request: ToolApprovalRequest) => {
         toolApprovals.resolveApproval({ ...request, decision: 'deny' });
       });
@@ -202,9 +211,9 @@ describe('Desktop tool request localization', () => {
       await definition.onResponseComplete?.({
         toolCall: { found: true, toolId, parameters },
         toolConfig: { approval: { mode: 'confirm' } },
-        config: {},
+        config,
         requestId: 'run',
-        workflowContext: { runtimeId: 'runtime', agent: { id: 'chat' }, toolApprovals },
+        workflowContext,
         addToolResult,
         yieldToHuman,
         yieldToSelf,
@@ -214,6 +223,8 @@ describe('Desktop tool request localization', () => {
       expect(yieldToHuman).not.toHaveBeenCalled();
       expect(yieldToSelf).toHaveBeenCalledOnce();
     } finally {
+      if (definition === mcpDefinition) await cleanupMCPClient(workflowContext.agent.id);
+      listTools?.mockRestore();
       toolApprovals.dispose();
     }
   });

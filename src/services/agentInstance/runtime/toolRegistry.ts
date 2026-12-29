@@ -75,10 +75,18 @@ export function normalizeDesktopToolPolicy(policy?: ToolPolicy | null): ToolPoli
     for (const id of policy.disabledTools) {
       if (id === 'edit-heartbeat') denied.add('persona-set-heartbeat');
       if (id === 'wiki-operation') denied.add('wiki-invoke-tiddler');
-      if (id.startsWith('mcp-') && !id.startsWith('mcp-server-')) {
-        const original = id.slice(4);
-        denied.add(`mcp-server-${original}`);
-        if (original.startsWith('ui_')) denied.add(`mcp-server-ui-${original.slice(3)}`);
+      // Both former namespaces covered the app server. Expand denials only:
+      // the old names are never executable aliases for tidgi-*.
+      if (id.startsWith('mcp-')) {
+        const legacy = !id.startsWith('mcp-server-');
+        const wireName = id.slice(legacy ? 'mcp-'.length : 'mcp-server-'.length);
+        if (legacy) denied.add(`mcp-server-${wireName}`);
+        denied.add(`tidgi-${wireName}`);
+        if (wireName.startsWith('ui_')) {
+          const current = `ui-${wireName.slice(3)}`;
+          if (legacy) denied.add(`mcp-server-${current}`);
+          denied.add(`tidgi-${current}`);
+        }
       }
     }
     result.disabledTools = [...denied];

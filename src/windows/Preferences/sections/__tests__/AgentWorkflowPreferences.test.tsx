@@ -58,7 +58,7 @@ describe('Agent workflow preferences', () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const workflowId = 'builtin:agent-tool-loop/default';
     Object.assign(window.service, {
-      preference: { get: vi.fn().mockResolvedValue({ [workflowId]: { noteHandoff: true } }), set: save },
+      preference: { get: vi.fn().mockResolvedValue({ [workflowId]: { noteHandoff: true, knowledgeWorkspaceId: 'sleeping' } }), set: save },
       agentInstance: {
         listAgentWorkflows: vi.fn().mockResolvedValue([{
           workflowId,
@@ -67,6 +67,7 @@ describe('Agent workflow preferences', () => {
           settings: {
             manualModel: { type: 'model', label: 'Model', default: 'free' },
             noteHandoff: { type: 'boolean', label: 'Use wiki', requires: 'knowledge.readWrite' },
+            knowledgeWorkspaceId: { type: 'select', label: 'Raw workspace ID', requires: 'knowledge.readWrite' },
           },
         }]),
       },
@@ -74,6 +75,8 @@ describe('Agent workflow preferences', () => {
         getWorkspacesAsList: vi.fn().mockResolvedValue([
           { id: 'workspace-secret-1', name: 'Team', wikiFolderLocation: 'wiki/projects' },
           { id: 'workspace-secret-2', name: 'Team', wikiFolderLocation: 'wiki/research' },
+          { id: 'sleeping', name: 'Research', wikiFolderLocation: 'wiki/sleeping', hibernated: true },
+          { id: 'html', name: 'Research', wikiFolderLocation: 'wiki/html', workspaceType: 'html' },
         ]),
       },
       externalAPI: {
@@ -89,7 +92,10 @@ describe('Agent workflow preferences', () => {
     fireEvent.click(screen.getByTestId('agent-workflow-preferences'));
     expect(await screen.findByText(/Tiny Helper/)).toHaveTextContent(role === 'free' ? 'Workflow.TitleModel' : 'Workflow.DefaultModelFallback');
     expect(screen.queryByText(/opaque-/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Raw workspace ID')).not.toBeInTheDocument();
+    expect(screen.getByText('Workflow.WorkspaceHint')).toBeInTheDocument();
     const input = screen.getByRole('combobox', { name: /Workflow.Workspace/ });
+    expect(input).toHaveValue('');
     await user.type(input, 'research');
     const match = await screen.findByRole('option', { name: /Team.*research/ });
     expect(match).not.toHaveTextContent('workspace-secret');

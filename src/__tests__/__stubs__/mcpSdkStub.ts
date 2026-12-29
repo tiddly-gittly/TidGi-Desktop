@@ -1,8 +1,8 @@
 /**
  * Stub for @modelcontextprotocol/sdk — used in Vitest so that the optional
  * MCP SDK dependency doesn't cause import-resolution errors during tests.
- * The real dynamic imports in modelContextProtocol.ts never execute in unit
- * tests because no agent instance actually calls connectAndListTools().
+ * Agent tests can exercise discovery and routing without starting a process
+ * or connecting to a real MCP server.
  */
 export class Client {
   constructor(_info: unknown, _options: unknown) {
@@ -28,6 +28,10 @@ export class StdioClientTransport {
   constructor(_options: unknown) {
     this.command = _options;
   }
+}
+
+export class StreamableHTTPClientTransport {
+  constructor(readonly url: URL, readonly options?: unknown) {}
 }
 
 export class SSEClientTransport {

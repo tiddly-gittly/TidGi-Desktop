@@ -166,9 +166,8 @@ import * as conversationMessageWindowQueries from './conversationMessageWindowQu
 import * as conversationTimelineQueries from './conversationTimelineQueries';
 import { generateConversationTitle, writeConversationTitle } from './conversationTitle';
 import type { DesktopAgentConfig, DesktopConversationListOptions, DesktopToolCatalog, IAgentInstanceService, RendererAgentRunResult } from './interface';
-import { MemeLoopDesktopRuntime, resolveDesktopAgentDefinition } from './runtime/runtime';
+import { MemeLoopDesktopRuntime } from './runtime/runtime';
 import { createAgentDeviceRpcPendingUserMessage } from './runtime/userMessage';
-import { createWorkflowKnowledge } from './runtime/workflowKnowledge';
 import { desktopBuiltinToolDefinitions } from './tools/builtinToolDefinitions';
 import { cleanupMCPClient } from './tools/modelContextProtocol';
 import { startHeartbeat, stopHeartbeat } from './tools/scheduledTaskManager';
@@ -186,7 +185,7 @@ import {
   updateTask as stmUpdateTask,
   updateTaskScoped as stmUpdateTaskScoped,
 } from './tools/scheduledTaskManager';
-import { defaultWorkflowSendMode, type DesktopConversationWorkflow, type DesktopWorkflow, desktopWorkflowId, hasKnowledgeTools } from './workflowSettings';
+import { defaultWorkflowSendMode, type DesktopConversationWorkflow, type DesktopWorkflow, desktopWorkflowId, desktopWorkflowSettings, hasKnowledgeTools } from './workflowSettings';
 
 /** Share the registry's schema keys, not its implementations. A peer supplies its own group IDs. */
 function desktopToolCatalog(groups: string[], remote: boolean): DesktopToolCatalog {
@@ -964,29 +963,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         agentInstanceService: this,
         agentDefinitionService: this.agentDefinitionService,
         getMessageFormat: () => this.preferenceService.getPreferences().agentMessageFormat,
-        getWorkflowSettings: profile => {
-          const { knowledgeWorkspaceId, ...values } = this.preferenceService.getPreferences().agentWorkflowSettings[desktopWorkflowId(profile)] ?? {};
-          if (values.noteHandoff === true && (!knowledgeWorkspaceId || !hasKnowledgeTools(profile))) return { ...values, noteHandoff: false };
-          return values;
-        },
-        workflowKnowledge: createWorkflowKnowledge({
-          workspaces: this.workspaceService,
-          wiki: this.wikiService,
-          authorize: async conversationId => {
-            const agent = await this.getAgentMetadata(conversationId);
-            if (!agent || agent.volatile || agent.preview) return;
-            const definition = await resolveDesktopAgentDefinition({
-              agentId: conversationId,
-              definitionId: agent.agentDefId,
-              agentInstanceService: this,
-              agentDefinitionService: this.agentDefinitionService,
-            });
-            if (!definition || !hasKnowledgeTools(definition)) return;
-            const capabilities = await this.getConversationWorkflowCapabilities(conversationId, agent.agentDefId);
-            if (capabilities.settings?.noteHandoff?.requires !== 'knowledge.readWrite' || capabilities.workflowId !== desktopWorkflowId(definition)) return;
-            return this.preferenceService.getPreferences().agentWorkflowSettings[capabilities.workflowId];
-          },
-        }),
+        getWorkflowSettings: profile => desktopWorkflowSettings(profile, this.preferenceService.getPreferences().agentWorkflowSettings, this.workspaceService),
         externalAPIService: this.externalAPIService,
         deviceNetworkService: this.deviceNetworkService,
         notifyTransientMessage: (message) => this.publishConversationMessage(message, true),
