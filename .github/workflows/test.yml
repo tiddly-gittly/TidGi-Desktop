@@ -5,6 +5,12 @@ on:
 
 jobs:
   unit:
+    # Run each file once. Keep Electron's isolated worker count and the
+    # per-shard time limit; the full suite now takes ~5 minutes on one host.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -40,15 +46,17 @@ jobs:
         run: pnpm exec electron-rebuild -f -w better-sqlite3,nsfw
 
       - name: Type check
+        if: matrix.shard == 1
         run: pnpm run check
 
       - name: Run unit tests
-        run: pnpm run test:unit
+        run: pnpm run test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           CI: true
         timeout-minutes: 5
 
       - name: Run linting
+        if: matrix.shard == 2
         run: pnpm run lint --max-warnings 0
 
   e2e-calibrate:
