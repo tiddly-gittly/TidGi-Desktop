@@ -8,6 +8,7 @@ interface WikiProviderReview {
   name: string;
   plugin: string;
   endpoint: string;
+  module?: { moduleTitle: string; providerId: string };
   models: readonly ProviderModelRoute[];
   accounts: string[];
   current?: string;
@@ -27,6 +28,11 @@ export async function chooseWikiProviderAccount(review: WikiProviderReview): Pro
     `${i18n.t('agent:Wizard.WikiProvider.Provider')}: ${display(review.name)}`,
     `${i18n.t('agent:Wizard.WikiProvider.Plugin')}: ${display(review.plugin)}`,
     `${i18n.t('agent:Wizard.WikiProvider.Endpoint')}: ${review.endpoint}`,
+    review.module && [
+      i18n.t('agent:Wizard.WikiProvider.ModuleWarning'),
+      display(review.module.moduleTitle),
+      review.module.providerId,
+    ].join('\n'),
     current && `${i18n.t('agent:Wizard.WikiProvider.Current')}: ${display(current)}`,
     !accounts.length && i18n.t('agent:Wizard.WikiProvider.NoMatch'),
   ].filter(Boolean).join('\n');

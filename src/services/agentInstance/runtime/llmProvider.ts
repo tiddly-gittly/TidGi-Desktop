@@ -26,6 +26,7 @@ export class MemeLoopDesktopLLMProvider implements ILLMProvider {
       sharedInference?: boolean;
       wikiConversationId?: string;
       wikiExecutorPeerId?: string;
+      verifyWikiPeer?: (signal: AbortSignal) => Promise<void>;
     },
   ) {
     this.name = options.providerId;
@@ -45,7 +46,7 @@ export class MemeLoopDesktopLLMProvider implements ILLMProvider {
         const part of this.options.externalAPIService.generatePortableLlm(request, {
           ...(this.options.sharedInference ? { omitLogs: true } : { agentInstanceId: conversationId }),
           ...(this.options.wikiConversationId !== undefined && { omitLogs: true }),
-          ...(this.options.wikiExecutorPeerId !== undefined && { wikiExecutorPeerId: this.options.wikiExecutorPeerId }),
+          ...(this.options.wikiExecutorPeerId !== undefined && { wikiExecutorPeerId: this.options.wikiExecutorPeerId, verifyWikiPeer: this.options.verifyWikiPeer }),
           awaitLogs: true,
         })
       ) {

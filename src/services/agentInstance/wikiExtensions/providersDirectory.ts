@@ -1,65 +1,23 @@
+import { parseWikiProviderDefinition, wikiProviderEndpoint } from '@memeloop/tiddlywiki';
 import type { WikiModelProvider, WikiModelProviderBindingResult } from '@services/externalAPI/interface';
 import type { LocalAuthStore } from '@services/libs/authFileStore';
 import { extensionPages } from '@services/wiki/extensionDeclarations';
 import type { IWikiService } from '@services/wiki/interface';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
-import { assertAgentModelConfig, normalizeProviderAccountConfig, type PortableLlmRequest, type ProviderAccountConfig } from 'memeloop';
-import { createHash } from 'node:crypto';
-import { z } from 'zod/v4';
+import { assertAgentModelConfig, type PortableLlmRequest, type ProviderAccountConfig } from 'memeloop';
 import type { IAgentInstanceService } from '../interface';
 import { chooseWikiProviderAccount } from './providersConsent';
+import { runWorkerCall } from './tools';
 
 const prefix = 'wiki-local-';
-const text = z.string().trim().min(1).max(256);
-// No arbitrary headers, credentials, provider options or executable code from the Wiki.
-const declaration = z.strictObject({
-  plugin: text,
-  id: text,
-  name: text,
-  baseUrl: z.string().max(2048),
-  models: z.array(z.strictObject({
-    modelId: text,
-    wireModelId: text,
-    apiMode: z.enum(['chat-completions', 'responses']),
-  })).min(1).max(128),
-});
 
 export function isWikiModelProviderId(providerId: string): boolean {
   return providerId.startsWith(prefix) && /^[a-f0-9]{64}$/.test(providerId.slice(prefix.length));
 }
 
-function endpoint(value: string): string | undefined {
-  try {
-    const url = new URL(value);
-    if (url.username || url.password || url.search || url.hash) return;
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return;
-    return url.href.replace(/\/+$/, '');
-  } catch {
-    return;
-  }
-}
-
-interface Definition {
-  plugin: string;
-  name: string;
-  account: ProviderAccountConfig;
-}
-
-function parseDefinition(workspaceId: string, source: string): Definition | undefined {
-  if (source.length > 65_536) return;
-  try {
-    const { plugin, id, name, baseUrl, models } = declaration.parse(JSON.parse(source));
-    const url = endpoint(baseUrl);
-    if (!url) return;
-    // Bind approval to the exact routes and endpoint, but not to a translated display name.
-    const digest = createHash('sha256').update(JSON.stringify([workspaceId, plugin, id, url, models])).digest('hex');
-    const account = normalizeProviderAccountConfig({ providerId: prefix + digest, providerType: 'openai-compatible', baseUrl: url, models });
-    return { plugin, name, account };
-  } catch {
-    // A malformed or secret-bearing declaration must not leak through error logs or break other providers.
-    return;
-  }
-}
+type Worker = NonNullable<ReturnType<IWikiService['getWorker']>>;
+type Pin = NonNullable<Awaited<ReturnType<Worker['wikiProviderPin']>>>;
+type Definition = NonNullable<ReturnType<typeof parseWikiProviderDefinition>> & { pin?: Pin };
 
 interface DirectoryOptions {
   localPeerId: () => Promise<string>;
@@ -89,8 +47,22 @@ export class WikiModelProviderDirectory {
       if (await instances.getConversationWorkspace(conversationId) !== workspaceId || !wiki.getWorker(workspaceId)) return;
       for (const tiddler of tiddlers) {
         if (typeof tiddler.text !== 'string') continue;
-        const definition = parseDefinition(workspaceId, tiddler.text);
-        if (definition) definitions.set(definition.account.providerId, definition);
+        const definition: Definition | undefined = parseWikiProviderDefinition(workspaceId, tiddler.text);
+        if (!definition) continue;
+        if (Object.hasOwn(tiddler, 'ai-entry')) {
+          const worker = wiki.getWorker(workspaceId);
+          if (!worker || !tiddler.title) continue;
+          const pin = await worker.wikiProviderPin(tiddler.title, tiddler.text);
+          signal?.throwIfAborted();
+          if (!pin || pin.moduleTitle !== tiddler['ai-entry'] || pin.title !== tiddler.title || !isWikiModelProviderId(pin.providerId)) continue;
+          definition.pin = pin;
+          definition.account = {
+            ...definition.account,
+            providerId: pin.providerId,
+            catalogProvider: { ...definition.account.catalogProvider!, id: pin.providerId },
+          };
+        }
+        definitions.set(definition.account.providerId, definition);
       }
     }
     if (!definitions.size) return;
@@ -103,7 +75,7 @@ export class WikiModelProviderDirectory {
 
   private credential(account: ProviderAccountConfig, local: ProviderAccountConfig | undefined) {
     if (!local || isWikiModelProviderId(local.providerId) || local.enabled === false || local.providerType !== 'openai-compatible' || !local.baseUrl) return;
-    if (endpoint(local.baseUrl) !== account.baseUrl || !local.secretRef) return;
+    if (wikiProviderEndpoint(local.baseUrl) !== account.baseUrl || !local.secretRef) return;
     const apiKey = this.options.auth.get(local.secretRef);
     return apiKey?.trim() || undefined;
   }
@@ -139,6 +111,7 @@ export class WikiModelProviderDirectory {
       workspaceName: scope.workspaceName,
       plugin,
       name,
+      module: definition.pin,
       endpoint: account.baseUrl!,
       models: account.models,
       accounts,
@@ -156,7 +129,14 @@ export class WikiModelProviderDirectory {
     }
     if (!accounts.includes(choice)) return 'unavailable';
     // Re-discover the definition and recheck the account endpoint, status and credential before granting.
-    await this.bind(conversationId, providerId, choice);
+    const fresh = await this.discover(conversationId);
+    const reviewed = fresh?.definitions.get(providerId);
+    if (
+      !reviewed || fresh?.workspaceId !== scope.workspaceId || reviewed.pin?.bootId !== definition.pin?.bootId ||
+      reviewed.name !== name || this.options.auth.get(key) !== current ||
+      !this.credential(reviewed.account, this.options.localAccounts().find(item => item.providerId === choice))
+    ) return 'unavailable';
+    this.options.auth.set(key, choice);
     return 'authorized';
   }
 
@@ -173,12 +153,13 @@ export class WikiModelProviderDirectory {
     const definition = scope?.definitions.get(providerId);
     if (!scope || !definition) throw new Error('wiki_provider_not_found');
     const local = this.options.localAccounts().find(account => account.providerId === localProviderId);
-    if (!this.credential(definition.account, local)) throw new Error('wiki_provider_binding_denied');
+    if (definition.pin || !this.credential(definition.account, local)) throw new Error('wiki_provider_binding_denied');
     this.options.auth.set(bindingKey(scope.workspaceId, providerId), localProviderId);
   }
 
-  async resolve(request: PortableLlmRequest, signal: AbortSignal, executorPeerId?: string): Promise<[ProviderAccountConfig, string] | undefined> {
-    if (!request.conversationId) return;
+  private async lookup(request: PortableLlmRequest, signal: AbortSignal, executorPeerId?: string) {
+    signal.throwIfAborted();
+    if (!request.conversationId || request.providerOptions !== undefined) return;
     const owner = await this.options.localPeerId();
     const scope = await this.discover(request.conversationId, signal);
     const definition = scope?.definitions.get(request.providerId);
@@ -189,9 +170,49 @@ export class WikiModelProviderDirectory {
     if (
       selection.providerId !== request.providerId || selection.modelId !== request.logicalModelId ||
       !owner || selection.ownerPeerId !== owner ||
-      (executorPeerId !== undefined && (executorPeerId === owner || scope.meta.executionPeerId !== executorPeerId))
+      (executorPeerId === undefined ? scope.meta.executionPeerId !== owner : !executorPeerId || executorPeerId === owner || scope.meta.executionPeerId !== executorPeerId)
     ) return;
     const key = this.boundCredential(scope.workspaceId, definition.account);
-    if (key) return [definition.account, key];
+    const route = definition.account.models.find(model => model.modelId === request.logicalModelId);
+    if (!key || !route || route.wireModelId !== request.wireModelId || route.apiMode !== request.apiMode) return;
+    const model = definition.account.catalogProvider?.models.find(item => item.id === route.modelId);
+    const effort = request.reasoningEffort ?? route.requestDefaults?.reasoningEffort;
+    if (effort !== undefined && (!model?.reasoning || (model.reasoningEfforts && !model.reasoningEfforts.includes(effort)))) return;
+    const binding = this.options.auth.get(bindingKey(scope.workspaceId, request.providerId));
+    return { definition, binding, key, owner, workspaceId: scope.workspaceId };
+  }
+
+  /** Keep the credential in the owner process. Only messages or a text delta enter the worker. */
+  async resolve(request: PortableLlmRequest, signal: AbortSignal, executorPeerId?: string, verifyPeer?: (signal: AbortSignal) => Promise<void>) {
+    if (executorPeerId !== undefined && !verifyPeer) return;
+    const lookup = async () => {
+      signal.throwIfAborted();
+      await verifyPeer?.(signal);
+      const current = await this.lookup(request, signal, executorPeerId);
+      signal.throwIfAborted();
+      return current;
+    };
+    const grant = await lookup();
+    if (!grant) return;
+    const { definition: { account, pin }, workspaceId } = grant;
+    const worker = pin && this.options.wiki.getWorker(workspaceId);
+    if (pin && !worker) return;
+    const verify = async () => {
+      const current = await lookup();
+      if (
+        !current || current.owner !== grant.owner || current.workspaceId !== workspaceId ||
+        current.binding !== grant.binding || current.key !== grant.key || current.definition.pin?.bootId !== pin?.bootId ||
+        (worker && worker !== this.options.wiki.getWorker(workspaceId))
+      ) throw new Error('wiki_provider_changed');
+    };
+    const transform = pin && worker
+      ? async (input: unknown) => {
+        signal.throwIfAborted();
+        const result = await runWorkerCall(worker, signal, id => worker.transformWikiProvider(id, pin, input));
+        await verify();
+        return result;
+      }
+      : undefined;
+    return { account, apiKey: grant.key, transform, verify };
   }
 }

@@ -22,6 +22,15 @@ const declaration = {
   parameters: JSON.stringify({ type: 'object', properties: { message: { type: 'string' } }, required: ['message'], additionalProperties: false }),
 };
 const moduleTitle = '$:/plugins/test/tools/registered.js';
+const providerTitle = '$:/plugins/test/tools/Provider';
+const providerModule = '$:/plugins/test/tools/provider.js';
+const providerSource = JSON.stringify({
+  plugin: '$:/plugins/test/tools',
+  id: 'demo',
+  name: 'Demo',
+  baseUrl: 'https://example.test/v1',
+  models: [{ modelId: 'fast', wireModelId: 'vendor/fast', apiMode: 'chat-completions' }],
+});
 const hookTitle = '$:/plugins/test/tools/Review';
 const hookModule = '$:/plugins/test/tools/review.js';
 const hookDeclaration = { title: hookTitle, tags: ['$:/tags/AI/Hook'], 'ai-hook': 'agent.beforeTurnEnd@1', 'ai-entry': hookModule };
@@ -76,6 +85,13 @@ async function boot(workspaceId: string, hookSource = hookCode) {
     text: JSON.stringify({
       tiddlers: {
         [moduleTitle]: server,
+        [providerTitle]: { title: providerTitle, tags: ['$:/tags/AI/Provider'], 'ai-entry': providerModule, text: providerSource },
+        [providerModule]: {
+          title: providerModule,
+          type: 'application/javascript',
+          'module-type': 'ai-provider',
+          text: "exports.execute = input => input.phase === 'request' ? input.messages : input.text.toUpperCase();",
+        },
         [hookTitle]: hookDeclaration,
         [hookModule]: { title: hookModule, type: 'application/javascript', 'module-type': 'ai-hook', text: hookSource },
         ViewAction: { title: 'ViewAction', text: '<$action-setfield $tiddler="$:/temp/mark" text=<<arg-message>>/>' },
@@ -126,6 +142,21 @@ async function tool(name: string) {
   if (!descriptor) throw new Error(`Missing ${name}`);
   return descriptor;
 }
+
+it('pins only registered provider shadows and rejects overrides and stale worker calls', async () => {
+  const instance = await boot('provider');
+  const worker = workers.get('provider')!;
+  const pin = await worker.wikiProviderPin(providerTitle, providerSource);
+  if (!pin) throw new Error('Expected a registered plugin provider');
+  expect(instance.modules.titles[providerModule].exports).toBeFalsy();
+  expect(await worker.wikiProviderPin(providerTitle, providerSource + ' ')).toBeUndefined();
+  const input = { phase: 'response', modelId: 'fast', text: 'hello' };
+  await expect(worker.transformWikiProvider('first', pin, input)).resolves.toBe('HELLO');
+  await expect(worker.transformWikiProvider('forged', { ...pin, moduleTitle: hookModule }, input)).rejects.toThrow();
+  instance.wiki.addTiddler(instance.wiki.getTiddler(providerModule)!);
+  expect(await worker.wikiProviderPin(providerTitle, providerSource)).toBeUndefined();
+  await expect(worker.transformWikiProvider('stale', pin, input)).rejects.toThrow();
+});
 
 describe('running Wiki hook modules', () => {
   it('discovers booted plugin shadows in TW order without executing JS or exposing a renderer operation', async () => {
@@ -257,7 +288,7 @@ describe('workspace Wiki tools with real TW and MemeLoop script workers', () => 
       ]);
     }
     const directory = (await guide.listWikiGuides(scope))!;
-    expect(directory.summary).toContain(`local (und) ${first}/Describe: Task board`);
+    expect(directory.summary).toContain(`Wiki plugins (und):\n- ${first}/Describe: Task board`);
     expect(directory.summary).not.toContain('Update');
     const read = (revision: string) => guide.runWikiGuide(scope, 'wiki-catalog', { operation: 'read', root: 'local', title: `${first}/Actions` }, revision);
     await expect(read(directory.revision)).resolves.toMatchObject({ root: 'local', text: `Update ${first}` });

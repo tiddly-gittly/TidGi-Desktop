@@ -1191,6 +1191,7 @@
     "WikiProvider": {
       "Title": "Accès du wiki aux modèles",
       "Warning": "Autoriser ce wiki à utiliser un compte local ? Si vous choisissez ce fournisseur et lancez une requête ici, l’appareil d’exécution jumelé peut demander à cet appareil d’envoyer des messages à l’adresse ci-dessous. Des frais peuvent s’appliquer. L’appareil jumelé ne reçoit pas la clé API.",
+      "ModuleWarning": "Le code JavaScript du plugin s’exécute dans le wiki du propriétaire et y a accès. Il peut lire et modifier les messages envoyés et le texte des réponses reçues. La clé API n’est pas transmise au module. N’autorisez ce plugin que si vous lui faites confiance. Cette autorisation ne vaut que pour le module et la révision suivants :",
       "Workspace": "Espace de travail",
       "Provider": "Fournisseur",
       "Plugin": "Extension",

@@ -1,4 +1,4 @@
-import { createLLMProviderFromAccountRoute } from 'memeloop/llm-providers';
+import { createLLMProviderFromAccountRoute } from '@memeloop/ai-sdk';
 import { afterEach, expect, it } from 'vitest';
 import { MockOpenAIServer } from '../../../../features/supports/mockOpenAI';
 

@@ -37,7 +37,13 @@ function owner() {
   const state = { peer: 'executor', binding: 'executor' as string | undefined, trusted: true, wiki: 'notes', revision: tool.revision, stopped: false };
   const execute = vi.fn(async () => ({ status: 'done' }));
   const worker = {
-    listWikiGuides: async (): Promise<WikiDirectorySnapshot> => ({ summary: '', revision: 'empty', operations: [], promptTools: [] }),
+    listWikiGuides: async (): Promise<WikiDirectorySnapshot> => ({
+      summary: '',
+      revision: 'empty',
+      contexts: { byTitle: new Map(), catalog: '' },
+      operations: [],
+      promptTools: [],
+    }),
     runWikiGuide: vi.fn(async () => ({ invoked: true })),
   };
   const confirm = vi.fn(async (_access: WikiToolAccess, _signal: AbortSignal) => true);
@@ -95,6 +101,7 @@ describe('paired Wiki tool calls', () => {
     worker.listWikiGuides = async () => ({
       summary: '',
       revision: 'calendar',
+      contexts: { byTitle: new Map(), catalog: '' },
       operations: ['wiki-run-action'],
       promptTools: [{
         name,

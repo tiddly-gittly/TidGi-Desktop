@@ -1,8 +1,8 @@
 import { WIKI_SAVE_TIMEOUT_MS } from '@/constants/wiki';
-import { createWikiModules, wikiToolSource } from '@memeloop/tiddlywiki';
+import { createWikiModules, parseWikiProviderDefinition, wikiToolSource } from '@memeloop/tiddlywiki';
 import { waitForTiddlerDeletion, waitForTiddlerPersistence } from '@services/wiki/wikiWorker/tiddlerPersistence';
 import { Ajv, type ValidateFunction } from 'ajv';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ITiddlyWiki, Tiddler } from 'tiddlywiki';
 import type { WikiHookDescriptor, WikiToolDescriptor } from './tools';
@@ -118,6 +118,53 @@ export class WikiToolHost {
     this.modules = createWikiModules($tw, workspaceId);
   }
 
+  // A registered module alone is insufficient: require both original shadows of the same installed plugin.
+  private readonly bootId = randomUUID();
+
+  providerPin(title: string, expectedSource?: string) {
+    if (this.mode === 'readonly') return;
+    const { wiki } = this.$tw;
+    const entry = wiki.getTiddler(title);
+    if (!entry || entry.isDraft() || !entry.fields.tags?.includes('$:/tags/AI/Provider') || wiki.tiddlerExists(title)) return;
+    const moduleTitle = entry.fields['ai-entry'];
+    const plugin = wiki.getShadowSource(title);
+    if (
+      typeof moduleTitle !== 'string' || !plugin?.startsWith('$:/plugins/') ||
+      wiki.tiddlerExists(moduleTitle) || wiki.getShadowSource(moduleTitle) !== plugin
+    ) return;
+    const installed = wiki.getTiddler(plugin);
+    if (!installed || installed.fields['plugin-type'] !== 'plugin' || installed.isDraft()) return;
+    const source = entry.fields.text;
+    if ((expectedSource !== undefined && expectedSource !== source) || typeof source !== 'string' || parseWikiProviderDefinition(this.workspaceId, source)?.plugin !== plugin) {
+      return;
+    }
+    const revision = this.modules.providerRevision(moduleTitle);
+    if (!revision) return;
+    const digest = createHash('sha256').update(JSON.stringify([
+      'desktop-ai-provider-v1',
+      this.workspaceId,
+      plugin,
+      installed.fields.text,
+      title,
+      source,
+      moduleTitle,
+      revision,
+    ])).digest('hex');
+    return { bootId: this.bootId, title, moduleTitle, revision, providerId: 'wiki-local-' + digest };
+  }
+
+  transformProvider(callId: string, pin: NonNullable<ReturnType<WikiToolHost['providerPin']>>, input: unknown) {
+    return this.runModule(callId, async signal => {
+      const verify = () => {
+        if (!isDeepStrictEqual(this.providerPin(pin.title), pin)) throw new Error('wiki_provider_changed');
+      };
+      verify();
+      const result = await this.modules.transformProvider(pin.moduleTitle, pin.revision, input, signal);
+      verify();
+      return result;
+    });
+  }
+
   private resolve(title: string) {
     const resolved = resolveDesktopTool(this.$tw, this.workspaceId, title);
     if (!resolved) return;
@@ -176,7 +223,7 @@ export class WikiToolHost {
       const { location, language, ...module } = descriptor;
       const { source } = module;
       if (location !== 'wiki' || !source) throw new Error('Wiki tool unavailable or changed; refresh the tool list');
-      const value = await this.runModule(callId, signal => this.modules.executeTool({ ...module, language, source }, input, signal));
+      const value = await this.runModule(callId, signal => this.modules.executeTool({ ...module, language, source: { ...source, language } }, input, signal));
       return { location, value };
     }
     const tool = this.resolve(descriptor.title);

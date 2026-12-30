@@ -39,11 +39,16 @@ function setup() {
       })
     ),
   };
+  const worker = {
+    wikiProviderPin: vi.fn(),
+    transformWikiProvider: vi.fn(),
+    cancelWikiTool: vi.fn(async () => {}),
+  };
   const wikiOperationInServer = vi.fn(() => Promise.resolve(state.tiddlers.map((item, index) => ({ title: `provider-${index}`, ...item }))));
   vi.spyOn(container, 'get').mockImplementation(id => {
     if (id === serviceIdentifier.AgentInstance) return instances;
     if (id === serviceIdentifier.DeviceNetwork) return { getLocalIdentity: () => Promise.resolve({ peerId: 'owner' }) };
-    if (id === serviceIdentifier.Wiki) return { getWorker: () => state.online ? {} : undefined, wikiOperationInServer };
+    if (id === serviceIdentifier.Wiki) return { getWorker: () => state.online ? worker : undefined, wikiOperationInServer };
     if (id === serviceIdentifier.Workspace) return { get: (workspaceId: string) => Promise.resolve({ id: workspaceId, wikiFolderLocation: 'wiki' }) };
     throw new Error('Unexpected dependency');
   });
@@ -63,10 +68,11 @@ function setup() {
       yield { type: 'finish', finishReason: 'stop' };
     },
   });
-  const authorize = async () => {
+  const authorize = async (review = false) => {
     const [provider] = await service.listWikiModelProviders('chat');
     state.selection.providerId = provider.providerId;
-    await service.setWikiModelProviderBinding('chat', provider.providerId, 'local');
+    if (review) await expect(service.requestWikiModelProviderBinding('chat', provider.providerId)).resolves.toBe('authorized');
+    else await service.setWikiModelProviderBinding('chat', provider.providerId, 'local');
     const registry = new ProviderRegistry();
     await registerWikiModelProviders(registry, service, 'chat');
     const request: PortableLlmRequest = {
@@ -85,9 +91,9 @@ function setup() {
       for await (const part of stream) parts.push(part);
       return parts;
     };
-    return { chat, request };
+    return { chat, request, registry };
   };
-  return { state, instances, wikiOperationInServer, service, secrets, factory, authorize, accounts };
+  return { worker, state, instances, wikiOperationInServer, service, secrets, factory, authorize, accounts };
 }
 
 afterEach(() => {
@@ -95,6 +101,57 @@ afterEach(() => {
 });
 
 describe('Wiki-local model providers', () => {
+  it('preserves context and applies only supported reasoning defaults at the owner', async () => {
+    const { state, authorize, factory } = setup();
+    const model = { ...route, limit: { context: 32768 }, reasoning: true, reasoningEfforts: ['high'], requestDefaults: { reasoningEffort: 'high' } };
+    state.tiddlers = [tagged({ ...declaration, models: [model] })];
+    const transport = vi.fn(async function*(_request: PortableLlmRequest) {
+      yield { type: 'finish' as const, finishReason: 'stop' as const };
+    });
+    factory.mockResolvedValue({ name: 'test', chat: transport });
+    const { registry, request, chat } = await authorize();
+    expect(registry.resolve(request.providerId, 'fast')).toMatchObject({ limit: model.limit, requestDefaults: model.requestDefaults });
+    await chat();
+    expect(transport).toHaveBeenCalledWith(expect.objectContaining({ reasoningEffort: 'high' }));
+    await expect(chat({ reasoningEffort: 'low' })).rejects.toThrow();
+    await expect(chat({ providerOptions: { openai: { reasoningEffort: 'low' } } })).rejects.toThrow();
+    expect(factory).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires a separate native grant for a pinned module and stops if its revision changes during a transform', async () => {
+    const { state, authorize, factory, worker, service } = setup();
+    await authorize();
+    const pin = { title: 'provider-0', moduleTitle: declaration.plugin + '/transform', revision: 'v1', bootId: 'boot', providerId: 'wiki-local-' + '1'.repeat(64) };
+    Object.assign(state.tiddlers[0], { 'ai-entry': pin.moduleTitle });
+    expect(await service.listWikiModelProviders('chat')).toEqual([]);
+    worker.wikiProviderPin.mockResolvedValue(pin);
+    expect(await service.listWikiModelProviders('chat')).toMatchObject([{ authorized: false }]);
+    await expect(service.setWikiModelProviderBinding('chat', pin.providerId, 'local')).rejects.toThrow();
+    const show = vi.spyOn(wikiProviderDialog, 'show').mockResolvedValue({ response: 1, checkboxChecked: false });
+    const { chat } = await authorize(true);
+    expect(JSON.stringify(show.mock.calls)).toContain(pin.moduleTitle);
+    const transport = vi.fn(async function*(_request: PortableLlmRequest) {
+      yield { type: 'text-delta' as const, id: '1', text: 'before' };
+    });
+    factory.mockResolvedValue({ name: 'test', chat: transport });
+    const messages = [{ role: 'user', content: 'changed' }];
+    worker.transformWikiProvider.mockResolvedValueOnce(messages).mockResolvedValueOnce('after');
+    expect(await chat()).toEqual([{ type: 'text-delta', id: '1', text: 'after' }]);
+    expect(transport).toHaveBeenCalledWith(expect.objectContaining({ messages }));
+    expect(worker.transformWikiProvider.mock.calls.map((args): unknown => args[2])).toEqual([
+      { phase: 'request', modelId: 'fast', messages: [{ role: 'user', content: 'hello' }] },
+      { phase: 'response', modelId: 'fast', text: 'before' },
+    ]);
+    expect(JSON.stringify(worker.transformWikiProvider.mock.calls)).not.toMatch(/owner-token|ai-provider|secretRef|apiKey/);
+    worker.transformWikiProvider.mockImplementationOnce(async () => {
+      worker.wikiProviderPin.mockResolvedValue({ ...pin, revision: 'v2', providerId: 'wiki-local-' + '2'.repeat(64) });
+      return messages;
+    });
+    await expect(chat()).rejects.toThrow();
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await service.listWikiModelProviders('chat')).toMatchObject([{ authorized: false }]);
+  });
+
   it('reads every sorted page including a late provider and stops on a workspace change', async () => {
     const { service, wikiOperationInServer, state } = setup();
     const records = Array.from({ length: 129 }, (_, index) => ({
@@ -241,7 +298,7 @@ describe('Wiki-local model providers', () => {
       for await (const part of stream) expect(part.type).toBe('finish');
     };
     await infer(transport);
-    expect(sendRpc).toHaveBeenCalledTimes(2);
+    expect(sendRpc.mock.calls.length).toBeGreaterThan(2);
     expect(frames.join('')).toContain('chat-conversation');
     expect(frames.join('')).not.toMatch(/owner-token|ai-provider\/local|example\.test|secretRef|baseUrl|apiKey/);
     expect(factory).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'owner-token' }));
@@ -403,7 +460,13 @@ describe('Wiki-local model providers', () => {
     const { chat, request } = await authorize();
     expect(await chat()).toEqual([{ type: 'finish', finishReason: 'stop' }]);
     expect(factory).toHaveBeenCalledWith({
-      account: { providerId: request.providerId, providerType: 'openai-compatible', baseUrl: declaration.baseUrl, models: [route] },
+      account: {
+        providerId: request.providerId,
+        providerType: 'openai-compatible',
+        baseUrl: declaration.baseUrl,
+        models: [route],
+        catalogProvider: expect.objectContaining({ id: request.providerId }),
+      },
       route,
       apiKey: 'owner-token',
     });

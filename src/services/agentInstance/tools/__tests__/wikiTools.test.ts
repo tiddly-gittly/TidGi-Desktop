@@ -111,8 +111,13 @@ describe('Desktop shared Wiki protocol', () => {
     await expect(call('wiki-put', { title: 'Foo', text: '', fields: { title: 'Bar' } })).rejects.toThrow();
     await expect(call('wiki-put', { title: 'Foo', text: '', fields: '{}' })).rejects.toThrow();
     await expect(call('wiki-put', { title: 'Foo', text: '', operation: 'invokeActionString' })).rejects.toThrow();
-    await expect(call('wiki-list', { limit: 101 })).rejects.toThrow();
+    await expect(call('wiki-list', { limit: 0 })).rejects.toThrow();
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('forwards explicit page sizes above 100 to the Wiki worker', async () => {
+    await expect(call('wiki-list', { limit: 101, fields: ['title'] })).resolves.toMatchObject({ workspaceId: 'main', offset: 0 });
+    expect(JSON.stringify(rpc.mock.calls)).toContain('limit[101]');
   });
 
   it('uses literal keyword search by default, and raw filters only in filter mode', async () => {
