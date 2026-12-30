@@ -80,6 +80,16 @@ export class WikiOperationsInWikiWorker {
     return this.guides.run(scope, operation, input, revision);
   };
 
+  public readonly wikiProviderPin = async (title: string, source: string) => this.wikiTools?.providerPin(title, source);
+
+  public readonly transformWikiProvider = async (callId: string, pin: Parameters<WikiToolHost['transformProvider']>[1], input: unknown) => {
+    const host = this.wikiTools;
+    if (!host) throw new Error('wiki_provider_unavailable');
+    const result = await host.transformProvider(callId, pin, input);
+    if (host !== this.wikiTools) throw new Error('wiki_provider_changed');
+    return result;
+  };
+
   public readonly listWikiHooks = async (): Promise<WikiHookDescriptor[]> => this.wikiTools?.listHooks() ?? [];
 
   public readonly runWikiHook = async (callId: string, descriptor: WikiHookDescriptor, input: unknown): Promise<unknown> => {
@@ -217,6 +227,8 @@ export const wikiOperationRpc = {
   listWikiGuides: wikiOperationsInWikiWorker.listWikiGuides,
   runWikiGuide: wikiOperationsInWikiWorker.runWikiGuide,
   wikiOperation: wikiOperationsInWikiWorker.wikiOperation.bind(wikiOperationsInWikiWorker),
+  wikiProviderPin: wikiOperationsInWikiWorker.wikiProviderPin,
+  transformWikiProvider: wikiOperationsInWikiWorker.transformWikiProvider,
   listWikiHooks: wikiOperationsInWikiWorker.listWikiHooks,
   runWikiHook: wikiOperationsInWikiWorker.runWikiHook,
   listWikiTools: wikiOperationsInWikiWorker.listWikiTools,

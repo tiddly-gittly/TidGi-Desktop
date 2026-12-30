@@ -17,6 +17,7 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWikiService } from '@services/wiki/interface';
 import type { IWorkspaceService } from '@services/workspaces/interface';
 import {
+  applyProviderModelRouteDefaults,
   assertPortableLlmRequest,
   assertPortableLlmStreamPart,
   type ModelAssignments,
@@ -522,7 +523,7 @@ export class ExternalAPIService implements IExternalAPIService {
 
   async *generatePortableLlm(
     request: PortableLlmRequest,
-    options?: { agentInstanceId?: string; awaitLogs?: boolean; omitLogs?: boolean; requestTimeoutMs?: number; wikiExecutorPeerId?: string },
+    options?: { agentInstanceId?: string; awaitLogs?: boolean; omitLogs?: boolean; requestTimeoutMs?: number; wikiExecutorPeerId?: string; verifyWikiPeer?: (signal: AbortSignal) => Promise<void> },
   ): AsyncGenerator<PortableLlmStreamPart, void, unknown> {
     assertPortableLlmRequest(request);
     const { requestId, controller } = this.prepareAIRequest();
@@ -541,8 +542,11 @@ export class ExternalAPIService implements IExternalAPIService {
       if (wikiProvider && (!request.conversationId || options?.agentInstanceId !== request.conversationId)) {
         throw new Error('wiki_provider_conversation_required');
       }
+      const grant = wikiProvider
+        ? await this.wikiModelProviders().resolve(request, signal, options?.wikiExecutorPeerId, options?.verifyWikiPeer)
+        : undefined;
       const runtimeAccount = wikiProvider
-        ? await this.wikiModelProviders().resolve(request, signal, options?.wikiExecutorPeerId)
+        ? grant && [grant.account, grant.apiKey] as const
         : await this.getProviderAccount(request.providerId);
       if (!runtimeAccount) throw new Error(`Provider account not found: ${request.providerId}`);
       const [account, apiKey] = runtimeAccount;
@@ -578,13 +582,30 @@ export class ExternalAPIService implements IExternalAPIService {
 
       signal.throwIfAborted();
       const provider = await desktopLlmProviderFactoryPort.createFromAccountRoute({ account, route, apiKey });
-      const result = await provider.chat({ ...request, signal });
+      const prepared = applyProviderModelRouteDefaults(route, { ...request, signal });
+      await grant?.verify();
+      if (grant?.transform) {
+        const messages = await grant.transform({ phase: 'request', modelId: route.modelId, messages: prepared.messages });
+        const updated = { ...prepared, messages };
+        assertPortableLlmRequest(updated);
+        prepared.messages = updated.messages;
+      }
+      signal.throwIfAborted();
+      const result = await provider.chat(prepared);
       if (!isPortableStream(result)) {
         throw new TypeError('Desktop provider returned a non-portable LLM stream');
       }
       for await (const part of result) {
         signal.throwIfAborted();
         assertPortableLlmStreamPart(part);
+        await grant?.verify();
+        if (grant?.transform && part.type === 'text-delta') {
+          const text = await grant.transform({ phase: 'response', modelId: route.modelId, text: part.text });
+          const updated = { ...part, text };
+          assertPortableLlmStreamPart(updated);
+          yield updated;
+          continue;
+        }
         if (loggingStarted && part.type === 'text-delta') responseText += part.text;
         yield part;
       }

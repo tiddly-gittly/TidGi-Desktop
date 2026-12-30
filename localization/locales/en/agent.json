@@ -1175,6 +1175,7 @@
     "WikiProvider": {
       "Title": "Wiki model access",
       "Warning": "Allow this Wiki to use a local account? When you select this provider and start a turn here, a paired executor can ask this device to send messages to the endpoint below. Charges may apply. The executor never receives the API key.",
+      "ModuleWarning": "Trusted plugin JavaScript runs in the owner’s Wiki with Wiki access. It can read and change outgoing messages and incoming response text. The API key is not passed to the module. Allow only if you trust this plugin. Approval applies to this module and revision only:",
       "Workspace": "Workspace",
       "Provider": "Provider",
       "Plugin": "Plugin",

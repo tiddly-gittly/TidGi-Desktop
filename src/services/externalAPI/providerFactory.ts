@@ -1,4 +1,4 @@
-import { createLLMProviderFromAccountRoute } from 'memeloop/llm-providers';
+import { createLLMProviderFromAccountRoute } from '@memeloop/ai-sdk';
 
 /**
  * Exact Core provider-construction port owned by the Desktop host.

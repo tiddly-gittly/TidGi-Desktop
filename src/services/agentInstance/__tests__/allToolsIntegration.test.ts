@@ -187,8 +187,8 @@ describe('all tools integration', () => {
       expect(await catalog()).toEqual([name]);
 
       const source = `export default async function({ tools }) {
-        const hits = await tools.search('${host ? '太记快照' : 'MCP'}');
-        const unrelated = await tools.search('${host ? 'MCP' : '太记快照'}');
+        const { items: hits } = await tools.search('${host ? '太记快照' : 'MCP'}');
+        const { items: unrelated } = await tools.search('${host ? 'MCP' : '太记快照'}');
         const target = hits.find(hit => hit.name === '${name}');
         if (!target || unrelated.some(hit => hit.name === target.name)) throw Error('Wrong discovery category');
         return tools.call(target.name, { workspaceId: 'main-window' });

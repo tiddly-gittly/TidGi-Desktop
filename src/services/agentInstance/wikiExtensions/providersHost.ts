@@ -19,29 +19,40 @@ export function createWikiConversationModelHost(
   return {
     isPaired,
     async resolve({ remotePeerId, conversationId, providerId, modelId, runId, signal }) {
-      signal.throwIfAborted();
-      const { peerId } = await network.getLocalIdentity();
-      if (
-        !peerId || peerId === remotePeerId || (await network.getLocalDevice()).peerId !== peerId ||
-        !isWikiModelProviderId(providerId) || !await isPaired(remotePeerId)
-      ) throw new Error('wiki_provider_peer_denied');
-      const [meta, agent] = await Promise.all([instances.getConversationMeta(conversationId, { signal }), instances.getAgentMetadata(conversationId)]);
-      if (
-        !meta || meta.conversationId !== conversationId || meta.executionPeerId !== remotePeerId || meta.definitionId !== agent?.agentDefId ||
-        (meta.lifecycle?.state ?? 'active') !== 'active' || !agent || agent.id !== conversationId || agent.closed || agent.preview || agent.volatile
-      ) throw new Error('wiki_provider_conversation_denied');
-      const selection = meta.instanceDelta?.modelConfig;
-      assertAgentModelConfig(selection);
-      if (selection.ownerPeerId !== peerId || selection.providerId !== providerId || selection.modelId !== modelId) {
-        throw new Error('wiki_provider_selection_changed');
-      }
-      // Admission resolves the route before a run exists. Every chat must prove a running owner-requested turn.
-      if (runId !== undefined && !await isOwnerRequestedRun(network, { remotePeerId, conversationId, runId, signal, definitionId: meta.definitionId })) {
-        throw new Error('wiki_provider_run_denied');
-      }
-      signal.throwIfAborted();
+      const admissionSignal = signal;
+      const verify = async (signal: AbortSignal) => {
+        admissionSignal.throwIfAborted();
+        signal.throwIfAborted();
+        const { peerId } = await network.getLocalIdentity();
+        if (
+          !peerId || peerId === remotePeerId || (await network.getLocalDevice()).peerId !== peerId ||
+          !isWikiModelProviderId(providerId) || !await isPaired(remotePeerId)
+        ) throw new Error('wiki_provider_peer_denied');
+        const [meta, agent] = await Promise.all([instances.getConversationMeta(conversationId, { signal }), instances.getAgentMetadata(conversationId)]);
+        if (
+          !meta || meta.conversationId !== conversationId || meta.executionPeerId !== remotePeerId || meta.definitionId !== agent?.agentDefId ||
+          (meta.lifecycle?.state ?? 'active') !== 'active' || !agent || agent.id !== conversationId || agent.closed || agent.preview || agent.volatile
+        ) throw new Error('wiki_provider_conversation_denied');
+        const selection = meta.instanceDelta?.modelConfig;
+        assertAgentModelConfig(selection);
+        if (selection.ownerPeerId !== peerId || selection.providerId !== providerId || selection.modelId !== modelId) {
+          throw new Error('wiki_provider_selection_changed');
+        }
+        // Admission resolves the route before a run exists. Every chat must prove a running owner-requested turn.
+        if (runId !== undefined && !await isOwnerRequestedRun(network, { remotePeerId, conversationId, runId, signal, definitionId: meta.definitionId })) {
+          throw new Error('wiki_provider_run_denied');
+        }
+        signal.throwIfAborted();
+        admissionSignal.throwIfAborted();
+      };
+      await verify(signal);
+      const verifyChat = async (chatSignal: AbortSignal) => {
+        if (!runId) throw new Error('wiki_provider_run_denied');
+        await verify(AbortSignal.any([chatSignal, admissionSignal]));
+      };
       const registry = new ProviderRegistry();
-      await registerWikiModelProviders(registry, externalAPI, conversationId, remotePeerId);
+      await registerWikiModelProviders(registry, externalAPI, conversationId, remotePeerId, verifyChat);
+      signal.throwIfAborted();
       return resolveAgentModelRoute(registry, { providerId, modelId });
     },
   };

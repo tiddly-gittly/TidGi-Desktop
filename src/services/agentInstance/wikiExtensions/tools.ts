@@ -58,7 +58,7 @@ export async function listWikiTools(workspaceId: string): Promise<WikiToolDescri
   return worker ? await worker.listWikiTools() : [];
 }
 
-async function runWorkerCall<T>(worker: WikiWorker, signal: AbortSignal | undefined, invoke: (callId: string) => Promise<T>): Promise<T> {
+export async function runWorkerCall<T>(worker: WikiWorker, signal: AbortSignal | undefined, invoke: (callId: string) => Promise<T>): Promise<T> {
   signal?.throwIfAborted();
   const callId = randomUUID();
   const cancelled = Promise.withResolvers<never>();
