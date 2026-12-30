@@ -63,17 +63,17 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@memeloop/ai-sdk':
-        specifier: 0.1.0
-        version: 0.1.0(memeloop@0.10.0)(supports-color@10.2.2)
+        specifier: 0.1.1
+        version: 0.1.1(memeloop@0.10.1)(supports-color@10.2.2)
       '@memeloop/libp2p':
-        specifier: 0.6.3
-        version: 0.6.3(memeloop@0.10.0)
+        specifier: 0.6.4
+        version: 0.6.4(memeloop@0.10.1)
       '@memeloop/react-ui':
-        specifier: 0.7.2
-        version: 0.7.2(f47800b550a9967cd174a4856211ebc8)
+        specifier: 0.7.3
+        version: 0.7.3(bc18ef3786e32c4bcd269410a7519f28)
       '@memeloop/tiddlywiki':
-        specifier: 0.4.0
-        version: 0.4.0(memeloop@0.10.0)(tiddlywiki@5.4.1)
+        specifier: 0.4.1
+        version: 0.4.1(memeloop@0.10.1)(tiddlywiki@5.4.1)
       '@modelcontextprotocol/sdk':
         specifier: ^1.29.0
         version: 1.29.0(supports-color@10.2.2)(zod@4.4.3)
@@ -222,8 +222,8 @@ importers:
         specifier: ^5.3.7
         version: 5.3.7(@mui/material@9.2.0(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@types/react@19.2.17)(react@19.2.8)
       memeloop:
-        specifier: 0.10.0
-        version: 0.10.0
+        specifier: 0.10.1
+        version: 0.10.1
       menubar:
         specifier: 9.5.2
         version: 9.5.2(electron@43.2.0(supports-color@10.2.2))
@@ -469,8 +469,8 @@ importers:
         specifier: ^29.1.1
         version: 29.1.1(@noble/hashes@2.2.0)
       memeloop-cli:
-        specifier: 0.9.0
-        version: 0.9.0(supports-color@10.2.2)(yauzl@2.10.0)
+        specifier: 0.9.1
+        version: 0.9.1(supports-color@10.2.2)(yauzl@2.10.0)
       memory-fs:
         specifier: ^0.5.0
         version: 0.5.0
@@ -2314,18 +2314,18 @@ packages:
       '@agentclientprotocol/codex-acp':
         optional: true
 
-  '@memeloop/ai-sdk@0.1.0':
-    resolution: {integrity: sha512-sLH6mG+iiLe5REElYexY+Blp5ZaPLxlgqPIdysVApqEg//ht9PxYYY4lz2ROtGwaPlBohTcl97gbyPBd3pw8kw==}
+  '@memeloop/ai-sdk@0.1.1':
+    resolution: {integrity: sha512-W/q5eRtHmB7yFvnO0Wym8IcOfeqfCe0vWr6w249x510j19ykv+vEMg840ng/FPfC/u2kvhoVx2bZQ/WtlD7CaA==}
     peerDependencies:
-      memeloop: ^0.10.0
+      memeloop: ^0.10.1
 
-  '@memeloop/libp2p@0.6.3':
-    resolution: {integrity: sha512-2gYgFOc7t9/InKEUPo1+C1QQ1im08vsu8yi/fL5crSE1Hgfsu0bwvGJyIEUXkKGeFoCEhVMe5dTZy1pAageq7Q==}
+  '@memeloop/libp2p@0.6.4':
+    resolution: {integrity: sha512-w9shcI9ULpwvTGQ1Xf9bObuxAVjRA7wflZnDPR3U1Viau/KrTA7nEnN/rZirp2TYjs1xjJYVSz1fgHilVdDfDg==}
     peerDependencies:
       memeloop: ^0.7.0 || ^0.8.0 || ^0.9.0 || ^0.10.0
 
-  '@memeloop/react-ui@0.7.2':
-    resolution: {integrity: sha512-mnJh7YGdGEq/ip+TlSNixVQ6b7RDTA1megA6dUJA7PW9GkNeC45Xp74Dwj5TGv36a4D4KttJXlJe1MlixMoUOg==}
+  '@memeloop/react-ui@0.7.3':
+    resolution: {integrity: sha512-acxZtw/WA7oTTsta0qfcg4vLl31tQ6shgajUZCEOIYu2P1HSFKdBUj28vihQldrzKYMwe5GK2kvPwuUbKBJtDA==}
     peerDependencies:
       '@assistant-ui/react': ^0.15.16
       '@emotion/react': '>=11.0.0 <12.0.0'
@@ -2363,10 +2363,10 @@ packages:
       react-native-paper:
         optional: true
 
-  '@memeloop/tiddlywiki@0.4.0':
-    resolution: {integrity: sha512-aGpwMUEz/GZwxM2lNlVb/MNEi4o24EZywlh9elydRv8AHoBRQGEauL1OjGk3dEr117jqzyh3zy9CJcuj6z1Y1Q==}
+  '@memeloop/tiddlywiki@0.4.1':
+    resolution: {integrity: sha512-1r05PDaVpZ6GP1Ly8lhro3TeGHkCmC1Nsrso0GS72rwgvBqsIwor5MGVKxgbDd8NCUO8g2BJrztOjOWz8CONWw==}
     peerDependencies:
-      memeloop: ^0.10.0
+      memeloop: ^0.10.1
       tiddlywiki: ^5.3.8
     peerDependenciesMeta:
       tiddlywiki:
@@ -2374,16 +2374,6 @@ packages:
 
   '@modelcontextprotocol/sdk@1.29.0':
     resolution: {integrity: sha512-zo37mZA9hJWpULgkRpowewez1y6ML5GsXJPY8FI0tBBCd77HEvza4jDqRKOXgHNn867PVGCyTdzqpz0izu5ZjQ==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      '@cfworker/json-schema': ^4.1.1
-      zod: ^3.25 || ^4.0
-    peerDependenciesMeta:
-      '@cfworker/json-schema':
-        optional: true
-
-  '@modelcontextprotocol/sdk@1.32.3':
-    resolution: {integrity: sha512-S6tReHTa9RR8WYYnofFPnLG4nqKWAQV6Oso4565HRMaPf0UwwMnfjM1SM+7wwVWhnleXTxuf0C1C6CAqUjE90w==}
     engines: {node: '>=18'}
     peerDependencies:
       '@cfworker/json-schema': ^4.1.1
@@ -7511,13 +7501,13 @@ packages:
     resolution: {integrity: sha512-aisnrDP4GNe06UcKFnV5bfMNPBUw4jsLGaWwWfnH3v02GnBuXX2MCVn5RbrWo0j3pczUilYblq7fQ7Nw2t5XKw==}
     engines: {node: '>= 0.8'}
 
-  memeloop-cli@0.9.0:
-    resolution: {integrity: sha512-CTz7qSAmsaUfESios1l7YCJPscx7+M2mJLZkCMw1p1k9DVF4AbO9wUguloCHQpmwK/fnRZVfKdvCmp5aHqUY1Q==}
+  memeloop-cli@0.9.1:
+    resolution: {integrity: sha512-7w4p8X+XDr1+iyOKFQu+OgvqUFc1nbxS0LQRSmKMEVPsLICr3y17IwZrBeGYncj5m3LywXRMkrH9YPMOvZeHog==}
     engines: {node: '>=24'}
     hasBin: true
 
-  memeloop@0.10.0:
-    resolution: {integrity: sha512-TzoQAlroC3EbihM0N52IDT3IoH0PvkaQFSFKagg/G16Mi9rCkEZPUnXDioxxeeOpRdK77+dpwnUyhVDUe6okCg==}
+  memeloop@0.10.1:
+    resolution: {integrity: sha512-kKGvOqJpX5pi6OHO4nPoS3X1kuTOKhE/sNZ+g6YjdGYx78YG1TOg1G+w7RAd2dO4wfn4u6KvqUGteGutSRuVDQ==}
 
   memize@2.1.1:
     resolution: {integrity: sha512-8Nl+i9S5D6KXnruM03Jgjb+LwSupvR13WBr4hJegaaEyobvowCVupi79y2WSiWvO1mzBWxPwEYE5feCe8vyA5w==}
@@ -12470,7 +12460,7 @@ snapshots:
       - '@modelcontextprotocol/server'
       - zod
 
-  '@memeloop/ai-sdk@0.1.0(memeloop@0.10.0)(supports-color@10.2.2)':
+  '@memeloop/ai-sdk@0.1.1(memeloop@0.10.1)(supports-color@10.2.2)':
     dependencies:
       '@ai-sdk/anthropic': 4.0.129(zod@4.6.7)
       '@ai-sdk/azure': 4.0.153(zod@4.6.7)
@@ -12486,14 +12476,14 @@ snapshots:
       '@ai-sdk/togetherai': 3.0.115(zod@4.6.7)
       '@ai-sdk/xai': 5.0.70(zod@4.6.7)
       ai: 7.1.23(zod@4.6.7)
-      memeloop: 0.10.0
+      memeloop: 0.10.1
       ollama-ai-provider-v2: 4.1.0(ai@7.1.23(zod@4.6.7))(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - livekit-client
       - supports-color
 
-  '@memeloop/libp2p@0.6.3(memeloop@0.10.0)':
+  '@memeloop/libp2p@0.6.4(memeloop@0.10.1)':
     dependencies:
       '@chainsafe/libp2p-noise': 17.0.0
       '@chainsafe/libp2p-yamux': 8.0.1
@@ -12513,13 +12503,13 @@ snapshots:
       '@multiformats/multiaddr-matcher': 3.0.2
       '@noble/hashes': 2.2.0
       libp2p: 3.3.8
-      memeloop: 0.10.0
+      memeloop: 0.10.1
       uint8arrays: 6.1.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@memeloop/react-ui@0.7.2(f47800b550a9967cd174a4856211ebc8)':
+  '@memeloop/react-ui@0.7.3(bc18ef3786e32c4bcd269410a7519f28)':
     dependencies:
       '@assistant-ui/react': 0.15.16(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(immer@11.1.15)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.6.0(react@19.2.8))
       '@emotion/react': 11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2)
@@ -12527,7 +12517,7 @@ snapshots:
       '@mui/icons-material': 9.2.0(@mui/material@9.2.0(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@types/react@19.2.17)(react@19.2.8)
       '@mui/material': 9.2.0(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       markdown-to-jsx: 9.8.2(react@19.2.8)
-      memeloop: 0.10.0
+      memeloop: 0.10.1
       morphdom: 2.7.7
       react: 19.2.8
     optionalDependencies:
@@ -12541,11 +12531,11 @@ snapshots:
       - solid-js
       - vue
 
-  '@memeloop/tiddlywiki@0.4.0(memeloop@0.10.0)(tiddlywiki@5.4.1)':
+  '@memeloop/tiddlywiki@0.4.1(memeloop@0.10.1)(tiddlywiki@5.4.1)':
     dependencies:
       '@noble/hashes': 2.2.0
       ajv: 8.20.0
-      memeloop: 0.10.0
+      memeloop: 0.10.1
     optionalDependencies:
       tiddlywiki: 5.4.1
 
@@ -12568,28 +12558,6 @@ snapshots:
       raw-body: 3.0.2
       zod: 4.4.3
       zod-to-json-schema: 3.25.2(zod@4.4.3)
-    transitivePeerDependencies:
-      - supports-color
-
-  '@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7)':
-    dependencies:
-      '@hono/node-server': 1.19.14(hono@4.12.23)
-      ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
-      content-type: 1.0.5
-      cors: 2.8.6
-      cross-spawn: 7.0.6
-      eventsource: 3.0.7
-      eventsource-parser: 3.1.0
-      express: 5.2.1(supports-color@10.2.2)
-      express-rate-limit: 8.5.2(express@5.2.1(supports-color@10.2.2))
-      hono: 4.12.23
-      jose: 6.2.3
-      json-schema-typed: 8.0.2
-      pkce-challenge: 5.0.0
-      raw-body: 3.0.2
-      zod: 4.6.7
-      zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -18131,13 +18099,12 @@ snapshots:
 
   media-typer@1.1.0: {}
 
-  memeloop-cli@0.9.0(supports-color@10.2.2)(yauzl@2.10.0):
+  memeloop-cli@0.9.1(supports-color@10.2.2)(yauzl@2.10.0):
     dependencies:
       '@memeloop/acp': 0.1.0(zod@4.6.7)
-      '@memeloop/ai-sdk': 0.1.0(memeloop@0.10.0)(supports-color@10.2.2)
-      '@memeloop/libp2p': 0.6.3(memeloop@0.10.0)
-      '@memeloop/tiddlywiki': 0.4.0(memeloop@0.10.0)(tiddlywiki@5.4.1)
-      '@modelcontextprotocol/sdk': 1.32.3(supports-color@10.2.2)(zod@4.6.7)
+      '@memeloop/ai-sdk': 0.1.1(memeloop@0.10.1)(supports-color@10.2.2)
+      '@memeloop/libp2p': 0.6.4(memeloop@0.10.1)
+      '@memeloop/tiddlywiki': 0.4.1(memeloop@0.10.1)(tiddlywiki@5.4.1)
       '@types/node': 22.19.20
       '@types/react': 18.3.33
       better-sqlite3: 13.0.1
@@ -18148,7 +18115,7 @@ snapshots:
       ink-spinner: 5.0.0(ink@5.2.1(@types/react@18.3.33)(react@18.3.1))(react@18.3.1)
       ink-text-input: 6.0.0(ink@5.2.1(@types/react@18.3.33)(react@18.3.1))(react@18.3.1)
       js-yaml: 4.3.3
-      memeloop: 0.10.0
+      memeloop: 0.10.1
       proxy-agent: 8.0.3(supports-color@10.2.2)
       puppeteer: 25.19.0(proxy-agent@8.0.3(supports-color@10.2.2))(yauzl@2.10.0)
       react: 18.3.1
@@ -18160,7 +18127,6 @@ snapshots:
       '@napi-rs/keyring': 1.3.0
     transitivePeerDependencies:
       - '@agentclientprotocol/codex-acp'
-      - '@cfworker/json-schema'
       - '@modelcontextprotocol/server'
       - bufferutil
       - kerberos
@@ -18170,7 +18136,7 @@ snapshots:
       - utf-8-validate
       - yauzl
 
-  memeloop@0.10.0:
+  memeloop@0.10.1:
     dependencies:
       '@types/json-schema': 7.0.15
       acorn: 8.17.0
@@ -20975,10 +20941,6 @@ snapshots:
   zod-to-json-schema@3.25.2(zod@4.4.3):
     dependencies:
       zod: 4.4.3
-
-  zod-to-json-schema@3.25.2(zod@4.6.7):
-    dependencies:
-      zod: 4.6.7
 
   zod-validation-error@4.0.2(zod@4.6.7):
     dependencies:
