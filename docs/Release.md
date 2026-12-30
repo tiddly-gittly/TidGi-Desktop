@@ -22,6 +22,16 @@ Each build writes a `SHA256SUMS-<platform>-<architecture>.txt` file next to its 
 
 These files are uploaded to the draft GitHub Release and can be consumed by downstream package maintainers.
 
+## Drafts and retries
+
+Only version-tag pushes stage official packages. Each x64 and arm64 build uploads its packages and checksum file as `release-<platform>-<architecture>` for three days. PRs still build and test, but cannot write releases. Steam depots and packaged app artifacts are separate.
+
+After all six builds succeed, the single `draft` job checks the filenames and recomputes SHA-256 from the downloaded bytes. It requires six exact manifests and ten nonempty packages before contacting the Releases API. It creates a draft with generated notes or reuses the existing draft by ID, preserving edited notes. It never publishes.
+
+- For a failed build or interrupted upload, rerun failed jobs while the artifacts are available. A rebuilt target replaces only its own staging artifact. After expiry, rerun all jobs.
+- A retry skips identical assets and replaces changed or incomplete ones. A published release, ambiguous tag or title, or unexpected draft asset stops the job for manual review.
+- Wait for the final size and SHA-256 checks on all 16 GitHub assets to pass. Do not edit or publish the draft during an upload. Review the draft and publish it manually.
+
 ## Community package repositories
 
 Homebrew Cask and AUR are maintained outside this repository.
