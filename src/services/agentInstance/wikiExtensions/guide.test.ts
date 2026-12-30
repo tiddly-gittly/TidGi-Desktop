@@ -58,8 +58,12 @@ it('uses the actual plugin for every prompt, rejecting forged fields and extra l
     ]);
   }
   const snapshot = guide.list(scope);
-  expect(snapshot.summary).toContain(`${board} (und) ${board}/Intro: Task board`);
-  expect(snapshot.summary).toContain(`${other} (und) ${other}/Intro: Another board`);
+  const lines = snapshot.summary.split('\n');
+  expect(lines[0]).toBe('Wiki plugins (und):');
+  expect(lines).toContain('- first/board: Task board');
+  expect(lines).toContain('- second/board: Another board');
+  expect(lines).not.toContain('- first/board: Forged');
+  expect(snapshot.summary).not.toContain('[tag[Card]]');
   const search = (root: string, query: string) => guide.run(scope, 'wiki-catalog', { operation: 'search', query, root }, snapshot.revision);
   const catalog = await guide.run(scope, 'wiki-catalog', {}, snapshot.revision);
   expect(catalog).toMatchObject({ total: 3 });
@@ -67,6 +71,8 @@ it('uses the actual plugin for every prompt, rejecting forged fields and extra l
     expect(catalog).toMatchObject({ items: expect.arrayContaining([expect.objectContaining({ root, next: { operation: 'browse', root } })]) });
   }
   await Promise.all([
+    expect(search(board, 'Intro')).resolves.toMatchObject({ items: [{ title: `${board}/Intro`, root: board }] }),
+    expect(search(other, 'Intro')).resolves.toMatchObject({ items: [{ title: `${other}/Intro`, root: other }] }),
     expect(guide.run(scope, 'wiki-catalog', { root: board }, snapshot.revision)).resolves.toMatchObject({ total: 3 }),
     expect(search(board, 'Fake')).resolves.toMatchObject({ total: 0 }),
     expect(search(board, 'Extra')).resolves.toMatchObject({ total: 0 }),
