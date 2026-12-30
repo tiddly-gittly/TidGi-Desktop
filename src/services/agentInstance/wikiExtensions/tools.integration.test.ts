@@ -221,7 +221,7 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
       action.variables.caption = 'Changed during approval';
       return true;
     });
-    await expect(schedule.execute(action, invocation)).resolves.toEqual({ invoked: true, title: 'Schedule' });
+    await expect(schedule.execute(action, invocation)).resolves.toEqual({ invoked: true, outcome: 'unknown', title: 'Schedule' });
     expect(await readFile(file('Breakfast'), 'utf8')).toContain('Breakfast at eight');
     await expect(search.execute({ title: 'SearchNotes', variables: { category: 'Sample' } }, invocation)).resolves.toEqual({
       items: ['Breakfast'],
@@ -262,7 +262,7 @@ exports.execute = ({tools}, {$tw}) => tools.some(tool => tool.succeeded)
       hit: { source: direct.source },
       query: { source: { tiddlerTitle: 'SearchNotes' } },
       js: { source: inspect.source },
-      action: { invoked: true, title: 'Schedule' },
+      action: { invoked: true, outcome: 'unknown', title: 'Schedule' },
       discovery: { total: 1, missed: published.length - 1, missedByLanguage: { en: 1, 'zh-Hans': 1, und: published.length - 3 } },
       first: { items: rows.slice(0, 25), total: 32, nextOffset: 25 },
       last: { items: rows.slice(25), total: 32 },
