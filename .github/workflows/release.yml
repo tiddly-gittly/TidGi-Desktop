@@ -16,12 +16,13 @@ on:
       - "README.md"
       - ".vscode"
 
+permissions:
+  contents: read
+
 concurrency:
-  # Per-branch group so PRs/branches run in parallel without cancelling each other.
-  # Same-branch pushes still cancel stale same-branch runs. GitHub Actions usage is
-  # well below the limit, so we prefer isolation over aggressive cross-branch cancellation.
+  # Cancel stale PR builds, but never interrupt a tag's draft upload with another run.
   group: release-ci-group-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -205,19 +206,42 @@ jobs:
           path: out/make/**
           if-no-files-found: ignore
 
-      # Create Release (upload artifacts from all builds)
-      - name: Create Release
-        uses: softprops/action-gh-release@v1
-        if: startsWith(github.ref, 'refs/tags/')
+      # Stable per-target names also let a partial rerun reuse the other successful builds.
+      - name: Stage release assets
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v7
         with:
-          draft: true
-          generate_release_notes: true
-          files: |
-            ${{ matrix.platform == 'win' && 'out/make/**/*.exe
-            out/make/**/*.msix
-            out/make/**/*.appx
-            out/make/SHA256SUMS-*.txt' || 'out/make/**/*' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: release-${{ matrix.platform }}-${{ matrix.arch }}
+          overwrite: true
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            out/make/SHA256SUMS-${{ matrix.platform }}-${{ matrix.arch }}.txt
+            ${{ matrix.platform == 'linux' && 'out/make/**/*.deb' || '' }}
+            ${{ matrix.platform == 'linux' && 'out/make/**/*.rpm' || '' }}
+            ${{ matrix.platform == 'mac' && 'out/make/**/*.zip' || '' }}
+            ${{ matrix.platform == 'win' && 'out/make/**/*.exe' || '' }}
+            ${{ matrix.platform == 'win' && 'out/make/**/*.msix' || '' }}
 
-      # Bundle analysis is handled by Vite configs when ANALYZE=true
+  draft:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: false
+      - name: Verify all packages and update one draft
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { updateDraft } = require('./scripts/releaseDraft.ts')
+            await updateDraft(github, context.repo, process.env.GITHUB_REF_NAME, 'release-assets')
