@@ -138,7 +138,7 @@ describe('Wiki-local model providers', () => {
     worker.transformWikiProvider.mockResolvedValueOnce(messages).mockResolvedValueOnce('after');
     expect(await chat()).toEqual([{ type: 'text-delta', id: '1', text: 'after' }]);
     expect(transport).toHaveBeenCalledWith(expect.objectContaining({ messages }));
-    expect(worker.transformWikiProvider.mock.calls.map(args => args[2])).toEqual([
+    expect(worker.transformWikiProvider.mock.calls.map((args): unknown => args[2])).toEqual([
       { phase: 'request', modelId: 'fast', messages: [{ role: 'user', content: 'hello' }] },
       { phase: 'response', modelId: 'fast', text: 'before' },
     ]);
@@ -460,7 +460,13 @@ describe('Wiki-local model providers', () => {
     const { chat, request } = await authorize();
     expect(await chat()).toEqual([{ type: 'finish', finishReason: 'stop' }]);
     expect(factory).toHaveBeenCalledWith({
-      account: { providerId: request.providerId, providerType: 'openai-compatible', baseUrl: declaration.baseUrl, models: [route], catalogProvider: expect.objectContaining({ id: request.providerId }) },
+      account: {
+        providerId: request.providerId,
+        providerType: 'openai-compatible',
+        baseUrl: declaration.baseUrl,
+        models: [route],
+        catalogProvider: expect.objectContaining({ id: request.providerId }),
+      },
       route,
       apiKey: 'owner-token',
     });

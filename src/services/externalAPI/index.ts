@@ -523,7 +523,14 @@ export class ExternalAPIService implements IExternalAPIService {
 
   async *generatePortableLlm(
     request: PortableLlmRequest,
-    options?: { agentInstanceId?: string; awaitLogs?: boolean; omitLogs?: boolean; requestTimeoutMs?: number; wikiExecutorPeerId?: string; verifyWikiPeer?: (signal: AbortSignal) => Promise<void> },
+    options?: {
+      agentInstanceId?: string;
+      awaitLogs?: boolean;
+      omitLogs?: boolean;
+      requestTimeoutMs?: number;
+      wikiExecutorPeerId?: string;
+      verifyWikiPeer?: (signal: AbortSignal) => Promise<void>;
+    },
   ): AsyncGenerator<PortableLlmStreamPart, void, unknown> {
     assertPortableLlmRequest(request);
     const { requestId, controller } = this.prepareAIRequest();

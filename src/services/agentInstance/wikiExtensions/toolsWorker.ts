@@ -135,11 +135,20 @@ export class WikiToolHost {
     const installed = wiki.getTiddler(plugin);
     if (!installed || installed.fields['plugin-type'] !== 'plugin' || installed.isDraft()) return;
     const source = entry.fields.text;
-    if ((expectedSource !== undefined && expectedSource !== source) || typeof source !== 'string' || parseWikiProviderDefinition(this.workspaceId, source)?.plugin !== plugin) return;
+    if ((expectedSource !== undefined && expectedSource !== source) || typeof source !== 'string' || parseWikiProviderDefinition(this.workspaceId, source)?.plugin !== plugin) {
+      return;
+    }
     const revision = this.modules.providerRevision(moduleTitle);
     if (!revision) return;
     const digest = createHash('sha256').update(JSON.stringify([
-      'desktop-ai-provider-v1', this.workspaceId, plugin, installed.fields.text, title, source, moduleTitle, revision,
+      'desktop-ai-provider-v1',
+      this.workspaceId,
+      plugin,
+      installed.fields.text,
+      title,
+      source,
+      moduleTitle,
+      revision,
     ])).digest('hex');
     return { bootId: this.bootId, title, moduleTitle, revision, providerId: 'wiki-local-' + digest };
   }
@@ -214,7 +223,7 @@ export class WikiToolHost {
       const { location, language, ...module } = descriptor;
       const { source } = module;
       if (location !== 'wiki' || !source) throw new Error('Wiki tool unavailable or changed; refresh the tool list');
-      const value = await this.runModule(callId, signal => this.modules.executeTool({ ...module, language, source }, input, signal));
+      const value = await this.runModule(callId, signal => this.modules.executeTool({ ...module, language, source: { ...source, language } }, input, signal));
       return { location, value };
     }
     const tool = this.resolve(descriptor.title);

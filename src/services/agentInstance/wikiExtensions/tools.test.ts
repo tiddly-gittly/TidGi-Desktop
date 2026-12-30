@@ -25,7 +25,10 @@ const moduleTitle = '$:/plugins/test/tools/registered.js';
 const providerTitle = '$:/plugins/test/tools/Provider';
 const providerModule = '$:/plugins/test/tools/provider.js';
 const providerSource = JSON.stringify({
-  plugin: '$:/plugins/test/tools', id: 'demo', name: 'Demo', baseUrl: 'https://example.test/v1',
+  plugin: '$:/plugins/test/tools',
+  id: 'demo',
+  name: 'Demo',
+  baseUrl: 'https://example.test/v1',
   models: [{ modelId: 'fast', wireModelId: 'vendor/fast', apiMode: 'chat-completions' }],
 });
 const hookTitle = '$:/plugins/test/tools/Review';
@@ -84,7 +87,9 @@ async function boot(workspaceId: string, hookSource = hookCode) {
         [moduleTitle]: server,
         [providerTitle]: { title: providerTitle, tags: ['$:/tags/AI/Provider'], 'ai-entry': providerModule, text: providerSource },
         [providerModule]: {
-          title: providerModule, type: 'application/javascript', 'module-type': 'ai-provider',
+          title: providerModule,
+          type: 'application/javascript',
+          'module-type': 'ai-provider',
           text: "exports.execute = input => input.phase === 'request' ? input.messages : input.text.toUpperCase();",
         },
         [hookTitle]: hookDeclaration,

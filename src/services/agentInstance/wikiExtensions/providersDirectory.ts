@@ -1,13 +1,13 @@
+import { parseWikiProviderDefinition, wikiProviderEndpoint } from '@memeloop/tiddlywiki';
 import type { WikiModelProvider, WikiModelProviderBindingResult } from '@services/externalAPI/interface';
 import type { LocalAuthStore } from '@services/libs/authFileStore';
 import { extensionPages } from '@services/wiki/extensionDeclarations';
 import type { IWikiService } from '@services/wiki/interface';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
-import { parseWikiProviderDefinition, wikiProviderEndpoint } from '@memeloop/tiddlywiki';
 import { assertAgentModelConfig, type PortableLlmRequest, type ProviderAccountConfig } from 'memeloop';
-import { runWorkerCall } from './tools';
 import type { IAgentInstanceService } from '../interface';
 import { chooseWikiProviderAccount } from './providersConsent';
+import { runWorkerCall } from './tools';
 
 const prefix = 'wiki-local-';
 
@@ -205,12 +205,14 @@ export class WikiModelProviderDirectory {
         (worker && worker !== this.options.wiki.getWorker(workspaceId))
       ) throw new Error('wiki_provider_changed');
     };
-    const transform = pin && worker ? async (input: unknown) => {
-      signal.throwIfAborted();
-      const result = await runWorkerCall(worker, signal, id => worker.transformWikiProvider(id, pin, input));
-      await verify();
-      return result;
-    } : undefined;
+    const transform = pin && worker
+      ? async (input: unknown) => {
+        signal.throwIfAborted();
+        const result = await runWorkerCall(worker, signal, id => worker.transformWikiProvider(id, pin, input));
+        await verify();
+        return result;
+      }
+      : undefined;
     return { account, apiKey: grant.key, transform, verify };
   }
 }
