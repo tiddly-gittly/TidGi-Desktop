@@ -14,6 +14,25 @@ export interface QuitLifecycleLogger {
   warn(message: string, meta?: unknown): void;
 }
 
+/** Keep the logger and application alive until every independent operation settles. */
+export async function finishQuitTasks(
+  tasks: Record<string, () => Promise<void>>,
+  logger: Pick<QuitLifecycleLogger, 'error'> & { info(message: string): void },
+): Promise<void> {
+  await Promise.all(
+    Object.entries(tasks).map(async ([name, run]) => {
+      const started = Date.now();
+      logger.info(`App before-quit - starting ${name}`);
+      try {
+        await run();
+        logger.info(`App before-quit - finished ${name} (${Date.now() - started} ms)`);
+      } catch (error) {
+        logger.error(`App before-quit - failed ${name}`, { error });
+      }
+    }),
+  );
+}
+
 export interface ApplicationQuitLifecycleOptions {
   abortStartup(): void;
   app: QuitApplicationLike;
