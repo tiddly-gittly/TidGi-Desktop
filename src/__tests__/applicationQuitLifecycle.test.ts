@@ -1,12 +1,36 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installApplicationQuitLifecycle, type QuitEventLike } from '../applicationQuitLifecycle';
+import { finishQuitTasks, installApplicationQuitLifecycle, type QuitEventLike } from '../applicationQuitLifecycle';
 
 class FakeApp extends EventEmitter {
   public readonly exit = vi.fn();
 }
 
 describe('installApplicationQuitLifecycle', () => {
+  it('waits for settings after a window failure and identifies the failed operation', async () => {
+    const logger = { error: vi.fn(), info: vi.fn() };
+    const failure = new Error('tray unavailable');
+    let finishWrite!: () => void;
+    const saved = new Promise<void>(resolve => {
+      finishWrite = resolve;
+    });
+    const done = vi.fn();
+    const cleanup = finishQuitTasks({
+      destroyMiniWindowAndTray: async () => {
+        throw failure;
+      },
+      saveSettings: () => saved,
+    }, logger).then(done);
+    await vi.waitFor(() => {
+      expect(logger.error).toHaveBeenCalledWith('App before-quit - failed destroyMiniWindowAndTray', { error: failure });
+    });
+    expect(done).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith('App before-quit - starting saveSettings');
+    finishWrite();
+    await cleanup;
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('finished saveSettings'));
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });

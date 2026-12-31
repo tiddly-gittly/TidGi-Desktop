@@ -21,7 +21,7 @@ import { stopMacFolderAccessChecks } from '@services/libs/macFolderAccess';
 import { stopMcpServer } from '@services/mcpServer';
 import { buildLanguageMenu } from '@services/menu/buildLanguageMenu';
 import { createApplicationActivationHandler } from './applicationActivation';
-import { installApplicationQuitLifecycle } from './applicationQuitLifecycle';
+import { finishQuitTasks, installApplicationQuitLifecycle } from './applicationQuitLifecycle';
 
 // Initialize loggers for modules that can't directly import logger (to avoid electron in worker bundles)
 initJsonRepairLogger(logger);
@@ -142,16 +142,13 @@ const runBeforeQuitCleanup = async (): Promise<void> => {
     } catch (error) {
       logger.error('Agent runtime cleanup failed during before-quit', { error });
     }
-    // Then do remaining cleanup in parallel
-    await Promise.all([
-      databaseService.closeAllDatabases(),
-      databaseService.immediatelyStoreSettingsToFile(),
-      // Clean up tidgi mini window before quit to ensure tray is destroyed
-      windowService.closeTidgiMiniWindow(true),
-      windowService.clearWindowsReference(),
-    ]);
-    logger.info('App before-quit - tidgi mini window closed');
-    logger.info('App before-quit - all cleanup completed');
+    await finishQuitTasks({
+      closeDatabases: () => databaseService.closeAllDatabases(),
+      saveSettings: () => databaseService.immediatelyStoreSettingsToFile(),
+      destroyMiniWindowAndTray: () => windowService.closeTidgiMiniWindow(true),
+      clearWindowReferences: () => windowService.clearWindowsReference(),
+    }, logger);
+    logger.info('App before-quit - cleanup settled, flushing logs');
   } catch (error) {
     logger.error('Error during before-quit cleanup', { error });
   } finally {

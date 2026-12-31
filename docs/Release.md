@@ -2,6 +2,22 @@
 
 GitHub Releases are the source of truth for official TidGi binaries. The release workflow builds and tests each supported platform and architecture before creating a draft release.
 
+## Windows deployment from a managed terminal
+
+For an existing per-user Squirrel installation (not MSIX), quit TidGi from the tray, then run PowerShell 7.2+ as the desktop user with GitHub CLI available. Set `$version` to the published stable version without `v` and `$workDirectory` to the directory for downloads and backups.
+
+```powershell
+./scripts/upgradeWindows.ps1 -Version $version -WorkDirectory $workDirectory
+```
+
+The command verifies the release digest, backs up settings and the MemeLoop database, runs silent Setup and checks the installed version. Running it again for the same version only checks the installation.
+
+Start TidGi **outside the managed terminal job**, for example from the Start menu. A terminal that owns its child processes may otherwise keep waiting until the desktop application exits. In a separate check, confirm the expected main process is running:
+
+```powershell
+./scripts/upgradeWindows.ps1 -Version $version -VerifyRunning
+```
+
 ## macOS distribution
 
 TidGi does not currently maintain a paid Apple Developer membership or a Developer ID certificate. GitHub therefore publishes the macOS ZIP without Apple notarization, and users must approve the application themselves.
