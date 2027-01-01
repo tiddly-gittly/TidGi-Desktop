@@ -195,16 +195,20 @@ export function useDesktopContextSelectors(
     const follow = wikis.some(wiki => wiki.name === defaultLabel) ? t('Chat.Workspace.FollowDevice') : defaultLabel;
     return [{ id: null, name: follow }, ...wikis];
   }, [conversationWorkspace.unavailable, conversationWorkspace.workspaces, t]);
+  const selectedId = conversationWorkspace.pickerWorkspaceId ?? null;
+  const selectedName = conversationWorkspace.loading ? undefined : workspaceOptions.find(option => option.id === selectedId)?.name;
+  // MUI resets the search text when the value object changes, even if the refreshed catalog has the same Wiki.
+  const selectedWiki = useMemo(() => selectedName === undefined ? null : { id: selectedId, name: selectedName }, [selectedId, selectedName]);
   const workspaceSelector = (
     <ComposerSelector<{ id: string | null; name: string }>
-      key='workspace'
+      key={`workspace:${targetKey}`}
       icon={<LibraryBooksOutlinedIcon />}
       label={label}
       emptyLabel={conversationWorkspace.unavailable ? t('Chat.Location.Unavailable', { device: owner }) : label}
       error={conversationWorkspace.unavailable}
       testId='conversation-workspace-select'
       options={workspaceOptions}
-      value={conversationWorkspace.loading ? null : workspaceOptions.find(option => option.id === (conversationWorkspace.pickerWorkspaceId ?? null)) ?? null}
+      value={selectedWiki}
       getOptionLabel={option => option.name}
       getOptionKey={option => `${targetKey}:${option.id === null ? 'execution-default' : `wiki:${option.id}`}`}
       loading={conversationWorkspace.loading}

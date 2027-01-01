@@ -103,6 +103,30 @@ describe('Composer wheel picker', () => {
     }
   });
 
+  it('keeps a partially typed Wiki search when the workspace list refreshes', async () => {
+    const select = vi.fn().mockResolvedValue(undefined);
+    function Picker({ selected }: { selected: string }) {
+      const selectors = useDesktopContextSelectors(
+        { workspaces: ['reference', 'wiki'].map(id => ({ id, name: id })), pickerWorkspaceId: selected, loading: false, select },
+        { executionTargets: [], activeExecutionTarget: { kind: 'local' }, isReady: true, setExecutionTarget: vi.fn() },
+        false,
+        false,
+      );
+      return <>{selectors}</>;
+    }
+    const view = render(<Picker selected='reference' />);
+    const field = within(screen.getByTestId('conversation-workspace-select')).getByRole('combobox');
+    await userEvent.click(field);
+    fireEvent.change(field, { target: { value: 'wik' } });
+    view.rerender(<Picker selected='reference' />);
+    expect(field).toHaveValue('wik');
+    expect(select).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('option', { name: 'wiki' }));
+    expect(select).toHaveBeenCalledExactlyOnceWith('wiki');
+    view.rerender(<Picker selected='wiki' />);
+    expect(field).toHaveValue('wiki');
+  });
+
   it('distinguishes following a device from pinning its literal default Wiki', () => {
     const select = vi.fn().mockResolvedValue(undefined);
     function Picker() {

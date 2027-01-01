@@ -531,8 +531,12 @@ When('I click on a(n) {string} element with selector {string}', async function(t
   }
 
   try {
-    // A combobox can replace its options between a visibility check and the click.
-    await targetWindow.locator(selector).first().click({ timeout: UI_ACTION_TIMEOUT });
+    await targetWindow.waitForSelector(selector, { timeout: UI_ACTION_TIMEOUT });
+    const isVisible = await targetWindow.isVisible(selector);
+    if (!isVisible) {
+      throw new Error(`Element "${elementComment}" with selector "${selector}" is not visible`);
+    }
+    await targetWindow.click(selector);
   } catch (error) {
     const controlSummary = await getControlSummaryForSelectorFailure(targetWindow, selector);
     throw new Error(
