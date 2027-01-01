@@ -1,5 +1,5 @@
 import fs from 'fs-extra';
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { link, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ describe('writeSettingsFile', () => {
     await Promise.all(temporaryDirectories.splice(0).map(directory => fs.remove(directory)));
   });
 
-  it.runIf(process.platform !== 'win32')('atomically replaces settings with mode 0600 and preserves unknown fields', async () => {
+  it.each(['win32', 'linux'] as const)('replaces rather than truncates settings and preserves unknown fields on %s', async platform => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'tidgi-settings-'));
     temporaryDirectories.push(directory);
     const filePath = path.join(directory, 'settings.json');
@@ -21,10 +21,14 @@ describe('writeSettingsFile', () => {
       unknownFutureField: { nested: ['preserve-me'] },
     };
 
-    await writeSettingsFile(filePath, settings, process.platform);
+    const previous = path.join(directory, 'previous.json');
+    await writeFile(filePath, '{"revision":1}');
+    await link(filePath, previous);
+    await writeSettingsFile(filePath, settings, platform);
 
+    expect(await readFile(previous, 'utf8')).toBe('{"revision":1}');
     expect(JSON.parse(await readFile(filePath, 'utf8'))).toEqual(settings);
-    expect((await stat(filePath)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect((await stat(filePath)).mode & 0o777).toBe(0o600);
     expect((await fs.readdir(directory)).filter(name => name.endsWith('.tmp'))).toEqual([]);
   });
 
