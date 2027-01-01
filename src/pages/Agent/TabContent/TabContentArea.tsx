@@ -1,12 +1,11 @@
-import { Box } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import { styled } from '@mui/material/styles';
-import { WindowNames } from '@services/windows/WindowProperties';
-import { useEffect, useRef } from 'react';
 import { TabListDropdown } from '../components/TabBar/TabListDropdown';
 import { useTabStore } from '../store/tabStore';
-import { TabItem, TabType } from '../types/tab';
+import { TabType } from '../types/tab';
 
 import { TabContentView } from './TabContentView';
+import { SplitViewTabContent } from './TabTypes/SplitViewTabContent';
 
 const ContentContainer = styled(Box)`
   flex: 1;
@@ -26,42 +25,25 @@ const FallbackHeader = styled(Box)`
   border-bottom: 1px solid ${props => props.theme.palette.divider};
 `;
 
-function getWikiEmbedWorkspaceIds(tab: TabItem): string[] {
-  if (tab.type === TabType.WIKI_EMBED) {
-    return [tab.workspaceId];
-  }
-  if (tab.type === TabType.SPLIT_VIEW) {
-    return tab.childTabs.flatMap(getWikiEmbedWorkspaceIds);
-  }
-  return [];
-}
-
 export const TabContentArea: React.FC = () => {
   const { tabs, activeTabId } = useTabStore();
-  const previousActiveTabIdReference = useRef<string | null>(null);
-  const tabsReference = useRef(tabs);
-  tabsReference.current = tabs;
-
-  useEffect(() => {
-    const previousId = previousActiveTabIdReference.current;
-    previousActiveTabIdReference.current = activeTabId;
-
-    if (previousId === null || previousId === activeTabId) return;
-
-    const previousTab = tabsReference.current.find(tab => tab.id === previousId);
-    if (previousTab === undefined) return;
-
-    for (const workspaceId of getWikiEmbedWorkspaceIds(previousTab)) {
-      void window.service.view.setViewBounds(workspaceId, WindowNames.main, undefined).catch((error: unknown) => {
-        void window.service.native.log('warn', 'TabContentArea: failed to clear wiki embed bounds on tab switch', {
-          workspaceId,
-          error: String(error),
-        });
-      });
-    }
-  }, [activeTabId]);
-
   const activeTab = tabs.find(tab => tab.id === activeTabId);
+
+  // Keep the left chat mounted when a Wiki is opened alongside it. Only the
+  // native Wiki view owns its bounds; remote IDs must never affect local views.
+  if (activeTab?.type === TabType.CHAT || activeTab?.type === TabType.SPLIT_VIEW) {
+    return (
+      <ContentContainer>
+        {activeTab.type === TabType.SPLIT_VIEW && (
+          <FallbackHeader>
+            <TabListDropdown />
+            <Typography variant='body2' noWrap>{activeTab.title}</Typography>
+          </FallbackHeader>
+        )}
+        <SplitViewTabContent tab={activeTab} />
+      </ContentContainer>
+    );
+  }
 
   // Render tab content
   if (activeTab) {

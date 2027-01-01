@@ -1,5 +1,5 @@
 import { useTabStore } from '@/pages/Agent/store/tabStore';
-import { TabType } from '@/pages/Agent/types/tab';
+import { findConversationTab, TabType } from '@/pages/Agent/types/tab';
 import { beginExplicitAgentNavigation } from './agentWorkspaceActivation';
 import { useToolConversationNavigation } from './toolConversationNavigation';
 
@@ -8,10 +8,7 @@ export async function openDesktopToolConversation(reference: { conversationId: s
   const finishNavigation = beginExplicitAgentNavigation();
   try {
     const store = useTabStore.getState();
-    const existing = store.tabs.find(tab =>
-      (tab.type === TabType.CHAT && tab.agentId === reference.conversationId) ||
-      (tab.type === TabType.SPLIT_VIEW && tab.childTabs.some(child => child.type === TabType.CHAT && child.agentId === reference.conversationId))
-    );
+    const existing = findConversationTab(store.tabs, reference.conversationId);
     if (existing) {
       if (reference.messageId) useToolConversationNavigation.getState().request(reference.conversationId, reference.messageId);
       store.setActiveTab(existing.id);

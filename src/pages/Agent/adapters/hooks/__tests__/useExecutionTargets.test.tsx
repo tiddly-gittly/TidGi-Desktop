@@ -15,6 +15,7 @@ const coordinatorHarness = vi.hoisted(() => {
     dispose: vi.fn(async () => undefined),
     execute: vi.fn(async (_request?: { provenance: Record<string, string> }) => ({ runId: 'run-1' })),
     getSnapshot: vi.fn<(conversationId: string) => Record<string, unknown>>(),
+    getRunProgress: vi.fn(),
     prepareProvenance: vi.fn((input: { conversationId: string; definitionId: string; turnId?: string; requestId?: string }) => ({
       conversationId: input.conversationId,
       definitionId: input.definitionId,
@@ -126,6 +127,48 @@ describe('useExecutionTargets', () => {
     vi.restoreAllMocks();
   });
 
+  it('ticks during a stalled poll, reflects only reported usage and clears on completion', async () => {
+    const { result } = renderHook(() => useExecutionTargets(agent()));
+    await waitFor(() => {
+      expect(result.current.isReady).toBe(true);
+    });
+    vi.useFakeTimers();
+    try {
+      const startedAt = Date.now();
+      const snapshot = { conversationId: 'agent-1', status: 'running', operation: 'execute', updatedAt: startedAt };
+      const progress = coordinatorHarness.coordinator.getRunProgress;
+      progress.mockReturnValue({ state: 'running', startedAt, phase: 'waiting' });
+      act(() => {
+        coordinatorHarness.emit(snapshot);
+      });
+      act(() => {
+        vi.advanceTimersByTime(65000);
+      });
+      expect(result.current.runningStatus).toBe('Chat.RunStatus.Waiting · 1:05');
+      progress.mockReturnValue({ state: 'running', startedAt, phase: 'generating' });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(result.current.runningStatus).toBe('Chat.RunStatus.Generating · 1:06');
+      progress.mockReturnValue({ state: 'running', startedAt, phase: 'tool', outputTokens: 21 });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(result.current.runningStatus).toBe('Chat.RunStatus.Tool · 1:07 · Chat.RunStatus.OutputTokens:{"tokens":21}');
+      act(() => {
+        coordinatorHarness.emit({ ...snapshot, status: 'cancelling' });
+      });
+      expect(result.current.runningStatus).toContain('Chat.RunStatus.Cancelling');
+      act(() => {
+        coordinatorHarness.emit({ ...snapshot, status: 'cancelled' });
+      });
+      expect(result.current.runningStatus).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('restores an offline execution host and only persists explicit changes using the local peer identity', async () => {
     devices$.next([]);
     const { result } = renderHook(() => useExecutionTargets(agent('offline-desktop')));
@@ -134,12 +177,32 @@ describe('useExecutionTargets', () => {
     });
     expect(result.current.executionTargets[1]).toMatchObject({ disabled: true, value: result.current.activeExecutionTarget });
     expect(result.current.executionTargets[1]?.label).not.toContain('offline-desktop');
+    expect(result.current.locationTarget).toMatchObject({ peerId: 'offline-desktop', offline: true, localPeerId: 'peer-local' });
     expect(persistPeer).not.toHaveBeenCalled();
     await act(async () => result.current.setExecutionTarget({ kind: 'local' }));
     expect(persistPeer).toHaveBeenCalledWith('agent-1', 'peer-local');
     expect(result.current.activeExecutionTarget).toEqual({ kind: 'local' });
   });
 
+  it('keeps the location peer through disconnect, discovery loss and reconnection', async () => {
+    const { result } = renderHook(() => useExecutionTargets(agent('peer-remote')));
+    await waitFor(() => {
+      expect(result.current.locationTarget).toMatchObject({ peerId: 'peer-remote', offline: false });
+    });
+    expect(result.current.locationTarget.deviceName('peer-remote')).toBe('Remote Mac');
+    expect(result.current.locationTarget.deviceName('peer-local')).toBe('Chat.ExecutionTarget.ThisDevice');
+    for (const list of [[{ ...remoteDevice(), reachability: { state: 'offline', paths: [] } }], []]) {
+      act(() => {
+        devices$.next(list);
+      });
+      expect(result.current.locationTarget).toMatchObject({ peerId: 'peer-remote', offline: true });
+    }
+    act(() => {
+      devices$.next([remoteDevice()]);
+    });
+    expect(result.current.locationTarget).toMatchObject({ peerId: 'peer-remote', offline: false });
+    expect(persistPeer).not.toHaveBeenCalled();
+  });
   it('loads the same contribution schema for builtin and inline workflows without querying an executor or persona ID', async () => {
     const originalDefinition = mutableService.agentDefinition;
     const getAgentDef = vi.fn();

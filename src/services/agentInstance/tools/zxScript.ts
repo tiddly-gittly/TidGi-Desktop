@@ -35,7 +35,7 @@ const ZxScriptToolSchema = z.strictObject({
 }).meta({
   title: 'host-run-zx',
   description: [
-    'Run a one-shot zx script on the computer running TidGi. Use wiki-list-workspaces to match titles to allowed workspaceId values. Each call requires user approval.',
+    'Run a one-shot zx script on the computer running TidGi. Use wiki-list to match titles to allowed workspaceId values. Each call requires user approval.',
     'Runs with host permissions, not in a sandbox.',
     'Use await $`...` for commands installed on this computer and node:fs/promises for local files. Use explicit paths. No interactive terminal.',
     'For SSH, use only the local ssh client and a configured host alias explicitly specified and authorized by the user.',

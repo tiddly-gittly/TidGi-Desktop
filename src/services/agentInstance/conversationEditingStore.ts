@@ -153,7 +153,7 @@ export async function forkConversation(database: DataSource, input: Conversation
       volatile: false,
       preview: false,
     }));
-    const { executionPeerId, disabledTools } = await hydrateConversationIdentity(manager, input.conversationId);
+    const { executionPeerId, disabledTools, folder, wiki, resources } = await hydrateConversationIdentity(manager, input.conversationId);
     await appendLocalConversationEventsInTransaction(manager, [{
       kind: 'metadataPatch',
       eventId: `fork:${input.requestId}:metadata`,
@@ -166,6 +166,9 @@ export async function forkConversation(database: DataSource, input: Conversation
         executionPeerId: executionPeerId ?? originNodeId,
         ...(parent.modelConfig && { instanceDelta: { modelConfig: parent.modelConfig } }),
         ...(disabledTools !== undefined && { disabledTools }),
+        ...(folder !== undefined && { folder }),
+        ...(wiki !== undefined && { wiki }),
+        ...(resources !== undefined && { resources }),
       },
     }]);
     async function* prefix(): AsyncGenerator<ChatMessage> {

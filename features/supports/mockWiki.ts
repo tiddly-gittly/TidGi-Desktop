@@ -22,7 +22,7 @@ export async function bindMockWikiWorkspace(rules: Parameters<MockOpenAIServer['
   for (const { toolCall } of rules) {
     if (!toolCall) continue;
     const input = toolCall.arguments;
-    if (toolCall.name.startsWith('wiki-') && input.workspaceId === slot) {
+    if ((toolCall.name.startsWith('wiki-') || toolCall.name.startsWith('tiddler-')) && input.workspaceId === slot) {
       id ??= await resolveId();
       input.workspaceId = id;
     }
@@ -42,13 +42,13 @@ export function lastWikiSearch(request: ReturnType<MockOpenAIServer['getLastRequ
   assert(message?.tool_call_id && message.content, 'Missing Wiki tool result');
   const call = request.messages.flatMap(item => item.tool_calls ?? []).find(item => item.id === message.tool_call_id);
   assert(call, 'Unpaired Wiki tool result');
-  assert.equal(call.function.name, 'wiki-search');
+  assert.equal(call.function.name, 'tiddler-search');
   const input = JSON.parse(call.function.arguments) as { workspaceId: string; mode: string; threshold?: number };
-  const result = JSON.parse(message.content) as { workspaceId: string; mode: string; items: Array<{ title: string; similarity?: number }> };
+  const result = JSON.parse(message.content) as { workspaceId: string; mode: string; tiddlers: Array<{ title: string; similarity?: number }> };
   for (const value of [input, result]) {
     assert.equal(value.workspaceId, workspaceId);
     assert.equal(value.mode, mode);
   }
-  assert(Array.isArray(result.items), 'Expected a Wiki search result list');
-  return { items: result.items, threshold: input.threshold };
+  assert(Array.isArray(result.tiddlers), 'Expected a Wiki search result list');
+  return { items: result.tiddlers, threshold: input.threshold };
 }

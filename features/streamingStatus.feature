@@ -89,7 +89,11 @@ Feature: Message Streaming Status
     Given I add mock OpenAI responses:
       | responseFile             | stream |
       | chat-streaming-table.tid | true   |
-    Then I should see an "inherited wiki" element with selector "[data-testid='conversation-workspace-select'] input[value='wiki']"
+    # The + button starts a fresh chat, unlike the automatic landing draft.
+    Then the "fresh chat default" element with selector "[data-testid='conversation-workspace-select'] input" should have value "默认知识库"
+    When I type "wik" in "workspace search" element with selector "[data-testid='conversation-workspace-select'] [role='combobox']"
+    And I click on a "wiki option" element with selector "[role='option']:text-is('wiki')"
+    Then the "selected wiki" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
     When I type "Show the WikiText review table" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see a "streaming table header" element with selector "[data-testid='assistant-streaming-text'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table th:text-is('Task')"
@@ -107,7 +111,7 @@ Feature: Message Streaming Status
     And I click on an "agent workspace" element with selector "[data-testid='workspace-agent']"
     And I click on a "chat list" element with selector "[data-testid='tab-list-button']"
     And I click on a "saved chat" element with selector "[data-testid='tab-list-dropdown'] [data-tab-type='chat']:has-text('Show the WikiText')"
-    Then I should see an "inherited wiki after restart" element with selector "[data-testid='conversation-workspace-select'] input[value='wiki']"
+    Then the "selected wiki after restart" element with selector "[data-testid='conversation-workspace-select'] input" should have value "wiki"
     And I should see a "rendered table after restart" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> table td strong:text-is('Ready')"
     And I should see a "web link destination" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> a[title='https://example.com/reference']:text-is('Reference')"
     And I should see a "wiki link destination" element with selector "[data-testid='assistant-message'] iframe[data-testid='rendered-message'] >> internal:control=enter-frame >> a[title^='tidgi://'][title$='%24%3A%2Fcore']:text-is('Open wiki core details')"

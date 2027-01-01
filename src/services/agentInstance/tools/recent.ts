@@ -14,7 +14,7 @@ export const recentDefinition = defineWikiGroup({
   description: 'Get recently modified tiddlers sorted by modification time',
   configSchema: RecentParameterSchema,
 }, {
-  async 'wiki-recent'({ workspaceId, limit = 20, daysAgo }, invocation) {
+  async 'tiddler-recent'({ workspaceId, limit = 20, daysAgo }, invocation) {
     const { workspace, filter } = await resolveWiki(workspaceId, invocation);
     const interval = daysAgo === undefined ? '' : `days:modified[-${daysAgo}]`;
     const items = await filter(`[!is[system]!has[draft.of]${interval}!sort[modified]limit[${limit}]]`);

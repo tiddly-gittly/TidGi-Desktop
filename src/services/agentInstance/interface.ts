@@ -88,6 +88,18 @@ export type DesktopConversationListOptions = GetConversationListPageOptions & {
 
 export type DesktopAgentConfig = Pick<AgentInstanceMetadataUpdate, 'contributions' | 'toolPolicy' | 'workflowInputs'>;
 
+export interface ConversationFolderPage {
+  path: string;
+  parent: string | null;
+  folders: string[];
+  offset: number;
+  total: number;
+  nextOffset?: number;
+}
+
+export type ConversationResource = NonNullable<ConversationMeta['resources']>[number];
+export type ConversationLocations = Pick<ConversationMeta, 'folder' | 'wiki' | 'resources'>;
+
 /** Clone-safe renderer IPC outcome for a typed agent submission failure. */
 export type RendererAgentRunResult<T> =
   | { kind: 'success'; value: T }
@@ -106,6 +118,18 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   acknowledgeWikiBranch(handle: MemeLoopRunHandle, finished?: boolean): Promise<void>;
   getConversationBranches(conversationId: string, messageIds: readonly string[]): Promise<import('memeloop').ConversationBranchState[]>;
   conversationWorkspaceChanged$: Observable<{ conversationId: string; workspaceId: string | null }>;
+  conversationFolderChanged$: Observable<{ conversationId: string; folder: string | null }>;
+  conversationLocationsChanged$: Observable<string>;
+  getConversationLocations(conversationId: string): Promise<ConversationLocations>;
+  setConversationResources(conversationId: string, resources: ConversationResource[]): Promise<void>;
+  setConversationLocation(conversationId: string, peerId: string, change: { folder?: string | null; wiki?: string | null }): Promise<void>;
+  listConversationFolders(conversationId: string, peerId: string, path?: string, offset?: number): Promise<ConversationFolderPage>;
+  listConversationWikis(conversationId: string, peerId: string): Promise<Array<{ workspaceId: string; title: string }>>;
+  openConversationWiki(conversationId: string, peerId: string | null, workspaceId: string): Promise<string>;
+  closeConversationWiki(url: string): Promise<void>;
+  renderConversationWiki(peerId: string | null, workspaceId: string, text: string): Promise<string>;
+  getConversationFolder(conversationId: string): Promise<string | null>;
+  setConversationFolder(conversationId: string, folder: string | null): Promise<void>;
   getConversationWorkspace(conversationId: string): Promise<string | null | undefined>;
   setConversationWorkspace(conversationId: string, workspaceId: string | null, source?: 'manual' | 'initial' | 'landing'): Promise<string | null>;
   /** Canonical repository point read used by retry and on-demand detail paths. */
@@ -134,6 +158,7 @@ export interface IAgentInstanceService extends AgentRuntimeRpcStorage {
   /** Main-process only; deliberately omitted from the renderer IPC descriptor. */
   getDurableAgentRuntime(): Promise<MemeLoopRuntime>;
   getWikiToolRpcHandler(): import('memeloop/device-network').DeviceRpcHandler;
+  getPairedToolRpcHandler(): import('memeloop/device-network').DeviceRpcHandler;
   /** Main-process coordinator used by authenticated device RPC. */
   getGoalClient(): GoalClient;
   restoreGoals(): Promise<void>;
@@ -538,6 +563,18 @@ export const AgentInstanceServiceIPCDescriptor = {
     acknowledgeWikiBranch: ProxyPropertyType.Function,
     getConversationBranches: ProxyPropertyType.Function,
     conversationWorkspaceChanged$: ProxyPropertyType.Value$,
+    conversationFolderChanged$: ProxyPropertyType.Value$,
+    conversationLocationsChanged$: ProxyPropertyType.Value$,
+    getConversationLocations: ProxyPropertyType.Function,
+    setConversationResources: ProxyPropertyType.Function,
+    setConversationLocation: ProxyPropertyType.Function,
+    listConversationFolders: ProxyPropertyType.Function,
+    listConversationWikis: ProxyPropertyType.Function,
+    openConversationWiki: ProxyPropertyType.Function,
+    closeConversationWiki: ProxyPropertyType.Function,
+    renderConversationWiki: ProxyPropertyType.Function,
+    getConversationFolder: ProxyPropertyType.Function,
+    setConversationFolder: ProxyPropertyType.Function,
     getConversationWorkspace: ProxyPropertyType.Function,
     setConversationWorkspace: ProxyPropertyType.Function,
     writeAgentAttachmentChunk: ProxyPropertyType.Function,

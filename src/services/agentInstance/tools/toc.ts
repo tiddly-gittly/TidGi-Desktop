@@ -14,7 +14,7 @@ export const tocDefinition = defineWikiGroup({
   description: 'Get the hierarchical tag tree (table of contents) rooted at a tiddler',
   configSchema: TocParameterSchema,
 }, {
-  async 'wiki-tree'({ workspaceId, root, depth = 3 }, invocation) {
+  async 'tiddler-tree'({ workspaceId, root, depth = 3 }, invocation) {
     const { workspace, filter } = await resolveWiki(workspaceId, invocation);
     // Breadth-first: expand shared descendants at their shallowest depth, never follow a cycle.
     const queue = [{ title: root, level: 0 }];

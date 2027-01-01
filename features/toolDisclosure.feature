@@ -15,8 +15,8 @@ Feature: Tool work disclosure
     When I use the "<theme>" application theme
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments | delayMs |
-      | PROCESS_GOAL: I will inspect two wiki entries. | false | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"filter","filter":"[title[Index]]"} | |
-      | | false | wiki-search | {"workspaceId":"Missing workspace","mode":"filter","filter":"[title[GettingStarted]]"} | |
+      | PROCESS_GOAL: I will inspect two wiki entries. | false | tiddler-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"filter","filter":"[title[Index]]"} | |
+      | | false | tiddler-search | {"workspaceId":"Missing workspace","mode":"filter","filter":"[title[GettingStarted]]"} | |
       | FINAL_TOOL_SUMMARY: Both searches are complete. This conclusion stays visible. | false | | | 6000 |
     When I type "TOOL_DISCLOSURE_TEST search the wiki twice" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key

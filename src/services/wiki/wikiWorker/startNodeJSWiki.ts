@@ -117,7 +117,8 @@ async function bootWiki(
     ...(readOnlyMode === true ? [] : ['plugins/linonetwo/watch-filesystem-adaptor']),
     'plugins/linonetwo/tidgi-ipc-syncadaptor',
     'plugins/linonetwo/tidgi-ipc-syncadaptor-ui',
-    ...(enableHTTPAPI ? ['plugins/tiddlywiki/filesystem', 'plugins/tiddlywiki/tiddlyweb'] : []),
+    'plugins/tiddlywiki/tiddlyweb',
+    ...(enableHTTPAPI ? ['plugins/tiddlywiki/filesystem'] : []),
   ];
 
   const readonlyArguments = readOnlyMode === true

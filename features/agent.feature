@@ -212,7 +212,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
   Scenario: Prompt preview includes history tools and unsent input in both views
     Given I add mock OpenAI responses:
       | response                 | stream | embedding | toolName    | toolArguments                                    |
-      |                          | false  |           | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"filter","filter":"[title[Index]]"} |
+      |                          | false  |           | tiddler-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"filter","filter":"[title[Index]]"} |
       | PROMPT_HISTORY_ASSISTANT  | false  |           |             |                                                  |
     When I type "PROMPT_HISTORY_USER" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
@@ -228,7 +228,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
       | element description | selector |
       | user history | [data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('PROMPT_HISTORY_USER') |
       | assistant history | [data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('PROMPT_HISTORY_ASSISTANT') |
-      | tool | [data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('wiki-search') |
+      | tool | [data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('tiddler-search') |
       | unsent input | [data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('UNSENT_PREVIEW_INPUT') |
     And I should not see an "untranslated tool description" element with selector "[data-testid='prompt-preview-tree'] [data-prompt-entry-id]:has-text('Schema.WikiSearch.')"
     When I remember the text and "data-prompt-entry-id" attribute of elements with selector "[data-testid='prompt-preview-tree'] [data-prompt-entry-id]" as "compiled prompt"
@@ -282,12 +282,12 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
   Scenario: Wiki workspace discovery returns only IDs and titles
     Given I add mock OpenAI responses:
       | response               | stream | toolName             | toolArguments |
-      |                        | false  | wiki-list-workspaces | {}            |
+      |                        | false  | wiki-list | {}            |
       | WORKSPACE_LIST_CHECKED | false  |                      |               |
     When I type "List my Wiki workspaces" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
     Then I should see "WORKSPACE_LIST_CHECKED" text in "[data-testid='assistant-message']" or its frames
-    And the mock provider should have received one paired "wiki-list-workspaces" result in exactly two requests
+    And the mock provider should have received one paired "wiki-list" result in exactly two requests
     And the last Wiki workspace list should contain only workspace IDs and titles
 
   @agent @mockOpenAI
@@ -295,7 +295,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     # Add scenario-specific responses to the mock server
     Given I add mock OpenAI responses:
       | response                                                                                                                                                             | stream | embedding | toolName | toolArguments |
-      |                                                                                                                                                                      | false  |           | wiki-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"filter","filter":"[title[Index]]"} |
+      |                                                                                                                                                                      | false  |           | tiddler-search | {"workspaceId":"{{wikiWorkspaceId}}","mode":"filter","filter":"[title[Index]]"} |
       | 在 TiddlyWiki 中，Index 条目提供了编辑卡片的方法说明，点击右上角的编辑按钮可以开始对当前卡片进行编辑。此外，它还引导您访问中文教程页面和官方英文站点以获取更多信息。 | false  |           |          | |
     # Proceed with agent workflow in main window
     # Create another conversation directly from the tab bar.
@@ -305,7 +305,7 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     When I click on a "message input textarea" element with selector "[data-testid='agent-message-input']"
     When I type "搜索 wiki 中的 index 条目并解释" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
-    Then I should see a "wiki search" element with selector "[data-testid='tool-disclosure']:has-text('wiki-search')"
+    Then I should see a "wiki search" element with selector "[data-testid='tool-disclosure']:has-text('tiddler-search')"
     And the last Wiki filter result should include "Index"
     # Verify the last message contains the AI explanation about Index
     And I should see "Index" text in "[data-testid='assistant-message']:not([data-testid='work-disclosure'] *)" or its frames
@@ -316,8 +316,8 @@ Feature: Agent Workflow - Tool Usage and Multi-Round Conversation
     # Add scenario-specific responses to the mock server
     Given I add mock OpenAI responses:
       | response                                                                                                                                                                                | stream | embedding | toolName | toolArguments |
-      |                                                                                                                                                                                         | false  |           | wiki-put | {"workspaceId":"test-expected-to-fail","title":"testNote","text":"test"} |
-      |                                                                                                                                                                                         | false  |           | wiki-put | {"workspaceId":"{{wikiWorkspaceId}}","title":"test","text":"这是测试内容"} |
+      |                                                                                                                                                                                         | false  |           | tiddler-put | {"workspaceId":"test-expected-to-fail","title":"testNote","text":"test"} |
+      |                                                                                                                                                                                         | false  |           | tiddler-put | {"workspaceId":"{{wikiWorkspaceId}}","title":"test","text":"这是测试内容"} |
       | 已成功在工作区 wiki 中创建条目 "test"。                                                                                                                                                 | false  |           |          | |
     # Step 1: Start a fresh tab and run the two-round wiki operation flow
     When I click on a "new tab button" element with selector "[data-tab-id='new-tab-button']"

@@ -14,6 +14,9 @@ interface ConversationListRow {
   avatarJson: string | null;
   shortNameJson: string | null;
   executionPeerIdJson: string | null;
+  folderJson: string | null;
+  wikiJson: string | null;
+  resourcesJson: string | null;
   disabledToolsJson: string | null;
   lifecycleJson: string | null;
   lastMessagePreview: string | null;
@@ -55,6 +58,9 @@ function conversationMetaFromRow(row: ConversationListConcreteRow, localNodeId: 
     ...(row.lifecycleJson && { lifecycle: JSON.parse(row.lifecycleJson) as ConversationMeta['lifecycle'] }),
     ...(row.shortNameJson ? { shortName: JSON.parse(row.shortNameJson) as string } : {}),
     ...(row.executionPeerIdJson ? { executionPeerId: JSON.parse(row.executionPeerIdJson) as string } : {}),
+    ...(row.folderJson ? { folder: JSON.parse(row.folderJson) as ConversationMeta['folder'] } : {}),
+    ...(row.wikiJson ? { wiki: JSON.parse(row.wikiJson) as ConversationMeta['wiki'] } : {}),
+    ...(row.resourcesJson ? { resources: JSON.parse(row.resourcesJson) as ConversationMeta['resources'] } : {}),
     ...(row.disabledToolsJson ? { disabledTools: JSON.parse(row.disabledToolsJson) as string[] } : {}),
     ...(row.avatarJson ? { avatar: JSON.parse(row.avatarJson) as ConversationMeta['avatar'] } : {}),
     lastMessagePreview: row.lastMessagePreview,
@@ -100,6 +106,9 @@ export async function getConversationMeta(
          WHERE identity.conversationId = instance.id AND identity.field = 'shortName') AS shortNameJson,
        (SELECT host.valueJson FROM conversation_metadata_fields AS host
          WHERE host.conversationId = instance.id AND host.field = 'executionPeerId') AS executionPeerIdJson,
+       (SELECT valueJson FROM conversation_metadata_fields WHERE conversationId = instance.id AND field = 'folder') AS folderJson,
+       (SELECT valueJson FROM conversation_metadata_fields WHERE conversationId = instance.id AND field = 'wiki') AS wikiJson,
+       (SELECT valueJson FROM conversation_metadata_fields WHERE conversationId = instance.id AND field = 'resources') AS resourcesJson,
        (SELECT tools.valueJson FROM conversation_metadata_fields AS tools
          WHERE tools.conversationId = instance.id AND tools.field = 'disabledTools') AS disabledToolsJson,
        instance.agentDefId AS definitionId,
@@ -269,6 +278,9 @@ export async function getConversationListPage(
          WHERE identity.conversationId = filtered.id AND identity.field = 'shortName') AS shortNameJson,
        (SELECT host.valueJson FROM conversation_metadata_fields AS host
          WHERE host.conversationId = filtered.id AND host.field = 'executionPeerId') AS executionPeerIdJson,
+       (SELECT valueJson FROM conversation_metadata_fields WHERE conversationId = filtered.id AND field = 'folder') AS folderJson,
+       (SELECT valueJson FROM conversation_metadata_fields WHERE conversationId = filtered.id AND field = 'wiki') AS wikiJson,
+       (SELECT valueJson FROM conversation_metadata_fields WHERE conversationId = filtered.id AND field = 'resources') AS resourcesJson,
        (SELECT tools.valueJson FROM conversation_metadata_fields AS tools
          WHERE tools.conversationId = filtered.id AND tools.field = 'disabledTools') AS disabledToolsJson,
        filtered.agentDefId AS definitionId,

@@ -314,7 +314,7 @@ Then('the last Wiki filter result should include {string}', async function(this:
 Then('the last Wiki write should have saved {string}', async function(this: ApplicationWorld, title: string) {
   const result = this.mockOpenAIServer?.getLastRequest()?.messages.filter(item => item.role === 'tool').at(-1);
   assert(result?.content, 'Missing Wiki write result');
-  assert.deepEqual(JSON.parse(result.content), { workspaceId: await wikiWorkspaceId(this, 'wiki'), title, saved: true });
+  assert.deepEqual(JSON.parse(result.content), { workspaceId: await wikiWorkspaceId(this, 'wiki'), title, ok: true, saved: true });
 });
 
 Then('the last AI request tool message should contain {string}', function(this: ApplicationWorld, expectedText: string) {

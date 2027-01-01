@@ -1,5 +1,6 @@
 import { upgradeToolExclusions, type WorkflowContext } from 'memeloop';
-import { createTerminalReceiptReader, createTerminalRestartWork, registerTerminalTools, TerminalSessionManager } from 'memeloop-cli/terminal';
+import { createTerminalReceiptReader, createTerminalRestartWork, registerTerminalTools, type RegisterTerminalToolsOptions, TerminalSessionManager } from 'memeloop-cli/terminal';
+import { resolveConversationFolder } from '../tools/conversationFolder';
 import type { MemeLoopDesktopToolRegistry } from './toolRegistry';
 
 /** The main process owns one terminal manager. Preview contexts must never create another one. */
@@ -7,7 +8,13 @@ export function registerDesktopTerminal(registry: MemeLoopDesktopToolRegistry, c
   const { backgroundTasks, storage, localNodeId } = context;
   if (!backgroundTasks || !localNodeId) return () => {};
   const manager = new TerminalSessionManager();
-  const options = { backgroundTasks, storage, nodeId: localNodeId, logger: context.logger };
+  const options = {
+    backgroundTasks,
+    storage,
+    nodeId: localNodeId,
+    logger: context.logger,
+    resolveFolder: resolveConversationFolder,
+  } satisfies RegisterTerminalToolsOptions;
   const dispose = registerTerminalTools({ registerOwnedTool: registry.registerManagedTerminalTool.bind(registry) }, manager, options);
   backgroundTasks.bindHost({
     readReceipt: createTerminalReceiptReader(storage),

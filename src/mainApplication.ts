@@ -1,4 +1,4 @@
-import { uninstall } from './helpers/installV8Cache';
+import { flushCompileCache } from './helpers/installV8Cache';
 import 'source-map-support/register';
 import 'reflect-metadata';
 import './helpers/singleInstance';
@@ -9,7 +9,7 @@ import { initJsonRepairLogger, initTidgiConfigLogger } from './services/database
 
 import { MainChannel } from '@/constants/channels';
 import { isDevelopmentOrTest, isTest } from '@/constants/environment';
-import { TIDGI_PROTOCOL_SCHEME } from '@/constants/protocol';
+import { TIDGI_PROTOCOL_SCHEME, WIKI_RPC_SCHEME } from '@/constants/protocol';
 import { initializeAgentServicesSafely } from '@services/bootstrap/agentRuntime';
 import { initializePreferenceReactions, initializeThemeReactions } from '@services/bootstrap/preferenceReactions';
 import { initializeWorkspaceStartupServices } from '@services/bootstrap/workspaceStartup';
@@ -76,6 +76,7 @@ EventEmitter.defaultMaxListeners = 150;
 app.commandLine.appendSwitch('unsafely-disable-devtools-self-xss-warnings');
 // Development and test renderers use HTTP. Keep their CSP bypass out of production.
 protocol.registerSchemesAsPrivileged([
+  { scheme: WIKI_RPC_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   ...(isDevelopmentOrTest
     ? [
       { scheme: 'http', privileges: { standard: true, bypassCSP: true, allowServiceWorkers: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -152,9 +153,9 @@ const runBeforeQuitCleanup = async (): Promise<void> => {
   } catch (error) {
     logger.error('Error during before-quit cleanup', { error });
   } finally {
-    // Always destroy logger and uninstall at the end
+    // Always destroy logger and flush at the end
     await destroyLogger();
-    uninstall?.uninstall();
+    flushCompileCache();
   }
 };
 

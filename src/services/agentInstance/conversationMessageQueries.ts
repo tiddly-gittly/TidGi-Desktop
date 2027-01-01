@@ -296,6 +296,8 @@ async function readBoundedMessagePage<T extends MessageCursorSource>(
   const readingForward = options.direction === 'forward';
   const direction = readingForward ? 'ASC' : 'DESC';
   const parameters: unknown[] = [conversationId];
+  const turnId = 'turnId' in options ? options.turnId : undefined;
+  if (turnId !== undefined) parameters.push(turnId);
   if (coverage) parameters.push(coverage);
   parameters.push(options.expectedRevision === undefined ? 0 : 1, options.expectedRevision ?? '');
   if (cursor) parameters.push(cursor.timestamp, cursor.lamportClock, cursor.originNodeId, cursor.messageId);
@@ -316,6 +318,7 @@ async function readBoundedMessagePage<T extends MessageCursorSource>(
     }
        FROM agent_instance_messages AS eligible
        WHERE eligible.conversationId = ?
+         ${turnId !== undefined ? 'AND eligible.turnId = ?' : ''}
          AND ${visibleMessagePredicate('eligible')} ${coveragePredicate}
      ), validity AS (
        SELECT CASE WHEN (? = 0 OR CAST(state.revision AS TEXT) = ?) AND ${cursorValidity}

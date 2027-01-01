@@ -19,6 +19,7 @@ const AUDIT_SOURCE_KEYS = {
 const BUILTIN_SOURCES = [
   [/^builtin-system$/u, 'System prompt', 'Prompt.AuditSource.System'],
   [/^tidgi-message-format$/u, 'TidGi message format', 'Prompt.BuiltinSource.MessageFormat'],
+  [/^workflow:reply-format$/u, 'Reply format', 'Prompt.BuiltinSource.MessageFormat'],
   [/^builtin:goal$/u, 'Goal', 'Prompt.BuiltinSource.Goal'],
   [/^cli:project-memory$/u, 'Project Memory', 'Prompt.BuiltinSource.ProjectMemory'],
   [/^workspaces-list-.+/u, 'Available Workspaces', 'Schema.WorkspacesList.Title'],

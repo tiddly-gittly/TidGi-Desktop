@@ -1,6 +1,6 @@
 import { app } from 'electron';
+import { getCompileCacheDir } from 'node:module';
 import path from 'path';
-import { __TEST__ as v8CompileCacheLibrary } from 'v8-compile-cache-lib';
 import { slugify } from '../helpers/slugify';
 import { isElectronDevelopment, isTest } from './environment';
 import { cacheDatabaseFolderName, httpsCertKeyFolderName, settingFolderName } from './fileNames';
@@ -82,7 +82,7 @@ export const INSTALLER_LOG_FOLDER = (() => {
     }
   }
 })();
-export const V8_CACHE_FOLDER = v8CompileCacheLibrary.getCacheDir();
+export const V8_CACHE_FOLDER = getCompileCacheDir() ?? '';
 export const DEFAULT_DOWNLOADS_PATH = path.join(app.getPath('home'), 'Downloads');
 
 // Use Electron's app.getPath('desktop') which correctly resolves the Desktop folder even when it has

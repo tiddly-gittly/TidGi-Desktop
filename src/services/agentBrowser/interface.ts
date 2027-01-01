@@ -4,7 +4,9 @@ import type { SwitchChatAssistantRequest } from './switchChatAssistant';
 import { AgentChannel } from '@/constants/channels';
 import type { TabCloseDirection } from '@/pages/Agent/store/tabStore/types';
 import type { BehaviorSubject } from 'rxjs';
-import type { TabItem } from '../../pages/Agent/types/tab';
+import type { IWikiEmbedTab, TabItem } from '../../pages/Agent/types/tab';
+
+export type WikiTabSelection = Pick<IWikiEmbedTab, 'workspaceId' | 'peerId' | 'conversationId' | 'title'>;
 
 /**
  * Agent Browser Service interface
@@ -43,6 +45,9 @@ export interface IAgentBrowserService {
    * @param position Optional position to insert the tab
    */
   addTab(tab: TabItem, position?: number): Promise<TabItem>;
+
+  /** Open or replace the Wiki pane beside an existing chat, keeping the chat ID. */
+  openWikiTab(chatTabId: string, wiki: WikiTabSelection): Promise<void>;
 
   /**
    * Update tab data
@@ -110,6 +115,7 @@ export const AgentBrowserServiceIPCDescriptor = {
     getActiveTabId: ProxyPropertyType.Function,
     setActiveTab: ProxyPropertyType.Function,
     addTab: ProxyPropertyType.Function,
+    openWikiTab: ProxyPropertyType.Function,
     switchChatAssistant: ProxyPropertyType.Function,
     updateTab: ProxyPropertyType.Function,
     acknowledgeInitialMessage: ProxyPropertyType.Function,

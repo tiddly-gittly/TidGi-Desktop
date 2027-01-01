@@ -59,6 +59,7 @@ import {
   MutableDeviceAuthorizer,
   type PairingSession,
   type PublicDeviceIdentity,
+  SCRIPT_TOOLS_RPC_REGISTRATIONS,
   type SharedModelAccount,
   StandardDeviceCloudConnectionAdapter,
   type SyncResult,
@@ -89,7 +90,16 @@ import { boundListenPorts, listenAddresses, readListenPorts } from './listenPort
 import { TrustedPeerRequests } from './trustedPeerRequests';
 import { DesktopWikiGitHost, wikiGitWorkspaceId } from './wikiGit';
 
-const desktopMethods = [...WORKSPACE_IMPORT_RPC_REGISTRATIONS, ...CONVERSATION_TOOLS_RPC_REGISTRATIONS, deviceNamesMethod, profileMethod, settingsOfferMethod];
+import { packWikiResponse, type WikiWebRequest, wikiWebRpc } from '@memeloop/tiddlywiki/node';
+const desktopMethods = [
+  wikiWebRpc,
+  ...WORKSPACE_IMPORT_RPC_REGISTRATIONS,
+  ...CONVERSATION_TOOLS_RPC_REGISTRATIONS,
+  ...SCRIPT_TOOLS_RPC_REGISTRATIONS,
+  deviceNamesMethod,
+  profileMethod,
+  settingsOfferMethod,
+];
 const attachmentMethods = new Set<string>([
   AGENT_DEVICE_RPC_METHODS.getAttachmentChunk,
   AGENT_DEVICE_RPC_METHODS.beginAttachmentUpload,
@@ -467,6 +477,11 @@ export class DeviceNetworkService implements IDeviceNetworkService {
         async remotePeerId => this.isLocallyPaired(remotePeerId) && await this.authorizeAgentRpc({ remotePeerId }),
       ),
       rpcHandler: async request => {
+        if (request.method === wikiWebRpc.method) {
+          if (request.presentedGrant || !this.isLocallyPaired(request.remotePeerId) || !await this.authorizeAgentRpc(request)) throw new Error('device_not_trusted');
+          const { serveLocalWiki } = await import('../agentInstance/runtime/conversationWiki');
+          return packWikiResponse(await serveLocalWiki(request.parameters as WikiWebRequest));
+        }
         if (request.method === settingsOfferMethod.method) {
           if (request.presentedGrant || !this.isLocallyPaired(request.remotePeerId) || !await this.authorizeAgentRpc(request)) throw new Error('device_not_trusted');
           const result = this.settingsInbox.receive(request.remotePeerId, request.parameters);

@@ -4,6 +4,7 @@ import { styled } from '@mui/material/styles';
 import React from 'react';
 
 import { DesktopAgentChatTab } from '../adapters';
+import { ConversationWikiTab } from '../adapters/components/ConversationWikiTab';
 import { TabListDropdown } from '../components/TabBar/TabListDropdown';
 import { useTabStore } from '../store/tabStore';
 import { TabItem, TabType } from '../types/tab';
@@ -73,7 +74,9 @@ export const TabContentView: React.FC<TabContentViewProps> = ({ tab, isSplitView
       case TabType.EDIT_AGENT_DEFINITION:
         return <EditAgentDefinitionContent tab={tab} />;
       case TabType.WIKI_EMBED:
-        return <WikiEmbedTabContent tab={tab} isSplitView={isSplitView} />;
+        return tab.conversationId || tab.peerId || tab.workspaceId === 'default'
+          ? <ConversationWikiTab tab={tab} />
+          : <WikiEmbedTabContent tab={tab} isSplitView={isSplitView} />;
       default:
         return null;
     }

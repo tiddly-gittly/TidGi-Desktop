@@ -18,22 +18,6 @@ declare module 'errio' {
   export function register(error: ErrorConstructor): void;
 }
 
-declare module 'v8-compile-cache-lib' {
-  export interface V8CompileCacheTestApi {
-    getMainName(): string;
-    getCacheDir(): string;
-    supportsCachedData(): boolean;
-  }
-
-  export const __TEST__: V8CompileCacheTestApi;
-  export function install(options?: {
-    cacheDir?: string;
-    prefix?: string;
-  }): {
-    uninstall(): void;
-  } | undefined;
-}
-
 declare module '*.png' {
   const value: string;
   export default value;

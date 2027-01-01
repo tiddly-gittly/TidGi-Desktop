@@ -67,14 +67,14 @@ describe('usePersonaConfigManagement', () => {
   it('loads conversation overrides and their complete persona catalog, including disabled and declaration-only tools', async () => {
     getAgentDef.mockResolvedValue({
       id: 'definition-1',
-      toolPolicy: { allowedTools: ['conversation-send', 'conversation-set-identity', 'wikiSearch'], disabledTools: ['wikiSearch'] },
+      toolPolicy: { allowedTools: ['conversation-send', 'conversation-update', 'wikiSearch'], disabledTools: ['wikiSearch'] },
       ...initialConfig,
     });
     Object.assign(window.service.agentInstance, {
       getAgentMetadata: vi.fn(async () => ({
         agentDefId: 'definition-1',
         contributions: { prompts: [{ id: 'system', text: 'Local' }] },
-        toolPolicy: { disabledTools: ['conversation-set-identity', 'custom-tool'] },
+        toolPolicy: { disabledTools: ['conversation-update', 'custom-tool'] },
         workflowInputs: { brief: 'Local brief' },
       })),
     });
@@ -84,12 +84,12 @@ describe('usePersonaConfigManagement', () => {
     });
     expect(getAgentDef).toHaveBeenCalledWith('definition-1', 'chat');
     expect(result.current.definition?.toolPolicy).toEqual({
-      allowedTools: ['conversation-send', 'conversation-set-identity', 'wikiSearch'],
+      allowedTools: ['conversation-send', 'conversation-update', 'wikiSearch'],
       disabledTools: ['wikiSearch'],
     });
     expect(result.current.config).toStrictEqual({
       contributions: { prompts: [{ id: 'system', text: 'Local' }] },
-      toolPolicy: { disabledTools: ['conversation-set-identity', 'custom-tool'] },
+      toolPolicy: { disabledTools: ['conversation-update', 'custom-tool'] },
       workflowInputs: { brief: 'Local brief' },
     });
     expect(result.current.compactAndPersistConfig).toBeUndefined();

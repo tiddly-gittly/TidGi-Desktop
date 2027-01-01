@@ -15,8 +15,8 @@ export const getErrorsDefinition = defineWikiGroup({
   description: 'Render one tiddler or the 10 most recent notes and check for errors or warnings',
   configSchema: GetErrorsParameterSchema,
 }, {
-  async 'wiki-errors'({ workspaceId, title }, invocation) {
-    const { workspace, scope, wiki, read, filter, fieldsFor, signal } = await resolveWiki(workspaceId, invocation);
+  async 'tiddler-errors'({ workspaceId, title }, invocation) {
+    const { workspace, scope, wiki, privateWiki, read, filter, fieldsFor, signal } = await resolveWiki(workspaceId, invocation);
     // The render RPC can transclude arbitrary tiddlers from its worker; it cannot
     // provide the scoped view used by a sub-Wiki filter.
     if (scope) throw new Error('Rendering requires a main Wiki workspace.');
@@ -27,7 +27,9 @@ export const getErrorsDefinition = defineWikiGroup({
     for (const note of notes) {
       signal?.throwIfAborted();
       try {
-        const html = await wiki.wikiOperationInServer(WikiChannel.renderWikiText, workspace.id, [note.text ?? ''], signal);
+        const html = privateWiki
+          ? privateWiki.wiki.renderTiddler('text/html', note.title)
+          : await wiki.wikiOperationInServer(WikiChannel.renderWikiText, workspace.id, [note.text ?? ''], signal);
         const pattern = /<span class="tc-error">([\s\S]*?)<\/span>|Error:|undefined widget|Missing tiddler|Recursive transclusion/giu;
         const errors = [];
         for (const match of html.matchAll(pattern)) {

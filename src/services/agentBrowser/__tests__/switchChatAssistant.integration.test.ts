@@ -182,6 +182,7 @@ describe('persisted prompt-editor assistant selection', () => {
     await dataSource.getRepository(AgentDefinitionEntity).save({ ...oldDefinition, id: agentDefId });
     Object.assign(storage, {
       dataSource,
+      deviceNetworkService: { getLocalIdentity: async () => ({ peerId: 'local-peer' }) },
       workspaceService: { get: (id: string) => id === 'removed' ? undefined : workspaces.get(id) },
       agentInstanceRepository: instances,
       agentMessageRepository: dataSource.getRepository(AgentInstanceMessageEntity),
@@ -189,9 +190,18 @@ describe('persisted prompt-editor assistant selection', () => {
     });
     const id = 'landing';
     await instances.insert({ id, agentDefId, startupDraft: true, status: { state: 'idle' } });
-    await storage.getOrCreateStartupDraft('a');
+    await appendLocalConversationEvent(dataSource, {
+      kind: 'metadataPatch',
+      eventId: `metadata:create:${id}`,
+      conversationId: id,
+      originNodeId: 'local-peer',
+      timestamp: 1,
+      patch: { definitionId: agentDefId, title: 'New chat', executionPeerId: 'local-peer', isUserInitiated: true },
+    });
+    await expect(storage.getOrCreateStartupDraft('a')).resolves.toMatchObject({ id });
     await expect(storage.getConversationWorkspace(id)).resolves.toBe('a');
-    await storage.getOrCreateStartupDraft('b');
+    await expect(instances.findOneByOrFail({ id })).resolves.toMatchObject({ startupDraft: true });
+    await expect(storage.getOrCreateStartupDraft('b')).resolves.toMatchObject({ id });
     await expect(storage.setConversationWorkspace(id, 'a', 'initial')).resolves.toBe('b');
     await storage.getOrCreateStartupDraft('removed');
     await expect(storage.setConversationWorkspace(id, 'removed')).rejects.toThrow('conversation_workspace_not_found');
@@ -204,7 +214,7 @@ describe('persisted prompt-editor assistant selection', () => {
     await storage.getOrCreateStartupDraft('a');
     await expect(storage.getConversationWorkspace(id)).resolves.toBe('b');
     await storage.setConversationWorkspace(id, null);
-    await storage.getOrCreateStartupDraft('a');
+    await expect(storage.getOrCreateStartupDraft('a')).resolves.toMatchObject({ id });
     await expect(storage.getConversationWorkspace(id)).resolves.toBeNull();
 
     const next = 'next-landing';
@@ -216,6 +226,7 @@ describe('persisted prompt-editor assistant selection', () => {
       timestamp: 1,
       message: { messageId: 'first-message', turnId: 'first-message', role: 'user', content: 'First', parts: [{ type: 'text', text: 'First' }] },
     });
+    await expect(instances.findOneByOrFail({ id })).resolves.toMatchObject({ startupDraft: false });
     await instances.insert({ id: next, agentDefId, startupDraft: true, status: { state: 'idle' } });
     await expect(storage.getOrCreateStartupDraft('a')).resolves.toMatchObject({ id: next });
     await expect(storage.getConversationWorkspace(id)).resolves.toBeNull();
@@ -228,6 +239,7 @@ describe('persisted prompt-editor assistant selection', () => {
     const instances = dataSource.getRepository(AgentInstanceEntity);
     Object.assign(storage, {
       dataSource,
+      deviceNetworkService: { getLocalIdentity: async () => ({ peerId: 'local-peer' }) },
       workspaceService: workspaces,
       agentInstanceRepository: instances,
       agentMessageRepository: dataSource.getRepository(AgentInstanceMessageEntity),

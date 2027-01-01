@@ -31,7 +31,7 @@ Feature: Talk with AI from Wiki Selection
     When I send ask AI with selection message with text "Click button on top-right of this card to start edit." and workspace "wiki"
     Then I should see "split view container and wiki embed and chat input" elements with selectors:
       | element description     | selector                                |
-      | split view container    | [data-testid='split-view-container']    |
+      | split view container    | [data-testid='split-view-container'][data-paired] |
       | wiki embed              | [data-testid='wiki-embed-view']         |
       | chat input              | [data-testid='agent-message-input']     |
     And I confirm the "main" window browser view is positioned within visible window bounds
@@ -41,7 +41,7 @@ Feature: Talk with AI from Wiki Selection
     When I send ask AI with selection message with text "How to edit?" and workspace "wiki"
     Then I should see "split view container with 4 messages" elements with selectors:
       | element description              | selector                             |
-      | split view container with 4 messages| [data-testid='split-view-container'] |
+      | split view container with 4 messages| [data-testid='split-view-container'][data-paired] |
     # Should see 4 messages now (2 from part 1 + 2 new ones) - proves tab was reused
     And I should see 4 messages in chat history
     
@@ -52,7 +52,7 @@ Feature: Talk with AI from Wiki Selection
       | new tab button      | [data-tab-id='new-tab-button']                                |
     Then I should see a "chat input" element with selector "[data-testid='agent-message-input']"
     When I send ask AI with selection message with text "First question" and workspace "wiki"
-    Then I should see a "split view container" element with selector "[data-testid='split-view-container']"
+    Then I should see a "split view container" element with selector "[data-testid='split-view-container'][data-paired]"
     # Should see only 2 messages (new tab was created, not reused)
     And I should see 2 messages in chat history
     
@@ -60,7 +60,8 @@ Feature: Talk with AI from Wiki Selection
     # Create another regular chat tab (split into individual clicks for CI reliability)
     When I click on a "new tab button" element with selector "[data-tab-id='new-tab-button']"
     # Now in regular chat tab - split view and browser view should not be visible
-    Then I should not see a "split view container" element with selector "[data-testid='split-view-container']"
+    Then I should see a "standalone chat" element with selector "[data-testid='split-view-container']:not([data-paired]) [data-testid='agent-message-input']"
+    And I should not see a "split view container" element with selector "[data-testid='split-view-container'][data-paired]"
     And I confirm the "main" window browser view is not positioned within visible window bounds
     # Switch to wiki workspace - browser view should exist for wiki
     When I click on a "wiki workspace button" element with selector "div[data-testid^='workspace-']:has-text('wiki')"

@@ -1,6 +1,7 @@
 import { inject, injectable } from 'inversify';
 import type { MessageDetailPageRequest, MessageDetailTextPage } from 'memeloop/conversation';
 import { createAgentDeviceRpcClient, ensureLocalAttachment } from 'memeloop/device-network';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { BehaviorSubject, from, Observable, Subject, type Subscription, switchMap } from 'rxjs';
 import { DataSource, type EntityManager, In, Repository } from 'typeorm';
@@ -8,8 +9,11 @@ import { createDesktopConversationInbox, searchMentionableConversations } from '
 import { conversationToolSelection, saveConversationToolSelection } from './conversationToolSelection';
 import { readMessageDetailPage } from './messageDetailQueries';
 import type { DesktopConversationInbox } from './runtime/conversationInbox';
+import { closeWikiPage, openWikiPage, requestConversationWiki } from './runtime/conversationWiki';
 import { DesktopBackgroundTaskStore } from './runtime/DesktopBackgroundTaskStore';
 import { createDesktopScheduleHandoff } from './runtime/desktopScheduleHandoff';
+import { browsePeer } from './runtime/pairedLocations';
+import { resolveConversationPath } from './tools/conversationFolder';
 
 import { USER_DATA_FOLDER } from '@/constants/appPaths';
 import { MEME_LOOP_DATABASE_KEY } from '@/constants/database';
@@ -87,12 +91,14 @@ import {
   type ConversationMessagePage,
   type ConversationMessageWindowResult,
   type ConversationMeta,
+  type ConversationResource,
   type ConversationTimelinePage,
   type ConversationTimelinePageCallOptions,
   createAgentRunError,
   createBackgroundNode,
   createConversationBranchReplacement,
   type CreateScheduledTaskInput,
+  deduplicateConversationResources,
   extractAgentRunError,
   type GetCompactionCandidatePageOptions,
   type GetConversationEventPageOptions,
@@ -104,6 +110,7 @@ import {
   type GetRetainedCompactionControlsOptions,
   type GoalClient,
   GoalCoordinator,
+  isConversationResourceList,
   lifecycleConversationIds,
   type ListScheduledTasksOptions,
   type MemeLoopRunHandle,
@@ -163,6 +170,7 @@ import * as conversationListQueries from './conversationListQueries';
 import { observeConversationListUpdates } from './conversationListUpdates';
 import * as conversationMessageQueries from './conversationMessageQueries';
 import * as conversationMessageWindowQueries from './conversationMessageWindowQueries';
+import { canonicalJson } from './conversationStorageUtilities';
 import * as conversationTimelineQueries from './conversationTimelineQueries';
 import { generateConversationTitle, writeConversationTitle } from './conversationTitle';
 import type { DesktopAgentConfig, DesktopConversationListOptions, DesktopToolCatalog, IAgentInstanceService, RendererAgentRunResult } from './interface';
@@ -866,6 +874,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         ...(meta.shortName === undefined ? {} : { shortName: meta.shortName }),
         ...(meta.executionPeerId === undefined ? {} : { executionPeerId: meta.executionPeerId }),
         ...(meta.disabledTools === undefined ? {} : { disabledTools: meta.disabledTools }),
+        ...(meta.resources === undefined ? {} : { resources: meta.resources }),
         ...(meta.avatar === undefined ? {} : { avatar: meta.avatar }),
         definitionId: meta.definitionId,
         isUserInitiated: meta.isUserInitiated,
@@ -947,16 +956,18 @@ export class AgentInstanceService implements IAgentInstanceService {
     return this.getWikiTools().rpc;
   }
 
+  public getPairedToolRpcHandler() {
+    return this.getMemeLoopRuntime().handlePairedTool;
+  }
+
   private getMemeLoopRuntime(): MemeLoopDesktopRuntime {
     if (!this.memeLoopRuntime) {
       this.memeLoopRuntime = new MemeLoopDesktopRuntime({
         backgroundTasks: this.backgroundTasks,
         accountChanges: this.authentication.userInfo$,
         importArtifact: async ({ conversationId, path: input, signal }) => {
-          const workspaceId = await this.getConversationWorkspace(conversationId);
-          const workspace = workspaceId && await this.workspaceService.get(workspaceId);
-          if (!workspace || !isWikiWorkspace(workspace) || workspace.isSubWiki) throw new Error('artifact_workspace_required');
-          return this.getAttachmentUploadStore().importArtifact(workspace.wikiFolderLocation, input, signal);
+          const folder = await resolveConversationPath(conversationId);
+          return this.getAttachmentUploadStore().importArtifact(folder, input, signal);
         },
         resolveConversationTools: (conversationId, runId) => this.getWikiTools().resolve(conversationId, runId),
         resolveWorkflowHookHandlers: scope => this.getWikiTools().resolveHooks(scope),
@@ -1526,6 +1537,7 @@ export class AgentInstanceService implements IAgentInstanceService {
         await this.publishConversationInvalidation(event.conversationId, previousState, 'tombstone');
       }
     }
+    if (event.kind === 'metadataPatch' && event.patch.resources !== undefined) this.conversationLocationsChanged$.next(event.conversationId);
     if (initializedTitle) {
       await this.refreshConversationMetadata([event.conversationId]);
     } else if (event.kind === 'metadataPatch' && event.eventId !== `metadata:create:${event.conversationId}`) {
@@ -1572,6 +1584,8 @@ export class AgentInstanceService implements IAgentInstanceService {
       )),
     );
     const events = await conversationEventStore.appendLocalConversationEventsAtomic(this.dataSource!, drafts);
+    const resourceIds = new Set(events.filter(event => event.kind === 'metadataPatch' && event.patch.resources !== undefined).map(event => event.conversationId));
+    for (const id of resourceIds) this.conversationLocationsChanged$.next(id);
     await Promise.all(activeConversationIds.map(conversationId => this.publishConversationInvalidation(conversationId, previousStates.get(conversationId)!, 'append')));
     await this.refreshConversationMetadata(changedConversationIdentities(events));
     return events;
@@ -1579,7 +1593,20 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async insertConversationEventsIfAbsent(events: readonly ConversationEvent[]): Promise<void> {
     this.ensureRepositories();
-    const activeConversationIds = [...new Set(events.map(event => event.conversationId))]
+    const locationChanges = new Map<string, { folder: boolean; wiki: boolean }>();
+    const timelineIds = new Set<string>();
+    for (const event of events) {
+      const id = event.conversationId;
+      if (event.kind === 'metadataPatch' && (event.patch.folder !== undefined || event.patch.wiki !== undefined || event.patch.resources !== undefined)) {
+        const change = locationChanges.get(id) ?? { folder: false, wiki: false };
+        change.folder ||= event.patch.folder !== undefined;
+        change.wiki ||= event.patch.wiki !== undefined;
+        locationChanges.set(id, change);
+        if (Object.keys(event.patch).every(key => key === 'folder' || key === 'wiki' || key === 'resources')) continue;
+      }
+      timelineIds.add(id);
+    }
+    const activeConversationIds = [...timelineIds]
       .filter(conversationId => this.conversationSubjects.has(conversationId));
     const previousStates = new Map(
       await Promise.all(activeConversationIds.map(async conversationId =>
@@ -1590,6 +1617,7 @@ export class AgentInstanceService implements IAgentInstanceService {
       )),
     );
     await conversationEventStore.insertConversationEventsIfAbsent(this.dataSource!, events);
+    for (const [id, change] of locationChanges) await this.refreshConversationResources(id, change);
     for (const id of lifecycleConversationIds(events)) {
       if ((await this.getAgentMetadata(id))?.closed) await this.stopConversation(id);
     }
@@ -1859,6 +1887,134 @@ export class AgentInstanceService implements IAgentInstanceService {
   }
 
   public readonly conversationWorkspaceChanged$ = new Subject<{ conversationId: string; workspaceId: string | null }>();
+  public readonly conversationFolderChanged$ = new Subject<{ conversationId: string; folder: string | null }>();
+  public readonly conversationLocationsChanged$ = new Subject<string>();
+
+  public async listConversationFolders(conversationId: string, peerId: string, folder?: string, offset?: number) {
+    return (await browsePeer(this.deviceNetworkService, conversationId, peerId)).folders(folder, offset);
+  }
+
+  public async listConversationWikis(conversationId: string, peerId: string) {
+    return (await browsePeer(this.deviceNetworkService, conversationId, peerId)).wikis();
+  }
+
+  public async openConversationWiki(conversationId: string, peerId: string | null, workspaceId: string) {
+    return openWikiPage(this.deviceNetworkService, conversationId, peerId, workspaceId);
+  }
+
+  public async closeConversationWiki(url: string) {
+    closeWikiPage(url);
+  }
+
+  public async renderConversationWiki(peerId: string | null, workspaceId: string, text: string) {
+    const result = await requestConversationWiki(this.deviceNetworkService, peerId, { workspaceId, method: 'RENDER', path: '/', body: text });
+    if (result.status !== 200) throw new Error('wiki_render_failed');
+    return result.body;
+  }
+
+  public async getConversationLocations(conversationId: string) {
+    this.ensureRepositories();
+    const { folder, wiki, resources } = await hydrateConversationIdentity(this.dataSource!, conversationId);
+    return { folder, wiki, ...(resources !== undefined && { resources }) };
+  }
+
+  public async setConversationResources(conversationId: string, resources: ConversationResource[]): Promise<void> {
+    this.ensureRepositories();
+    if (!isConversationResourceList(resources)) throw new Error('invalid_conversation_resources');
+    const selected = deduplicateConversationResources(resources);
+    const originNodeId = await this.getLocalNodeId();
+    const changed = await withAgentTransaction(this.dataSource!, async manager => {
+      if (!await manager.existsBy(AgentInstanceEntity, { id: conversationId })) throw new Error('conversation_not_found');
+      const previous = await manager.findOneBy(ConversationMetadataFieldEntity, { conversationId, field: 'resources' });
+      if (previous?.valueJson === canonicalJson(selected)) return false;
+      await conversationEventStore.appendLocalConversationEventsInTransaction(manager, [{
+        kind: 'metadataPatch',
+        eventId: `metadata:resources:${crypto.randomUUID()}`,
+        conversationId,
+        originNodeId,
+        timestamp: Date.now(),
+        patch: { resources: selected },
+      }]);
+      return true;
+    });
+    if (changed) this.conversationLocationsChanged$.next(conversationId);
+  }
+
+  public async setConversationLocation(conversationId: string, peerId: string, change: { folder?: string | null; wiki?: string | null }): Promise<void> {
+    this.ensureRepositories();
+    const originNodeId = await this.getLocalNodeId();
+    if (peerId === originNodeId) {
+      if (change.wiki !== undefined) await this.setConversationWorkspace(conversationId, change.wiki);
+      if (change.folder !== undefined) await this.setConversationFolder(conversationId, change.folder);
+      return;
+    }
+    if ((change.folder || change.wiki) && !this.deviceNetworkService.getTrustedDevice(peerId)) throw new Error('device_not_trusted');
+    await withAgentTransaction(this.dataSource!, async manager => {
+      if (!await manager.existsBy(AgentInstanceEntity, { id: conversationId })) throw new Error('conversation_not_found');
+      await conversationEventStore.appendLocalConversationEventsInTransaction(manager, [{
+        kind: 'metadataPatch',
+        eventId: `metadata:locations:${crypto.randomUUID()}`,
+        conversationId,
+        originNodeId,
+        timestamp: Date.now(),
+        patch: {
+          ...(change.folder !== undefined && { folder: change.folder === null ? null : { nodeId: peerId, path: change.folder } }),
+          ...(change.wiki !== undefined && { wiki: change.wiki === null ? null : { nodeId: peerId, workspaceId: change.wiki } }),
+        },
+      }]);
+    });
+    await this.refreshConversationResources(conversationId, { folder: change.folder !== undefined, wiki: change.wiki !== undefined });
+  }
+
+  public async getConversationFolder(conversationId: string): Promise<string | null> {
+    this.ensureRepositories();
+    const { folder } = await hydrateConversationIdentity(this.dataSource!, conversationId);
+    return folder && folder.nodeId === await this.getLocalNodeId() ? folder.path : null;
+  }
+
+  public async setConversationFolder(conversationId: string, folder: string | null): Promise<void> {
+    this.ensureRepositories();
+    if (folder !== null && (!path.isAbsolute(folder) || !(await stat(folder)).isDirectory())) throw new Error('conversation_folder_not_found');
+    const nodeId = await this.getLocalNodeId();
+    const selected = folder === null ? null : path.normalize(folder);
+    await withAgentTransaction(this.dataSource!, async manager => {
+      if (!await manager.existsBy(AgentInstanceEntity, { id: conversationId })) throw new Error('conversation_not_found');
+      await conversationEventStore.appendLocalConversationEventsInTransaction(manager, [{
+        kind: 'metadataPatch',
+        eventId: `metadata:folder:${crypto.randomUUID()}`,
+        conversationId,
+        originNodeId: nodeId,
+        timestamp: Date.now(),
+        patch: { folder: selected === null ? null : { nodeId, path: selected } },
+      }]);
+    });
+    this.conversationFolderChanged$.next({ conversationId, folder: selected });
+    this.conversationLocationsChanged$.next(conversationId);
+  }
+
+  /** Resolve the winning references; a peer's path or Wiki ID is never a local one. */
+  private async refreshConversationResources(conversationId: string, changed: { folder: boolean; wiki: boolean }): Promise<void> {
+    if (!changed.folder && !changed.wiki) {
+      this.conversationLocationsChanged$.next(conversationId);
+      return;
+    }
+    const nodeId = await this.getLocalNodeId();
+    const { folder, wiki } = changed.wiki
+      ? await withAgentTransaction(this.dataSource!, async manager => {
+        const resources = await hydrateConversationIdentity(manager, conversationId);
+        if (resources.wiki !== undefined) {
+          const workspaceId = resources.wiki?.nodeId === nodeId ? resources.wiki.workspaceId : null;
+          const choices = manager.getRepository(ConversationWorkspaceChoiceEntity);
+          const previous = await choices.findOneBy({ conversationId });
+          if (previous?.workspaceId !== workspaceId) await choices.save({ conversationId, workspaceId, pinned: true });
+        }
+        return resources;
+      })
+      : await hydrateConversationIdentity(this.dataSource!, conversationId);
+    if (changed.folder && folder !== undefined) this.conversationFolderChanged$.next({ conversationId, folder: folder?.nodeId === nodeId ? folder.path : null });
+    if (changed.wiki && wiki !== undefined) this.conversationWorkspaceChanged$.next({ conversationId, workspaceId: wiki?.nodeId === nodeId ? wiki.workspaceId : null });
+    this.conversationLocationsChanged$.next(conversationId);
+  }
 
   public async getConversationWorkspace(conversationId: string): Promise<string | null | undefined> {
     this.ensureRepositories();
@@ -1867,6 +2023,7 @@ export class AgentInstanceService implements IAgentInstanceService {
 
   public async setConversationWorkspace(conversationId: string, workspaceId: string | null, source: 'manual' | 'initial' | 'landing' = 'manual'): Promise<string | null> {
     this.ensureRepositories();
+    const nodeId = await this.getLocalNodeId();
     if (workspaceId !== null) {
       const workspace = await this.workspaceService.get(workspaceId);
       if (!workspace || workspace.id !== workspaceId || !isWikiWorkspace(workspace) || workspace.isSubWiki) {
@@ -1882,7 +2039,9 @@ export class AgentInstanceService implements IAgentInstanceService {
       if (source === 'initial' && previous) return { changed: false, workspaceId: previous.workspaceId };
       if (source === 'landing' && (!conversation.startupDraft || previous?.pinned)) return { changed: false, workspaceId: previous?.workspaceId ?? null };
       const pinned = source === 'manual';
-      if (previous?.workspaceId === workspaceId) {
+      const { wiki } = await hydrateConversationIdentity(manager, conversationId);
+      const sameSelection = workspaceId === null ? !wiki : wiki?.nodeId === nodeId && wiki.workspaceId === workspaceId;
+      if (previous?.workspaceId === workspaceId && sameSelection) {
         if (pinned && !previous.pinned) await choices.update(conversationId, { pinned, revision: previous.revision });
         return { changed: false, workspaceId };
       }
@@ -1895,9 +2054,22 @@ export class AgentInstanceService implements IAgentInstanceService {
         if (busy) throw new Error('Wait for the current workflow to finish before changing workspaces');
       }
       await choices.save({ conversationId, workspaceId, pinned });
+      if (source !== 'initial' || workspaceId !== null) {
+        await conversationEventStore.appendLocalConversationEventsInTransaction(manager, [{
+          kind: 'metadataPatch',
+          eventId: `metadata:wiki:${crypto.randomUUID()}`,
+          conversationId,
+          originNodeId: nodeId,
+          timestamp: Date.now(),
+          patch: { wiki: workspaceId === null ? null : { nodeId, workspaceId } },
+        }]);
+      }
       return { changed: true, workspaceId };
     });
-    if (result.changed) this.conversationWorkspaceChanged$.next({ conversationId, workspaceId });
+    if (result.changed) {
+      this.conversationWorkspaceChanged$.next({ conversationId, workspaceId });
+      this.conversationLocationsChanged$.next(conversationId);
+    }
     return result.workspaceId;
   }
 
@@ -2337,7 +2509,7 @@ export class AgentInstanceService implements IAgentInstanceService {
     const userMessage = await createAgentDeviceRpcPendingUserMessage({
       request,
       beforeCommitMap,
-      metadata,
+      metadata: request.target.kind === 'remote' ? { ...metadata, replyFormat: this.preferenceService.getPreferences().agentMessageFormat } : metadata,
     });
     const fork = await this.dataSource!.getRepository(ConversationForkEntity).findOne({
       where: { targetConversationId: provenance.conversationId, replacementMessageId: provenance.turnId },

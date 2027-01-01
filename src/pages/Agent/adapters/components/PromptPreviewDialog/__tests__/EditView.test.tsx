@@ -350,7 +350,7 @@ describe('EditView tree selection', () => {
     const config = {
       contributions: { prompts: [] },
       toolPolicy: {
-        disabledTools: ['custom-group', 'conversation-set-identity'],
+        disabledTools: ['custom-group', 'conversation-update'],
         options: { wikiSearch: { sourceType: 'custom-wiki' } },
       },
       workflowInputs: { notes: 'kept' },
@@ -368,7 +368,7 @@ describe('EditView tree selection', () => {
           id: 'persona',
           name: 'Assistant',
           description: '',
-          toolPolicy: { allowedTools: ['conversation-send', 'wikiSearch', 'conversation-set-identity', 'blocked'], disabledTools: ['blocked'] },
+          toolPolicy: { allowedTools: ['conversation-send', 'wikiSearch', 'conversation-update', 'blocked'], disabledTools: ['blocked'] },
         }}
         setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
@@ -377,14 +377,14 @@ describe('EditView tree selection', () => {
     );
     const checkbox = (name: string) => screen.getByRole('checkbox', { name });
     expect(checkbox('custom-group')).not.toBeChecked();
-    expect(checkbox('conversation-set-identity')).not.toBeChecked();
+    expect(checkbox('conversation-update')).not.toBeChecked();
     expect(checkbox('conversation-send')).toBeChecked();
     expect(checkbox('wikiSearch')).toBeChecked();
     expect(checkbox('blocked')).not.toBeChecked();
     expect(checkbox('blocked')).toBeDisabled();
     expect(checkbox('custom-group')).toBeDisabled();
     expect(screen.queryByText('fullReplacement')).toBeNull();
-    fireEvent.click(checkbox('conversation-set-identity'));
+    fireEvent.click(checkbox('conversation-update'));
     fireEvent.click(checkbox('wikiSearch'));
     fireEvent.click(screen.getByTestId('edit-prompt'));
     await act(async () => {
@@ -395,7 +395,7 @@ describe('EditView tree selection', () => {
       workflowInputs: { notes: 'kept' },
       contributions: { prompts: [{ id: 'system', text: 'latest template' }] },
     }));
-    expect(persist.mock.calls[0][0].toolPolicy.disabledTools).not.toContain('conversation-set-identity');
+    expect(persist.mock.calls[0][0].toolPolicy.disabledTools).not.toContain('conversation-update');
   });
 
   it('hides compaction for tool-only edits, including after reverting a prompt with compaction selected', async () => {
@@ -409,7 +409,7 @@ describe('EditView tree selection', () => {
         state={previewState()}
         controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
         personaConfigLoading={false}
-        personaConfig={{ contributions: { prompts: [] }, toolPolicy: { allowedTools: ['conversation-set-identity'] } }}
+        personaConfig={{ contributions: { prompts: [] }, toolPolicy: { allowedTools: ['conversation-update'] } }}
         setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
         persistDesktopAgentConfig={persist}
@@ -418,7 +418,7 @@ describe('EditView tree selection', () => {
     );
     const compactOption = () => screen.queryByRole('checkbox', { name: 'Prompt.CompactBeforeApply' });
     expect(compactOption()).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'conversation-set-identity' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'conversation-update' }));
     expect(compactOption()).toBeNull();
     fireEvent.click(screen.getByTestId('edit-prompt'));
     fireEvent.click(compactOption()!);
@@ -429,7 +429,7 @@ describe('EditView tree selection', () => {
     });
     expect(compact).not.toHaveBeenCalled();
     expect(persist).toHaveBeenCalledWith(expect.objectContaining({
-      toolPolicy: { allowedTools: ['conversation-set-identity'], disabledTools: ['conversation-set-identity'] },
+      toolPolicy: { allowedTools: ['conversation-update'], disabledTools: ['conversation-update'] },
     }));
   });
 
@@ -437,7 +437,7 @@ describe('EditView tree selection', () => {
     const persist = vi.fn();
     const config = {
       contributions: { prompts: [] },
-      toolPolicy: { options: { wikiSearch: {} }, disabledTools: ['wiki-search', 'conversation-read-messages', 'wiki_removed'] },
+      toolPolicy: { options: { wikiSearch: {} }, disabledTools: ['tiddler-search', 'conversation-read-messages', 'wiki_removed'] },
     };
     const view = (runtimeToolIds: string[], remote = false) => (
       <EditView
@@ -448,7 +448,7 @@ describe('EditView tree selection', () => {
         controller={{ generate: vi.fn() } as unknown as PromptPreviewController}
         personaConfigLoading={false}
         personaConfig={config}
-        toolCatalog={{ remote, groups: runtimeToolIds, callsByGroup: { wikiSearch: ['wiki-search', 'wiki-reindex'] } }}
+        toolCatalog={{ remote, groups: runtimeToolIds, callsByGroup: { wikiSearch: ['tiddler-search', 'wiki-reindex'] } }}
         setDesktopAgentConfig={vi.fn()}
         handlerSchema={{}}
         persistDesktopAgentConfig={persist}
@@ -458,21 +458,21 @@ describe('EditView tree selection', () => {
     const { rerender } = render(view([...inbox, 'wikiSearch', 'wiki-reindex', 'wiki_one']));
     const checkbox = (name: string) => screen.getByRole('checkbox', { name });
     expect(checkbox('wikiSearch')).toBePartiallyChecked();
-    expect(screen.queryByText('wiki-search')).toBeNull();
+    expect(screen.queryByText('tiddler-search')).toBeNull();
     expect(screen.queryByText('wiki-reindex')).toBeNull();
     expect(checkbox('conversation-read-messages')).not.toBeChecked();
     expect(checkbox('wiki_removed')).not.toBeChecked();
     expect(checkbox('conversation-set-avatar')).toBeChecked();
-    rerender(view(['wikiSearch', 'wiki-search', 'wiki-reindex', 'todoWrite'], true));
+    rerender(view(['wikiSearch', 'tiddler-search', 'wiki-reindex', 'todoWrite'], true));
     expect(checkbox('wikiSearch')).toBePartiallyChecked();
-    expect(screen.queryByText('wiki-search')).toBeNull();
+    expect(screen.queryByText('tiddler-search')).toBeNull();
     expect(screen.queryByText('wiki-reindex')).toBeNull();
     expect(checkbox('todoWrite')).toBeChecked();
     fireEvent.click(checkbox('todoWrite'));
     expect(checkbox('todoWrite')).not.toBeChecked();
     fireEvent.click(checkbox('todoWrite'));
-    rerender(view(['wiki-search'], true));
-    expect(checkbox('wiki-search')).not.toBeChecked();
+    rerender(view(['tiddler-search'], true));
+    expect(checkbox('tiddler-search')).not.toBeChecked();
     expect(screen.queryByText('wikiSearch')).toBeNull();
     rerender(view(['bash', 'conversation-read-messages'], true));
     expect(checkbox('bash')).toBeChecked();
@@ -508,7 +508,7 @@ describe('EditView tree selection', () => {
     const config = {
       contributions: { prompts: [{ id: 'system', children: [{ id: 'child' }] }] },
       toolPolicy: {
-        disabledTools: ['conversation-set-identity'],
+        disabledTools: ['conversation-update'],
         options: { wikiSearch: { sourceType: 'wiki' } },
       },
     };

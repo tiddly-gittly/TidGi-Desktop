@@ -25,11 +25,40 @@ import type { IDatabaseService } from '../database/interface';
 import { AgentInstanceEntity, AgentInstanceMessageEntity } from '../database/schema/agent';
 import { AgentBrowserTabEntity } from '../database/schema/agentBrowser';
 import { ConversationEditDraftEntity } from '../database/schema/conversationEditing';
-import { findSplitChatTab } from './findSplitChatTab';
-import type { IAgentBrowserService } from './interface';
+import { findSplitChatTab, findSplitChild } from './findSplitChatTab';
+import type { IAgentBrowserService, WikiTabSelection } from './interface';
 
 const MAX_CLOSED_TABS = 10;
 const chatDataFields = ['agentId', 'agentDefId', 'initialMessage', 'initialWikiTiddlers', 'initialEditSource'] as const;
+const wikiDataFields = ['workspaceId', 'peerId', 'conversationId'] as const;
+const splitTitle = (children: TabItem[]) => children.map(child => child.title).join(' | ');
+
+function wikiPatch(data: Partial<IWikiEmbedTab>) {
+  const patch = pick(data, wikiDataFields);
+  // A workspace selection without a peer targets this device, including a switch
+  // from a remote Wiki with exactly the same workspace ID.
+  if (data.workspaceId !== undefined) patch.peerId = data.peerId;
+  return patch;
+}
+
+function tabDataPatch(type: TabType, data: Partial<TabItem>) {
+  switch (type) {
+    case TabType.WEB:
+      return pick(data, ['url', 'favicon']);
+    case TabType.CHAT:
+      return pick(data, chatDataFields);
+    case TabType.WIKI_EMBED:
+      return wikiPatch(data as Partial<IWikiEmbedTab>);
+    case TabType.NEW_TAB:
+      return pick(data, ['favorites']);
+    case TabType.SPLIT_VIEW:
+      return pick(data, ['childTabs', 'splitRatio']);
+    case TabType.CREATE_NEW_AGENT:
+      return pick(data, ['agentDefId', 'currentStep', 'templateAgentDefId']);
+    case TabType.EDIT_AGENT_DEFINITION:
+      return pick(data, ['agentDefId', 'currentStep']);
+  }
+}
 
 @injectable()
 export class AgentBrowserService implements IAgentBrowserService {
@@ -43,14 +72,16 @@ export class AgentBrowserService implements IAgentBrowserService {
 
   private dataSource: DataSource | null = null;
   private tabRepository: Repository<AgentBrowserTabEntity> | null = null;
+  private tabsRead = 0;
 
   /**
    * Update the tabs$ BehaviorSubject with the latest tabs from the database
    * This method is called after any operation that modifies tabs
    */
   public async updateTabsObservable(): Promise<void> {
+    const read = ++this.tabsRead;
     const tabs = await this.getAllTabs();
-    this.tabs$.next(tabs);
+    if (read === this.tabsRead) this.tabs$.next(tabs);
   }
 
   /**
@@ -151,6 +182,8 @@ export class AgentBrowserService implements IAgentBrowserService {
           ...baseTab,
           type: TabType.WIKI_EMBED,
           workspaceId: data.workspaceId as string || '',
+          ...(typeof data.peerId === 'string' && { peerId: data.peerId }),
+          ...(typeof data.conversationId === 'string' && { conversationId: data.conversationId }),
         };
       default:
         return baseTab as TabItem;
@@ -224,10 +257,7 @@ export class AgentBrowserService implements IAgentBrowserService {
         break;
       }
       case TabType.WIKI_EMBED: {
-        const wikiEmbedTab = tab as { workspaceId: string };
-        entity.data = {
-          workspaceId: wikiEmbedTab.workspaceId,
-        };
+        entity.data = pick(tab, wikiDataFields);
         break;
       }
     }
@@ -249,6 +279,11 @@ export class AgentBrowserService implements IAgentBrowserService {
         const conversation = conversations.get(tab.agentId);
         tab.title = conversation?.name ?? tab.title;
         tab.startupDraft = conversation?.startupDraft;
+      }
+    }
+    for (const tab of tabs) {
+      if (tab.type === TabType.SPLIT_VIEW && tab.childTabs.some(child => child.type === TabType.WIKI_EMBED)) {
+        tab.title = splitTitle(tab.childTabs);
       }
     }
     return tabs;
@@ -394,76 +429,92 @@ export class AgentBrowserService implements IAgentBrowserService {
     return result;
   }
 
+  public async openWikiTab(chatTabId: string, wiki: WikiTabSelection): Promise<void> {
+    this.ensureRepositories();
+    if (!chatTabId || !wiki.workspaceId?.trim() || !wiki.title?.trim() || (wiki.peerId !== undefined && !wiki.peerId.trim())) {
+      throw new Error('Invalid Wiki tab selection');
+    }
+    await withAgentTransaction(this.dataSource!, async manager => {
+      const repository = manager.getRepository(AgentBrowserTabEntity);
+      const direct = await repository.findOneBy({ id: chatTabId, opened: true, tabType: TabType.CHAT });
+      const nested = direct ? undefined : await findSplitChatTab(repository, chatTabId);
+      const chat = direct ? this.entityToTabItem(direct) : nested?.chat;
+      if (chat?.type !== TabType.CHAT) throw new Error(`Chat tab not found: ${chatTabId}`);
+
+      const previous = nested?.children.find((child): child is IWikiEmbedTab => child.type === TabType.WIKI_EMBED);
+      const now = Date.now();
+      const pane: IWikiEmbedTab = {
+        ...pick(wiki, wikiDataFields),
+        type: TabType.WIKI_EMBED,
+        title: wiki.title,
+        id: previous?.id ?? nanoid(),
+        state: previous?.state ?? TabState.ACTIVE,
+        isPinned: previous?.isPinned ?? false,
+        createdAt: previous?.createdAt ?? now,
+        updatedAt: now,
+      };
+      if (direct) {
+        // Move ownership in place. Closing the old chat would leave a restorable
+        // copy of the same child (and potentially its pending initial message).
+        const childTabs = [chat, pane];
+        const moved = await repository.update({ id: direct.id, opened: true, tabType: TabType.CHAT }, {
+          id: nanoid(),
+          tabType: TabType.SPLIT_VIEW,
+          title: splitTitle(childTabs),
+          data: { childTabs, splitRatio: 50 },
+        });
+        if (!moved.affected) throw new Error(`Chat tab not found: ${chatTabId}`);
+        return;
+      }
+      if (!nested) throw new Error(`Chat tab not found: ${chatTabId}`);
+      const { parent, children } = nested;
+      // Splits created by the older add-then-close flow can still own closed
+      // top-level rows. The parent's child JSON is the authoritative version.
+      await repository.delete({ id: In(children.map(child => child.id)), opened: false });
+      const displaced = children.filter(child => child !== chat && child !== previous);
+      if (displaced.length) {
+        const last = await repository.findOne({ where: { opened: true }, order: { position: 'DESC' } });
+        let position = last?.position ?? parent.position;
+        for (const child of displaced) {
+          const background = this.tabItemToEntity({ ...child, state: TabState.INACTIVE }, ++position);
+          if (await repository.existsBy({ id: child.id })) background.id = nanoid();
+          await repository.save(background);
+        }
+      }
+      const childTabs = children[0] === chat ? [chat, pane] : [pane, chat];
+      parent.data = { ...parent.data, childTabs };
+      parent.title = splitTitle(childTabs);
+      await repository.save(parent);
+    });
+    await this.updateTabsObservable();
+  }
+
   /** Update tab data. */
   public async updateTab(tabId: string, data: Partial<TabItem>): Promise<void> {
     this.ensureRepositories();
 
     try {
-      // Get existing tab (only open tabs can be updated)
-      const existingTab = await this.tabRepository!.findOne({
-        where: { id: tabId, opened: true },
+      // Resolve the current owner inside the write transaction: a chat may have
+      // become a split child while a renderer update was in flight.
+      await withAgentTransaction(this.dataSource!, async manager => {
+        const repository = manager.getRepository(AgentBrowserTabEntity);
+        const direct = await repository.findOneBy({ id: tabId, opened: true });
+        const base = pick(data, ['title', 'state', 'isPinned']);
+        if (direct) {
+          if (data.state === TabState.ACTIVE) await repository.update({ opened: true }, { state: TabState.INACTIVE });
+          Object.assign(direct, base);
+          direct.data = { ...direct.data, ...tabDataPatch(direct.tabType, data) };
+          await repository.save(direct);
+          return;
+        }
+
+        const nested = await findSplitChild(repository, tabId);
+        if (!nested || (nested.child.type !== TabType.CHAT && nested.child.type !== TabType.WIKI_EMBED)) throw new Error(`Tab not found: ${tabId}`);
+        Object.assign(nested.child, base, tabDataPatch(nested.child.type, data), { updatedAt: Date.now() });
+        nested.parent.title = splitTitle(nested.children);
+        await repository.delete({ id: In(nested.children.map(child => child.id)), opened: false });
+        await repository.save(nested.parent);
       });
-
-      if (!existingTab) {
-        await withAgentTransaction(this.dataSource!, async manager => {
-          const repository = manager.getRepository(AgentBrowserTabEntity);
-          const nested = await findSplitChatTab(repository, tabId);
-          if (!nested) throw new Error(`Tab not found: ${tabId}`);
-          Object.assign(nested.chat, pick(data, ['title', 'state', 'isPinned', ...chatDataFields]));
-          await repository.save(nested.parent);
-        });
-        await this.updateTabsObservable();
-        return;
-      }
-
-      // Handle changing state to active
-      if (data.state === TabState.ACTIVE) {
-        await this.tabRepository!.update({ opened: true }, { state: TabState.INACTIVE });
-      }
-
-      // Update base tab properties
-      const baseProperties = pick(data, ['title', 'state', 'isPinned']);
-      Object.assign(existingTab, baseProperties);
-
-      // Update type-specific data in the data JSON field
-      if (existingTab.data === undefined) {
-        existingTab.data = {};
-      }
-
-      switch (existingTab.tabType) {
-        case TabType.WEB: {
-          const webData = pick(data, ['url', 'favicon']);
-          Object.assign(existingTab.data, webData);
-          break;
-        }
-        case TabType.CHAT: {
-          const chatData = pick(data, chatDataFields);
-          Object.assign(existingTab.data, chatData);
-          break;
-        }
-        case TabType.NEW_TAB: {
-          const newTabData = pick(data, ['favorites']);
-          Object.assign(existingTab.data, newTabData);
-          break;
-        }
-        case TabType.SPLIT_VIEW: {
-          const splitViewData = pick(data, ['childTabs', 'splitRatio']);
-          Object.assign(existingTab.data, splitViewData);
-          break;
-        }
-        case TabType.CREATE_NEW_AGENT: {
-          const createAgentData = pick(data, ['agentDefId', 'currentStep', 'templateAgentDefId']);
-          Object.assign(existingTab.data, createAgentData);
-          break;
-        }
-        case TabType.EDIT_AGENT_DEFINITION: {
-          const editAgentData = pick(data, ['agentDefId', 'currentStep']);
-          Object.assign(existingTab.data, editAgentData);
-          break;
-        }
-      }
-
-      await this.tabRepository!.save(existingTab);
       await this.updateTabsObservable();
     } catch (error) {
       logger.error('Failed to update tab', { error });
@@ -554,14 +605,16 @@ export class AgentBrowserService implements IAgentBrowserService {
         await this.tabRepository!.remove(tabToClose);
       } else {
         // For regular tabs, mark as closed and keep in history
-        tabToClose.opened = false;
-        tabToClose.closedAt = new Date();
-        await this.tabRepository!.save(tabToClose);
+        // Never save a stale full row: the chat may have moved into a split.
+        const closed = await this.tabRepository!.update({ id: tabId, opened: true }, {
+          opened: false,
+          closedAt: new Date(),
+          state: TabState.INACTIVE,
+        });
+        if (!closed.affected) return;
 
         // If the closed tab was active, make another tab active
         if (tabToClose.state === TabState.ACTIVE) {
-          tabToClose.state = TabState.INACTIVE;
-          await this.tabRepository!.save(tabToClose);
           // Try to activate another open tab
           const nextTab = await this.tabRepository!.findOne({
             where: { opened: true },
@@ -738,33 +791,16 @@ export class AgentBrowserService implements IAgentBrowserService {
    */
   private async reindexTabPositions(): Promise<void> {
     try {
-      // Get only open tabs
+      // A concurrent split can take ownership of a row after this read. Only
+      // update positions of surviving rows; save() would reinsert old chats.
       const allTabs = await this.tabRepository!.find({
         where: { opened: true },
+        order: { isPinned: 'DESC', position: 'ASC' },
+        select: { id: true, position: true },
       });
-
-      // Separate pinned and unpinned tabs
-      const pinnedTabs = allTabs.filter(tab => tab.isPinned);
-      const unpinnedTabs = allTabs.filter(tab => !tab.isPinned);
-
-      // Update positions
-      let position = 0;
-
-      // Update pinned tabs first
-      for (const tab of pinnedTabs) {
-        tab.position = position++;
+      for (const [position, tab] of allTabs.entries()) {
+        if (tab.position !== position) await this.tabRepository!.update({ id: tab.id, opened: true }, { position });
       }
-
-      // Then update unpinned tabs
-      for (const tab of unpinnedTabs) {
-        tab.position = position++;
-      }
-
-      // Save all tabs
-      await this.tabRepository!.save([...pinnedTabs, ...unpinnedTabs]);
-
-      // Note: We don't need to update tabs$ here because this is a private method,
-      // and all public methods that call this already update tabs$ afterwards
     } catch (error) {
       logger.error('Failed to reindex tab positions', {
         function: 'reindexTabPositions',
@@ -823,8 +859,7 @@ export class AgentBrowserService implements IAgentBrowserService {
           // Use proper type guard to validate workspace matching
           const hasMatchingWorkspace = splitTab.childTabs.some((child: TabItem) => {
             if (child.type !== TabType.WIKI_EMBED) return false;
-            const wikiEmbedChild = child;
-            return !workspaceId || wikiEmbedChild.workspaceId === workspaceId;
+            return child.peerId === undefined && (!workspaceId || child.workspaceId === workspaceId);
           });
 
           if (hasMatchingWorkspace) {
@@ -891,6 +926,7 @@ export class AgentBrowserService implements IAgentBrowserService {
             type: TabType.WIKI_EMBED,
             title: workspace.name || 'Wiki',
             workspaceId: workspace.id,
+            conversationId: agent.id,
             state: TabState.ACTIVE,
             isPinned: false,
             createdAt: timestamp,
@@ -904,7 +940,7 @@ export class AgentBrowserService implements IAgentBrowserService {
       const splitViewTab: ISplitViewTab = {
         id: nanoid(),
         type: TabType.SPLIT_VIEW,
-        title: 'Split View', // This will be translated by i18n in the frontend
+        title: splitTitle(childTabs),
         childTabs,
         splitRatio: 50,
         state: TabState.ACTIVE,

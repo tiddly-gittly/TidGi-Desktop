@@ -63,17 +63,17 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@memeloop/ai-sdk':
-        specifier: 0.1.1
-        version: 0.1.1(memeloop@0.10.1)(supports-color@10.2.2)
+        specifier: 0.2.0
+        version: 0.2.0(memeloop@0.11.0)(supports-color@10.2.2)
       '@memeloop/libp2p':
-        specifier: 0.6.4
-        version: 0.6.4(memeloop@0.10.1)
+        specifier: 0.6.5
+        version: 0.6.5(memeloop@0.11.0)
       '@memeloop/react-ui':
-        specifier: 0.7.3
-        version: 0.7.3(bc18ef3786e32c4bcd269410a7519f28)
+        specifier: 0.8.0
+        version: 0.8.0(2f1724b5fbaa60e44370f5a305752e3e)
       '@memeloop/tiddlywiki':
-        specifier: 0.4.1
-        version: 0.4.1(memeloop@0.10.1)(tiddlywiki@5.4.1)
+        specifier: 0.5.0
+        version: 0.5.0(memeloop@0.11.0)(tiddlywiki@5.4.1)
       '@modelcontextprotocol/sdk':
         specifier: ^1.29.0
         version: 1.29.0(supports-color@10.2.2)(zod@4.4.3)
@@ -222,8 +222,8 @@ importers:
         specifier: ^5.3.7
         version: 5.3.7(@mui/material@9.2.0(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@types/react@19.2.17)(react@19.2.8)
       memeloop:
-        specifier: 0.10.1
-        version: 0.10.1
+        specifier: 0.11.0
+        version: 0.11.0
       menubar:
         specifier: 9.5.2
         version: 9.5.2(electron@43.2.0(supports-color@10.2.2))
@@ -311,9 +311,6 @@ importers:
       typeorm:
         specifier: ^1.1.0
         version: 1.1.0(babel-plugin-macros@3.1.0)(better-sqlite3@13.0.1)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.40)(@types/node@26.1.1)(typescript@6.0.3))
-      v8-compile-cache-lib:
-        specifier: ^3.0.1
-        version: 3.0.1
       winston:
         specifier: 3.19.0
         version: 3.19.0
@@ -469,8 +466,8 @@ importers:
         specifier: ^29.1.1
         version: 29.1.1(@noble/hashes@2.2.0)
       memeloop-cli:
-        specifier: 0.9.1
-        version: 0.9.1(supports-color@10.2.2)(yauzl@2.10.0)
+        specifier: 0.10.0
+        version: 0.10.0(supports-color@10.2.2)(yauzl@2.10.0)
       memory-fs:
         specifier: ^0.5.0
         version: 0.5.0
@@ -2012,20 +2009,6 @@ packages:
   '@gar/promisify@1.1.3':
     resolution: {integrity: sha512-k2Ty1JcVojjJFwrg/ThKi2ujJ7XNLYaFGNB/bWT9wGR+oSMJHMa5w+CUq6p/pVrKeNNgA7pCqEcjSnHVoqJQFw==}
 
-  '@grpc/grpc-js@1.14.7':
-    resolution: {integrity: sha512-W4W/fcBMGRVtG6dW2c7cw2mnpS3hvbBd+oQXjh2iYFTZDk1JJmcNqkM5KSaPubQpamlUUurrlb7G1s9NJeERmQ==}
-    engines: {node: '>=12.10.0'}
-
-  '@grpc/proto-loader@0.7.15':
-    resolution: {integrity: sha512-tMXdRCfYVixjuFK+Hk0Q1s38gV9zDiDJfWL3h1rv4Qc39oILCu1TRTDt7+fGUI8K4G1Fj125Hx/ru3azECWTyQ==}
-    engines: {node: '>=6'}
-    hasBin: true
-
-  '@grpc/proto-loader@0.8.1':
-    resolution: {integrity: sha512-wtF6h+DY6M3YaDBPAmvuuA6jV8Sif9MjtOI5euKFWRgCDl5PeDpPsHR9u2l6St5ceY8AZgoNDww5+HvEsXFsGg==}
-    engines: {node: '>=6'}
-    hasBin: true
-
   '@hono/node-server@1.19.14':
     resolution: {integrity: sha512-GwtvgtXxnWsucXvbQXkRgqksiH2Qed37H9xHZocE5sA3N8O8O8/8FA3uclQXxXVzc9XBZuEOMK7+r02FmSpHtw==}
     engines: {node: '>=18.14.1'}
@@ -2227,9 +2210,6 @@ packages:
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
 
-  '@js-sdsl/ordered-map@4.4.2':
-    resolution: {integrity: sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw==}
-
   '@leichtgewicht/ip-codec@2.0.5':
     resolution: {integrity: sha512-Vo+PSpZG2/fmgmiNzYK9qWRh8h/CHrwD0mo1h1DzL4yzHNSfWYujGTYsWGreD000gcgmZ7K4Ys6Tx9TxtsKdDw==}
 
@@ -2314,18 +2294,18 @@ packages:
       '@agentclientprotocol/codex-acp':
         optional: true
 
-  '@memeloop/ai-sdk@0.1.1':
-    resolution: {integrity: sha512-W/q5eRtHmB7yFvnO0Wym8IcOfeqfCe0vWr6w249x510j19ykv+vEMg840ng/FPfC/u2kvhoVx2bZQ/WtlD7CaA==}
+  '@memeloop/ai-sdk@0.2.0':
+    resolution: {integrity: sha512-efwYGHKtGefJntrGZ0nERnZYtrPj9XaUgDrFnRLJpv7Du1HfeOwtVJ0OMZvdrQRXRGdpMaDVZ2AJNkmPLqc56w==}
     peerDependencies:
-      memeloop: ^0.10.1
+      memeloop: ^0.11.0
 
-  '@memeloop/libp2p@0.6.4':
-    resolution: {integrity: sha512-w9shcI9ULpwvTGQ1Xf9bObuxAVjRA7wflZnDPR3U1Viau/KrTA7nEnN/rZirp2TYjs1xjJYVSz1fgHilVdDfDg==}
+  '@memeloop/libp2p@0.6.5':
+    resolution: {integrity: sha512-bl+/zo7iUeBfUd64x4c1Uk/DsCV68AUt7Blezttl3xVV481WenKgvG0SUR+YrKVKkhZvaYG/U+vMjrgCNrHErw==}
     peerDependencies:
-      memeloop: ^0.7.0 || ^0.8.0 || ^0.9.0 || ^0.10.0
+      memeloop: ^0.7.0 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0
 
-  '@memeloop/react-ui@0.7.3':
-    resolution: {integrity: sha512-acxZtw/WA7oTTsta0qfcg4vLl31tQ6shgajUZCEOIYu2P1HSFKdBUj28vihQldrzKYMwe5GK2kvPwuUbKBJtDA==}
+  '@memeloop/react-ui@0.8.0':
+    resolution: {integrity: sha512-zcWgr1LDXc1DKla1b5mhtw7gFIFTj62bUJU+0WohsBbobUgzZOV7lYY6TlW6rsNKIrVWkLF2QR9WrllZKKaBtQ==}
     peerDependencies:
       '@assistant-ui/react': ^0.15.16
       '@emotion/react': '>=11.0.0 <12.0.0'
@@ -2337,7 +2317,7 @@ packages:
       '@rjsf/utils': '>=6.0.0'
       '@rjsf/validator-ajv8': '>=6.0.0'
       material-ui-cron: '>=2.0.0'
-      memeloop: ^0.8.0 || ^0.9.0 || ^0.10.0
+      memeloop: ^0.11.0
       react: '>=18.0.0'
       react-dom: '>=18.0.0'
       react-native: '>=0.78.0'
@@ -2363,10 +2343,10 @@ packages:
       react-native-paper:
         optional: true
 
-  '@memeloop/tiddlywiki@0.4.1':
-    resolution: {integrity: sha512-1r05PDaVpZ6GP1Ly8lhro3TeGHkCmC1Nsrso0GS72rwgvBqsIwor5MGVKxgbDd8NCUO8g2BJrztOjOWz8CONWw==}
+  '@memeloop/tiddlywiki@0.5.0':
+    resolution: {integrity: sha512-zuYq2bFcsznFSf2x/DJKjA5/3zuS74zlY7l9QQcicwxDiIDnmYXX6DaAqcWmC30959q47MEkCXOBqO2uCZ37Nw==}
     peerDependencies:
-      memeloop: ^0.10.1
+      memeloop: ^0.11.0
       tiddlywiki: ^5.3.8
     peerDependenciesMeta:
       tiddlywiki:
@@ -2831,33 +2811,6 @@ packages:
 
   '@popperjs/core@2.11.8':
     resolution: {integrity: sha512-P1st0aksCrn9sGZhp8GMYwBnQsbvAWsZAX44oXNNvLHGqAOcoVxmjZiohstwQ7SqKnbR47akdNi+uleWD8+g6A==}
-
-  '@protobufjs/aspromise@1.1.2':
-    resolution: {integrity: sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==}
-
-  '@protobufjs/base64@1.1.2':
-    resolution: {integrity: sha512-AZkcAA5vnN/v4PDqKyMR5lx7hZttPDgClv83E//FMNhR2TMcLUhfRUBHCmSl0oi9zMgDDqRUJkSxO3wm85+XLg==}
-
-  '@protobufjs/codegen@2.0.5':
-    resolution: {integrity: sha512-zgXFLzW3Ap33e6d0Wlj4MGIm6Ce8O89n/apUaGNB/jx+hw+ruWEp7EwGUshdLKVRCxZW12fp9r40E1mQrf/34g==}
-
-  '@protobufjs/eventemitter@1.1.1':
-    resolution: {integrity: sha512-vW1GmwMZNnL+gMRaovlh9yZX74kc+TTU3FObkkurpMaRtBfLP3ldjS9KQWlwZgraRE0+dheEEoAxdzcJQ8eXZg==}
-
-  '@protobufjs/fetch@1.1.1':
-    resolution: {integrity: sha512-GpptLrs57adMSuHi3VNj0mAF8dwh36LMaYF6XyJ6JMWlVsc+t42tm1HSEDmOs3A8fC9yyeisgLhsTVQokOZ0zw==}
-
-  '@protobufjs/float@1.0.2':
-    resolution: {integrity: sha512-Ddb+kVXlXst9d+R9PfTIxh1EdNkgoRe5tOX6t01f1lYWOvJnSPDBlG241QLzcyPdoNTsblLUdujGSE4RzrTZGQ==}
-
-  '@protobufjs/path@1.1.2':
-    resolution: {integrity: sha512-6JOcJ5Tm08dOHAbdR3GrvP+yUUfkjG5ePsHYczMFLq3ZmMkAD98cDgcT2iA1lJ9NVwFd4tH/iSSoe44YWkltEA==}
-
-  '@protobufjs/pool@1.1.0':
-    resolution: {integrity: sha512-0kELaGSIDBKvcgS4zkjz1PeddatrjYcmMWOlAuAPwAeccUrPHdUqo/J6LiymHHEiJT5NrF1UVwxY14f+fy4WQw==}
-
-  '@protobufjs/utf8@1.1.2':
-    resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
   '@puppeteer/browsers@3.3.0':
     resolution: {integrity: sha512-ZiOVHQ5KmsinwZJMwRc/a3xsGHbi9dRuAyf2gq4i9J5vRaI4r7SSIaJUniF1JVClG+qNoVdtBBWfL08N9Oib6g==}
@@ -5195,10 +5148,6 @@ packages:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
 
-  cockatiel@3.2.1:
-    resolution: {integrity: sha512-gfrHV6ZPkquExvMh9IOkKsBzNDk6sDuZ6DdBGUBkvFnTCqCxzpuq48RySgP0AnaqQkw2zynOFj9yly6T1Q2G5Q==}
-    engines: {node: '>=16'}
-
   code-excerpt@4.0.0:
     resolution: {integrity: sha512-xxodCmBen3iy2i0WtAK8FlFNrRzjUqjRsMfho58xT/wvZU1YTM3fCnRjcy1gJPMepaRlgm/0e6w8SpWHpn3/cA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
@@ -6043,10 +5992,6 @@ packages:
   etag@1.8.1:
     resolution: {integrity: sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==}
     engines: {node: '>= 0.6'}
-
-  etcd3@1.1.2:
-    resolution: {integrity: sha512-YIampCz1/OmrVo/tR3QltAVUtYCQQOSFoqmHKKeoHbalm+WdXe3l4rhLIylklu8EzR/I3PBiOF4dC847dDskKg==}
-    engines: {node: '>=16'}
 
   eventemitter3@5.0.4:
     resolution: {integrity: sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw==}
@@ -7304,9 +7249,6 @@ packages:
   lodash._getnative@3.9.1:
     resolution: {integrity: sha512-RrL9VxMEPyDMHOd9uFbvMe8X55X16/cGM5IgOKgRElQZutpX89iS6vwl64duTV1/16w5JY7tuFNXqoekmh1EmA==}
 
-  lodash.camelcase@4.3.0:
-    resolution: {integrity: sha512-TwuEnCnxbc3rAvhf/LbG7tJUDzhqXyFnv3dtzLOPgCG/hODL7WFnsbwktkD7yUV0RrreP/l1PALq/YSg6VvjlA==}
-
   lodash.clonedeep@4.5.0:
     resolution: {integrity: sha512-H5ZhCF25riFd9uB5UCkVKo61m3S/xZk1x4wA6yp/L3RFP6Z/eHH1ymQcGLo7J3GMPfm0V/7m1tryHuGVxpqEBQ==}
 
@@ -7364,9 +7306,6 @@ packages:
   logform@2.7.0:
     resolution: {integrity: sha512-TFYA4jnP7PVbmlBIfhlSe+WKxs9dklXMTEGcBCIvLhE/Tn3H6Gk1norupVW7m5Cnd4bLcr08AytbyV/xj7f/kQ==}
     engines: {node: '>= 12.0.0'}
-
-  long@5.3.2:
-    resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
 
   loose-envify@1.4.0:
     resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
@@ -7501,13 +7440,13 @@ packages:
     resolution: {integrity: sha512-aisnrDP4GNe06UcKFnV5bfMNPBUw4jsLGaWwWfnH3v02GnBuXX2MCVn5RbrWo0j3pczUilYblq7fQ7Nw2t5XKw==}
     engines: {node: '>= 0.8'}
 
-  memeloop-cli@0.9.1:
-    resolution: {integrity: sha512-7w4p8X+XDr1+iyOKFQu+OgvqUFc1nbxS0LQRSmKMEVPsLICr3y17IwZrBeGYncj5m3LywXRMkrH9YPMOvZeHog==}
+  memeloop-cli@0.10.0:
+    resolution: {integrity: sha512-dC+UIUe7xy1LjKWCv5nnjUs8lHmjgnijOwj00Zb0JPbGdtjOZz3aE9y7/a3Urx+3erCIMlRbSU/gzCB7rrlvvg==}
     engines: {node: '>=24'}
     hasBin: true
 
-  memeloop@0.10.1:
-    resolution: {integrity: sha512-kKGvOqJpX5pi6OHO4nPoS3X1kuTOKhE/sNZ+g6YjdGYx78YG1TOg1G+w7RAd2dO4wfn4u6KvqUGteGutSRuVDQ==}
+  memeloop@0.11.0:
+    resolution: {integrity: sha512-qO0nJ/jrNr5rdr6eVpzfxya0Bws4Xr617hQKgGOIFzkCrwwCOWIvP4EFjDcVhOVaRO2VPd+D+vH7MI0QfHNQ5g==}
 
   memize@2.1.1:
     resolution: {integrity: sha512-8Nl+i9S5D6KXnruM03Jgjb+LwSupvR13WBr4hJegaaEyobvowCVupi79y2WSiWvO1mzBWxPwEYE5feCe8vyA5w==}
@@ -8275,10 +8214,6 @@ packages:
 
   property-expr@2.0.6:
     resolution: {integrity: sha512-SVtmxhRE/CGkn3eZY1T6pC8Nln6Fr/lu1mKSgRud0eC73whjGfoAogbn78LkD8aFL0zz3bAFerKSnOl7NlErBA==}
-
-  protobufjs@7.6.6:
-    resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
-    engines: {node: '>=12.0.0'}
 
   protocol-buffers-schema@3.6.1:
     resolution: {integrity: sha512-VG2K63Igkiv9p76tk1lilczEK1cT+kCjKtkdhw1dQZV3k3IXJbd3o6Ho8b9zJZaHSnT2hKe4I+ObmX9w6m5SmQ==}
@@ -11856,25 +11791,6 @@ snapshots:
 
   '@gar/promisify@1.1.3': {}
 
-  '@grpc/grpc-js@1.14.7':
-    dependencies:
-      '@grpc/proto-loader': 0.8.1
-      '@js-sdsl/ordered-map': 4.4.2
-
-  '@grpc/proto-loader@0.7.15':
-    dependencies:
-      lodash.camelcase: 4.3.0
-      long: 5.3.2
-      protobufjs: 7.6.6
-      yargs: 17.7.2
-
-  '@grpc/proto-loader@0.8.1':
-    dependencies:
-      lodash.camelcase: 4.3.0
-      long: 5.3.2
-      protobufjs: 7.6.6
-      yargs: 17.7.2
-
   '@hono/node-server@1.19.14(hono@4.12.23)':
     dependencies:
       hono: 4.12.23
@@ -12198,8 +12114,6 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.4.10
 
-  '@js-sdsl/ordered-map@4.4.2': {}
-
   '@leichtgewicht/ip-codec@2.0.5': {}
 
   '@libp2p/bootstrap@12.0.29':
@@ -12460,7 +12374,7 @@ snapshots:
       - '@modelcontextprotocol/server'
       - zod
 
-  '@memeloop/ai-sdk@0.1.1(memeloop@0.10.1)(supports-color@10.2.2)':
+  '@memeloop/ai-sdk@0.2.0(memeloop@0.11.0)(supports-color@10.2.2)':
     dependencies:
       '@ai-sdk/anthropic': 4.0.129(zod@4.6.7)
       '@ai-sdk/azure': 4.0.153(zod@4.6.7)
@@ -12476,14 +12390,14 @@ snapshots:
       '@ai-sdk/togetherai': 3.0.115(zod@4.6.7)
       '@ai-sdk/xai': 5.0.70(zod@4.6.7)
       ai: 7.1.23(zod@4.6.7)
-      memeloop: 0.10.1
+      memeloop: 0.11.0
       ollama-ai-provider-v2: 4.1.0(ai@7.1.23(zod@4.6.7))(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - livekit-client
       - supports-color
 
-  '@memeloop/libp2p@0.6.4(memeloop@0.10.1)':
+  '@memeloop/libp2p@0.6.5(memeloop@0.11.0)':
     dependencies:
       '@chainsafe/libp2p-noise': 17.0.0
       '@chainsafe/libp2p-yamux': 8.0.1
@@ -12503,13 +12417,13 @@ snapshots:
       '@multiformats/multiaddr-matcher': 3.0.2
       '@noble/hashes': 2.2.0
       libp2p: 3.3.8
-      memeloop: 0.10.1
+      memeloop: 0.11.0
       uint8arrays: 6.1.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@memeloop/react-ui@0.7.3(bc18ef3786e32c4bcd269410a7519f28)':
+  '@memeloop/react-ui@0.8.0(2f1724b5fbaa60e44370f5a305752e3e)':
     dependencies:
       '@assistant-ui/react': 0.15.16(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(immer@11.1.15)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.6.0(react@19.2.8))
       '@emotion/react': 11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2)
@@ -12517,7 +12431,7 @@ snapshots:
       '@mui/icons-material': 9.2.0(@mui/material@9.2.0(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@types/react@19.2.17)(react@19.2.8)
       '@mui/material': 9.2.0(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react@19.2.8)(supports-color@10.2.2))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       markdown-to-jsx: 9.8.2(react@19.2.8)
-      memeloop: 0.10.1
+      memeloop: 0.11.0
       morphdom: 2.7.7
       react: 19.2.8
     optionalDependencies:
@@ -12531,11 +12445,11 @@ snapshots:
       - solid-js
       - vue
 
-  '@memeloop/tiddlywiki@0.4.1(memeloop@0.10.1)(tiddlywiki@5.4.1)':
+  '@memeloop/tiddlywiki@0.5.0(memeloop@0.11.0)(tiddlywiki@5.4.1)':
     dependencies:
       '@noble/hashes': 2.2.0
       ajv: 8.20.0
-      memeloop: 0.10.1
+      memeloop: 0.11.0
     optionalDependencies:
       tiddlywiki: 5.4.1
 
@@ -12921,26 +12835,6 @@ snapshots:
   '@polka/url@1.0.0-next.29': {}
 
   '@popperjs/core@2.11.8': {}
-
-  '@protobufjs/aspromise@1.1.2': {}
-
-  '@protobufjs/base64@1.1.2': {}
-
-  '@protobufjs/codegen@2.0.5': {}
-
-  '@protobufjs/eventemitter@1.1.1': {}
-
-  '@protobufjs/fetch@1.1.1':
-    dependencies:
-      '@protobufjs/aspromise': 1.1.2
-
-  '@protobufjs/float@1.0.2': {}
-
-  '@protobufjs/path@1.1.2': {}
-
-  '@protobufjs/pool@1.1.0': {}
-
-  '@protobufjs/utf8@1.1.2': {}
 
   '@puppeteer/browsers@3.3.0(proxy-agent@8.0.3(supports-color@10.2.2))(yauzl@2.10.0)':
     dependencies:
@@ -15294,8 +15188,6 @@ snapshots:
 
   clsx@2.1.1: {}
 
-  cockatiel@3.2.1: {}
-
   code-excerpt@4.0.0:
     dependencies:
       convert-to-spaces: 2.0.1
@@ -16425,13 +16317,6 @@ snapshots:
   esutils@2.0.3: {}
 
   etag@1.8.1: {}
-
-  etcd3@1.1.2:
-    dependencies:
-      '@grpc/grpc-js': 1.14.7
-      '@grpc/proto-loader': 0.7.15
-      bignumber.js: 9.3.1
-      cockatiel: 3.2.1
 
   eventemitter3@5.0.4: {}
 
@@ -17905,8 +17790,6 @@ snapshots:
 
   lodash._getnative@3.9.1: {}
 
-  lodash.camelcase@4.3.0: {}
-
   lodash.clonedeep@4.5.0: {}
 
   lodash.debounce@4.0.8: {}
@@ -17966,8 +17849,6 @@ snapshots:
       ms: 2.1.3
       safe-stable-stringify: 2.5.0
       triple-beam: 1.4.1
-
-  long@5.3.2: {}
 
   loose-envify@1.4.0:
     dependencies:
@@ -18099,23 +17980,22 @@ snapshots:
 
   media-typer@1.1.0: {}
 
-  memeloop-cli@0.9.1(supports-color@10.2.2)(yauzl@2.10.0):
+  memeloop-cli@0.10.0(supports-color@10.2.2)(yauzl@2.10.0):
     dependencies:
       '@memeloop/acp': 0.1.0(zod@4.6.7)
-      '@memeloop/ai-sdk': 0.1.1(memeloop@0.10.1)(supports-color@10.2.2)
-      '@memeloop/libp2p': 0.6.4(memeloop@0.10.1)
-      '@memeloop/tiddlywiki': 0.4.1(memeloop@0.10.1)(tiddlywiki@5.4.1)
+      '@memeloop/ai-sdk': 0.2.0(memeloop@0.11.0)(supports-color@10.2.2)
+      '@memeloop/libp2p': 0.6.5(memeloop@0.11.0)
+      '@memeloop/tiddlywiki': 0.5.0(memeloop@0.11.0)(tiddlywiki@5.4.1)
       '@types/node': 22.19.20
       '@types/react': 18.3.33
       better-sqlite3: 13.0.1
       commander: 12.1.0
       croner: 9.1.0
-      etcd3: 1.1.2
       ink: 5.2.1(@types/react@18.3.33)(react@18.3.1)
       ink-spinner: 5.0.0(ink@5.2.1(@types/react@18.3.33)(react@18.3.1))(react@18.3.1)
       ink-text-input: 6.0.0(ink@5.2.1(@types/react@18.3.33)(react@18.3.1))(react@18.3.1)
       js-yaml: 4.3.3
-      memeloop: 0.10.1
+      memeloop: 0.11.0
       proxy-agent: 8.0.3(supports-color@10.2.2)
       puppeteer: 25.19.0(proxy-agent@8.0.3(supports-color@10.2.2))(yauzl@2.10.0)
       react: 18.3.1
@@ -18136,7 +18016,7 @@ snapshots:
       - utf-8-validate
       - yauzl
 
-  memeloop@0.10.1:
+  memeloop@0.11.0:
     dependencies:
       '@types/json-schema': 7.0.15
       acorn: 8.17.0
@@ -18898,20 +18778,6 @@ snapshots:
       react-is: 16.13.1
 
   property-expr@2.0.6: {}
-
-  protobufjs@7.6.6:
-    dependencies:
-      '@protobufjs/aspromise': 1.1.2
-      '@protobufjs/base64': 1.1.2
-      '@protobufjs/codegen': 2.0.5
-      '@protobufjs/eventemitter': 1.1.1
-      '@protobufjs/fetch': 1.1.1
-      '@protobufjs/float': 1.0.2
-      '@protobufjs/path': 1.1.2
-      '@protobufjs/pool': 1.1.0
-      '@protobufjs/utf8': 1.1.2
-      '@types/node': 26.1.1
-      long: 5.3.2
 
   protocol-buffers-schema@3.6.1: {}
 

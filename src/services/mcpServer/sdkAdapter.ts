@@ -26,6 +26,10 @@ function createMcpServerWithTools(): McpServer {
       async (parameters: unknown) => {
         const { callTool } = await import('./tools');
         const result = await callTool(tool.name, parameters as ToolInput);
+        // Only screenshots may supply image content. Evaluated values and snapshots are always text.
+        if (tool.name === 'ui-screenshot') {
+          return { content: [result as { type: 'image'; mimeType: 'image/png'; data: string }] };
+        }
         return {
           content: [{ type: 'text' as const, text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }],
         };

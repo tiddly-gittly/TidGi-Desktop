@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { TabState, TabType } from '../../types/tab';
-import { activateAgentWorkspace, beginExplicitAgentNavigation, prepareAgentWorkspaceActivation } from '../agentWorkspaceActivation';
+import { type IChatTab, type ISplitViewTab, TabState, TabType } from '../../types/tab';
+import { activateAgentWorkspace, beginExplicitAgentNavigation, initialChatWiki, prepareAgentWorkspaceActivation } from '../agentWorkspaceActivation';
 const state = vi.hoisted(() => ({ tabs: [] as unknown[], activeTabId: 'old', addTab: vi.fn(), setActiveTab: vi.fn() }));
 vi.mock('../../store/tabStore', () => ({ useTabStore: { getState: () => state } }));
 const get = vi.fn();
@@ -21,6 +21,25 @@ beforeEach(() => {
   });
 });
 describe('Agent workspace default activation', () => {
+  it('uses only the Wiki beside the initial selection, not a different split, edited turn or ordinary chat', () => {
+    const base = { title: '', state: TabState.ACTIVE, isPinned: false, createdAt: 0, updatedAt: 0 };
+    const chat: IChatTab = { ...base, id: 'chat', type: TabType.CHAT, initialMessage: 'selection' };
+    const split: ISplitViewTab = {
+      ...base,
+      id: 'split',
+      type: TabType.SPLIT_VIEW,
+      childTabs: [chat, { ...base, id: 'wiki', type: TabType.WIKI_EMBED, workspaceId: 'source' }],
+      splitRatio: 50,
+    };
+    expect(initialChatWiki(chat, [split])).toBe('source');
+    for (const address of [{ peerId: 'remote' }, { conversationId: 'view-only' }, { workspaceId: 'default' }]) {
+      const wiki = { ...base, id: 'wiki', type: TabType.WIKI_EMBED as const, workspaceId: 'source', ...address };
+      expect(initialChatWiki(chat, [{ ...split, childTabs: [chat, wiki] }])).toBeUndefined();
+    }
+    expect(initialChatWiki({ ...chat, id: 'other' }, [split])).toBeUndefined();
+    expect(initialChatWiki({ ...chat, initialMessage: undefined }, [split])).toBeUndefined();
+    expect(initialChatWiki({ ...chat, initialEditSource: { conversationId: 'c', messageId: 'm', draftRevision: 1 } }, [split])).toBeUndefined();
+  });
   it('opens an existing conversation by id and readable title', async () => {
     await activateAgentWorkspace();
     expect(state.addTab).toHaveBeenCalledWith(TabType.CHAT, { state: TabState.INACTIVE, agentId: 'preferred', agentDefId: 'assistant', title: 'Readable title' });

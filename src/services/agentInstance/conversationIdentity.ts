@@ -1,7 +1,7 @@
 import { withAgentTransaction } from '@services/database/agentTransaction';
 import { AgentInstanceEntity } from '@services/database/schema/agent';
 import { ConversationMetadataFieldEntity } from '@services/database/schema/conversationEvent';
-import type { ConversationEvent, ConversationEventDraft } from 'memeloop';
+import type { ConversationEvent, ConversationEventDraft, ConversationMeta } from 'memeloop';
 import { isConversationDisabledTools } from 'memeloop/conversation';
 import { type DataSource, type EntityManager, In } from 'typeorm';
 import { appendLocalConversationEventsInTransaction } from './conversationEventStore';
@@ -90,6 +90,7 @@ export function changedConversationIdentities(events: readonly ConversationEvent
   const ids = new Set<string>();
   for (const event of events) {
     if (event.kind !== 'metadataPatch') continue;
+    // Location-only changes have dedicated observers and do not invalidate tabs or the message timeline.
     const { title, shortName, avatar, definitionId, executionPeerId, disabledTools, instanceDelta, lifecycle } = event.patch;
     if ([title, shortName, avatar, definitionId, executionPeerId, disabledTools, instanceDelta, lifecycle].some(value => value !== undefined)) ids.add(event.conversationId);
   }
@@ -99,12 +100,15 @@ export function changedConversationIdentities(events: readonly ConversationEvent
 /** Read projected metadata winners without loading the event history. */
 export async function hydrateConversationIdentity(dataSource: DataSource | EntityManager, conversationId: string) {
   const fields = await dataSource.getRepository(ConversationMetadataFieldEntity).find({
-    where: { conversationId, field: In(['shortName', 'executionPeerId', 'disabledTools']) },
+    where: { conversationId, field: In(['shortName', 'executionPeerId', 'disabledTools', 'folder', 'wiki', 'resources']) },
   });
-  const result: { shortName?: string; executionPeerId?: string; disabledTools?: string[] } = {};
+  const result: Pick<ConversationMeta, 'shortName' | 'executionPeerId' | 'disabledTools' | 'folder' | 'wiki' | 'resources'> = {};
   for (const field of fields) {
     const value: unknown = JSON.parse(field.valueJson);
     if (field.field === 'disabledTools' && isConversationDisabledTools(value)) result.disabledTools = value;
+    if (field.field === 'folder') result.folder = value as ConversationMeta['folder'];
+    if (field.field === 'wiki') result.wiki = value as ConversationMeta['wiki'];
+    if (field.field === 'resources') result.resources = value as ConversationMeta['resources'];
     if (typeof value === 'string' && (field.field === 'shortName' || field.field === 'executionPeerId')) result[field.field] = value;
   }
   return result;

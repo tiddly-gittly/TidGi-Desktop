@@ -7,3 +7,7 @@
 const isTestProtocol = process.env.NODE_ENV === 'test' || process.env.TIDGI_TEST_SCENARIO !== undefined;
 
 export const TIDGI_PROTOCOL_SCHEME = isTestProtocol ? 'tidgi-test' : 'tidgi';
+
+// TiddlyWeb registers its browser sync adaptor only for protocols starting with
+// "http". Carry its HTTP routes over paired RPC, without opening a listening port.
+export const WIKI_RPC_SCHEME = 'http+tidgi-wiki';

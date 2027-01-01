@@ -85,12 +85,46 @@ interface ActiveRun {
   runId: string;
   target: RemoteAgentExecutionTarget;
   state: MemeLoopRunStatus['state'];
+  startedAt: number;
+  progress?: { phase: 'waiting' | 'generating' | 'tool'; outputTokens?: number };
+}
+
+// The local IPC and installed Core may predate the optional wire projection.
+// Only copy the fields the renderer can display, never the provider payload.
+function readProgress(status: MemeLoopRunStatus): ActiveRun['progress'] {
+  if (status.state !== 'running' || !('progress' in status)) return;
+  const value = status.progress;
+  if (!value || typeof value !== 'object' || !('phase' in value)) return;
+  const { phase } = value;
+  if (phase !== 'waiting' && phase !== 'generating' && phase !== 'tool') return;
+  const count = 'outputTokens' in value ? value.outputTokens : undefined;
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? { phase, outputTokens: count } : { phase };
+}
+
+function remoteRunReader(client: AgentDeviceRpcClient, runId: string, signal: AbortSignal) {
+  // Old peers reject unknown request keys. Probe only on the first read,
+  // then use the legacy request for the rest of this run if necessary.
+  const request = { runId, includeProgress: true as const };
+  let mode: 'probe' | 'progress' | 'legacy' = 'probe';
+  return async () => {
+    if (mode !== 'legacy') {
+      try {
+        const response = await client.getRunStatus(request);
+        mode = 'progress';
+        return response.status ?? undefined;
+      } catch (error) {
+        if (mode !== 'probe' || signal.aborted || (error instanceof Error && error.message.includes('Invalid Agent device RPC response'))) throw error;
+        mode = 'legacy';
+      }
+    }
+    return (await client.getRunStatus({ runId })).status ?? undefined;
+  };
 }
 
 // Concurrent sends are admitted independently. Never let a later queued
 // draft replace the run addressed by the conversation's stop button.
-function currentRun(activeRuns: Map<string, ActiveRun>, request: RemoteAgentCancelRequest) {
-  const candidates = [...activeRuns.values()].filter(run => run.conversationId === request.provenance.conversationId && targetsEqual(run.target, request.target));
+function currentRun(activeRuns: Map<string, ActiveRun>, conversationId: string, target: RemoteAgentExecutionTarget) {
+  const candidates = [...activeRuns.values()].filter(run => run.conversationId === conversationId && targetsEqual(run.target, target));
   return candidates.find(run => run.state === 'running') ?? candidates[0];
 }
 
@@ -116,7 +150,7 @@ export function createDesktopFileAttachmentSource(file: File): AgentAttachmentIn
 export function createDesktopAgentExecutionCoordinator(
   localPeerId: string,
   options: DesktopAgentExecutionCoordinatorFactoryOptions = {},
-): RemoteAgentExecutionCoordinator {
+) {
   const services = options.services ?? browserServices();
   const createId = options.createId ?? createSecureBrowserUuid;
   const pollIntervalMs = options.pollIntervalMs ?? AGENT_RUN_POLL_INTERVAL_MS;
@@ -207,7 +241,7 @@ export function createDesktopAgentExecutionCoordinator(
             callOptions.onRunAccepted?.();
             return notifyRunAccepted(options, request.provenance, handle, services);
           },
-          load: async () => (await client.getRunStatus({ runId: handle.runId })).status ?? undefined,
+          load: remoteRunReader(client, handle.runId, callOptions.signal),
           pollIntervalMs,
           signal: callOptions.signal,
           target,
@@ -276,7 +310,7 @@ export function createDesktopAgentExecutionCoordinator(
         activeRuns,
         conversationId: request.provenance.conversationId,
         handle,
-        load: async () => (await client.getRunStatus({ runId: handle.runId })).status ?? undefined,
+        load: remoteRunReader(client, handle.runId, callOptions.signal),
         pollIntervalMs,
         signal: callOptions.signal,
         target,
@@ -318,7 +352,7 @@ export function createDesktopAgentExecutionCoordinator(
         activeRuns,
         conversationId: request.provenance.conversationId,
         handle,
-        load: async () => (await client.getRunStatus({ runId: handle.runId })).status ?? undefined,
+        load: remoteRunReader(client, handle.runId, callOptions.signal),
         pollIntervalMs,
         signal: callOptions.signal,
         target,
@@ -363,7 +397,7 @@ export function createDesktopAgentExecutionCoordinator(
   const cancelRemote = async (request: RemoteAgentCancelRequest, callOptions: RemoteAgentExecutionCallOptions) => {
     if (request.target.kind !== 'remote') throw new RemoteAgentExecutionError('INVALID_TARGET', false);
     const target = request.target;
-    const active = currentRun(activeRuns, request);
+    const active = currentRun(activeRuns, request.provenance.conversationId, target);
     if (!active) return;
     await withRemoteOperation(services, createId, callOptions.signal, async operationId => {
       const client = remoteClient(target.peerId, operationId);
@@ -399,7 +433,14 @@ export function createDesktopAgentExecutionCoordinator(
       services.logWarning('Agent execution snapshot listener failed', { error });
     },
   };
-  return new RemoteAgentExecutionCoordinator(coordinatorOptions);
+  return Object.assign(new RemoteAgentExecutionCoordinator(coordinatorOptions), {
+    // Read the same run as Stop, without a second IPC poll or a tab-owned subscription.
+    getRunProgress(conversationId: string, target: RemoteAgentExecutionTarget) {
+      const run = currentRun(activeRuns, conversationId, target);
+      if (!run) return;
+      return { startedAt: run.startedAt, state: run.state, ...run.progress };
+    },
+  });
 }
 
 async function notifyRunAccepted(
@@ -526,7 +567,14 @@ async function waitForAcceptedRun(options: {
   signal: AbortSignal;
   target: RemoteAgentExecutionTarget;
 }): Promise<void> {
-  const active: ActiveRun = { conversationId: options.conversationId, runId: options.handle.runId, target: options.target, state: 'accepted' };
+  const active: ActiveRun = {
+    conversationId: options.conversationId,
+    runId: options.handle.runId,
+    target: options.target,
+    state: 'accepted',
+    // Do not subtract a remote wall clock from this renderer's clock.
+    startedAt: Date.now(),
+  };
   options.activeRuns.set(options.handle.requestId, active);
   const abortListener = () => {
     void options.cancelOnAbort().catch(() => undefined);
@@ -548,6 +596,7 @@ async function waitForAcceptedRun(options: {
         status.requestId !== options.handle.requestId
       ) throw new RemoteAgentExecutionError('PORT_FAILURE', false);
       active.state = status.state;
+      active.progress = readProgress(status);
       if (status.state === 'completed') return;
       if (status.state === 'failed') {
         throw createRemoteExecutionFailure('PORT_FAILURE', status.error?.retryable ?? true, status.error);
@@ -593,7 +642,7 @@ async function cancelTrackedRun(
     pollIntervalMs: number;
   },
 ): Promise<void> {
-  const active = currentRun(activeRuns, request);
+  const active = currentRun(activeRuns, request.provenance.conversationId, request.target);
   if (!active) return;
   await options.cancel(active.runId);
   await waitForTerminalCancellation(() => options.load(active.runId), callOptions.signal, options.pollIntervalMs);

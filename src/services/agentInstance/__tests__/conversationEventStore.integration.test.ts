@@ -124,6 +124,42 @@ describe('Desktop canonical conversation event store', () => {
     await dataSource.destroy();
   });
 
+  it('keeps device ownership and explicit resets when remote resource patches arrive out of order', async () => {
+    const folder = { nodeId: 'cli', path: '/home/user/repo' };
+    const wiki = { nodeId: 'desktop', workspaceId: 'project' };
+    const selected: ConversationEvent = {
+      kind: 'metadataPatch',
+      eventId: 'cli:resources',
+      conversationId: 'conversation',
+      originNodeId: 'cli',
+      timestamp: 2,
+      lamportClock: 2,
+      originSequence: 1,
+      patch: { folder, wiki },
+    };
+    await insertConversationEventsIfAbsent(dataSource, [selected]);
+    expect(await getConversationMeta(dataSource, 'desktop', 'conversation')).toMatchObject({ folder, wiki });
+    await appendLocalConversationEvent(dataSource, {
+      kind: 'metadataPatch',
+      eventId: 'desktop:clear-folder',
+      conversationId: 'conversation',
+      originNodeId: 'desktop',
+      timestamp: 4,
+      patch: { folder: null },
+    });
+    await insertConversationEventsIfAbsent(dataSource, [{ ...selected, eventId: 'cli:late', originSequence: 2, patch: { folder } }]);
+    await rebuildConversationEventProjection(dataSource, 'conversation');
+    expect(await getConversationMeta(dataSource, 'desktop', 'conversation')).toMatchObject({ folder: null, wiki });
+    await insertConversationEventsIfAbsent(dataSource, [{
+      ...selected,
+      eventId: 'cli:reset',
+      originSequence: 3,
+      lamportClock: 5,
+      patch: { wiki: null },
+    }]);
+    expect(await getConversationMeta(dataSource, 'desktop', 'conversation')).toMatchObject({ folder: null, wiki: null });
+  });
+
   it('keeps hidden synchronized receipts queryable by ID but out of UI and model pages after projection rebuild', async () => {
     const events = await appendLocalConversationEventsAtomic(dataSource, [
       {
@@ -381,6 +417,14 @@ describe('Desktop canonical conversation event store', () => {
     await appendLocalConversationEventsAtomic(dataSource, [
       {
         kind: 'message',
+        eventId: 'different-turn',
+        conversationId: 'conversation',
+        originNodeId: 'desktop',
+        timestamp: 1,
+        message: { messageId: 'different-turn', turnId: 'different-turn', role: 'user', content: 'before', parts: [{ type: 'text', text: 'before' }] },
+      },
+      {
+        kind: 'message',
         eventId: 'detail-turn',
         conversationId: 'conversation',
         originNodeId: 'desktop',
@@ -403,6 +447,8 @@ describe('Desktop canonical conversation event store', () => {
       })),
     ]);
     const repository = dataSource.getRepository(AgentInstanceMessageEntity);
+    const rpcPage = await getMessagePage(repository, 'conversation', { turnId: 'detail-turn', limit: 10, maxBytes: 65536 });
+    expect(rpcPage).toMatchObject({ hasMoreBefore: false, hasMoreAfter: false, items: Array.from({ length: 4 }, () => ({ turnId: 'detail-turn' })) });
     const tail = await getTurnDetail(repository, {
       conversationId: 'conversation',
       turnId: 'detail-turn',

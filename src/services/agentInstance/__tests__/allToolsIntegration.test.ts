@@ -259,9 +259,9 @@ describe('all tools integration', () => {
     expect(persisted.at(-1)?.content).toBe('MCP 远程代理不可用。');
   });
 
-  // ── wiki-search ────────────────────────────────────────────
+  // ── tiddler-search ─────────────────────────────────────────
 
-  it.each([testWorkspace().id, 'calendar-child'])('wiki-search: scopes results to requested workspace %s', async workspaceId => {
+  it.each([testWorkspace().id, 'calendar-child'])('tiddler-search: scopes results to requested workspace %s', async workspaceId => {
     const mainWorkspace = testWorkspace();
     const calendarWorkspace = {
       ...mainWorkspace,
@@ -274,7 +274,7 @@ describe('all tools integration', () => {
     };
     mockWorkspaceService.getWorkspacesAsList = vi.fn().mockResolvedValue([mainWorkspace, calendarWorkspace]);
     mockExternalAPIService.generatePortableLlm = vi.fn()
-      .mockReturnValueOnce(mockToolCall('wiki-search', {
+      .mockReturnValueOnce(mockToolCall('tiddler-search', {
         workspaceId,
         mode: 'filter',
         filter: '[tag[test]]',
@@ -311,7 +311,7 @@ describe('all tools integration', () => {
 
     const persisted = await getPersistedMessages();
     const toolMessage = persisted.find(message => message.role === 'tool');
-    if (!toolMessage) throw new Error('Missing persisted wiki-search result');
+    if (!toolMessage) throw new Error('Missing persisted tiddler-search result');
     const fullResult = await agentInstanceService.getAgentMessage(toolMessage.messageId);
     expect(fullResult?.content).toContain('First note body');
     expect(fullResult?.content).toContain('Second note body');
@@ -320,10 +320,10 @@ describe('all tools integration', () => {
     expect(assistant[assistant.length - 1].content).toBe('搜索完成：找到了 2 条笔记。');
   }, 30000);
 
-  it('wiki-search: reports filter parse errors instead of treating them as notes', async () => {
+  it('tiddler-search: reports filter parse errors instead of treating them as notes', async () => {
     mockExternalAPIService.generatePortableLlm = vi.fn()
       .mockReturnValueOnce(
-        mockToolCall('wiki-search', {
+        mockToolCall('tiddler-search', {
           workspaceId: testWorkspace().id,
           mode: 'filter',
           filter: '[title=Broken]',
@@ -338,15 +338,15 @@ describe('all tools integration', () => {
 
     const toolMessage = (await getPersistedMessages())
       .find(message => message.role === 'tool');
-    if (!toolMessage) throw new Error('Missing persisted wiki-search result');
+    if (!toolMessage) throw new Error('Missing persisted tiddler-search result');
     const fullResult = await agentInstanceService.getAgentMessage(toolMessage.messageId);
     expect(fullResult?.content).toContain('Invalid TiddlyWiki filter');
     expect(fullResult?.content).toContain('[title[Exact Title]]');
   }, 30000);
 
-  // ── wiki-put / wiki-read / wiki-patch / wiki-delete ─────────
+  // ── tiddler-put / tiddler-read / tiddler-patch / tiddler-delete ──
 
-  it('wiki-put: agent writes the complete tiddler with structured tags and fields', async () => {
+  it('tiddler-put: agent writes the complete tiddler with structured tags and fields', async () => {
     const testTitle = `AI-Test-${Date.now()}`;
     const testText = '这是 AI 创建的测试笔记';
     const tags = ['AI notes'];
@@ -354,7 +354,7 @@ describe('all tools integration', () => {
 
     mockExternalAPIService.generatePortableLlm = vi.fn()
       .mockReturnValueOnce(
-        mockToolCall('wiki-put', {
+        mockToolCall('tiddler-put', {
           workspaceId: testWorkspace().id,
           title: testTitle,
           text: testText,
@@ -379,13 +379,13 @@ describe('all tools integration', () => {
     expect(assistant[assistant.length - 1].content).toBe('已创建笔记。');
   }, 30000);
 
-  it('wiki-read and wiki-patch: agent reads an exact title and replaces only the requested text', async () => {
+  it('tiddler-read and tiddler-patch: agent reads an exact title and replaces only the requested text', async () => {
     const testTitle = `AI-Edit-${Date.now()}`;
     const note = { workspaceId: testWorkspace().id, title: testTitle };
     const text = '正文：更新前内容';
     const generate = vi.fn<IExternalAPIService['generatePortableLlm']>()
-      .mockReturnValueOnce(mockToolCall('wiki-read', note))
-      .mockReturnValueOnce(mockToolCall('wiki-patch', { ...note, oldString: '更新前', newString: '更新后' }))
+      .mockReturnValueOnce(mockToolCall('tiddler-read', note))
+      .mockReturnValueOnce(mockToolCall('tiddler-patch', { ...note, oldString: '更新前', newString: '更新后' }))
       .mockReturnValueOnce(mockChunk('已更新。'));
     mockExternalAPIService.generatePortableLlm = generate;
     mockWikiService.wikiOperationInServer = vi.fn()
@@ -412,11 +412,11 @@ describe('all tools integration', () => {
     );
   }, 30000);
 
-  it('wiki-delete: agent deletes a tiddler by exact title', async () => {
+  it('tiddler-delete: agent deletes a tiddler by exact title', async () => {
     const testTitle = `AI-Delete-${Date.now()}`;
 
     mockExternalAPIService.generatePortableLlm = vi.fn()
-      .mockReturnValueOnce(mockToolCall('wiki-delete', {
+      .mockReturnValueOnce(mockToolCall('tiddler-delete', {
         workspaceId: testWorkspace().id,
         title: testTitle,
       }))

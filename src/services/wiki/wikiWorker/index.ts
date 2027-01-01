@@ -5,7 +5,7 @@
  */
 import './preload';
 import 'source-map-support/register';
-import { uninstall } from '@/helpers/installV8Cache';
+import { flushCompileCache } from '@/helpers/installV8Cache';
 
 import { net } from 'electron';
 import { handleUtilityProcessMessages } from 'electron-ipc-cat/host';
@@ -151,7 +151,7 @@ function executeZxScript(file: IZxFileInput, zxPath: string, executionId?: strin
 }
 
 async function beforeExit(): Promise<void> {
-  uninstall?.uninstall();
+  flushCompileCache();
   // Cleanup watch-filesystem adaptor
   const wikiInstance = getWikiInstance();
   // Call our custom cleanup method if it exists `src/services/wiki/plugin/watchFileSystemAdaptor/watch-filesystem-adaptor.ts`
@@ -172,6 +172,13 @@ async function getTiddlerRoutingInfo(tiddlerTitle: string): Promise<ITiddlerRout
 
 // All exposed methods should be async.
 const wikiWorker = {
+  servePairedWiki: async (input: import('@memeloop/tiddlywiki/node').WikiWebRequest, readOnly: boolean) => {
+    const instance = getWikiInstance();
+    if (!instance) throw new Error('wiki_not_started');
+    if (readOnly && (input.method === 'PUT' || input.method === 'DELETE')) throw new Error('wiki_read_only');
+    const { serveWikiRequest } = await import('@memeloop/tiddlywiki/node');
+    return serveWikiRequest(instance as unknown as import('@memeloop/tiddlywiki').WikiInstance, input);
+  },
   startNodeJSWiki,
   getTiddlerFileMetadata: async (tiddlerTitle: string) => getWikiInstance()?.boot.files[tiddlerTitle],
   getTiddlerRoutingInfo,

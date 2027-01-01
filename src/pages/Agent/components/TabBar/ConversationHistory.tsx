@@ -5,7 +5,7 @@ import { Alert, Box, Button, IconButton, List, ListItem, ListItemButton, ListIte
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTabStore } from '../../store/tabStore';
-import { TabType } from '../../types/tab';
+import { findConversationTab, TabType } from '../../types/tab';
 import { type ConversationDirectoryView, useConversationDirectory } from './useConversationDirectory';
 
 const views = [
@@ -69,7 +69,7 @@ export function ConversationHistory({ open, onSelect }: { open: boolean; onSelec
               component='div'
               disabled={trash}
               onClick={() => {
-                const existing = tabs.find(tab => tab.type === TabType.CHAT && tab.agentId === conversation.conversationId);
+                const existing = findConversationTab(tabs, conversation.conversationId);
                 if (existing) {
                   setActiveTab(existing.id);
                   onSelect();

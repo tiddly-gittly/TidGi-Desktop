@@ -385,6 +385,36 @@ describe('useAIConfigManagement', () => {
     expect(updateAgent).toHaveBeenLastCalledWith('conversation-1', { modelConfig: { ...selection, parameters: { maxOutputTokens: 512 } } });
   });
 
+  it.each([true, false])('retries a missing execution model once before reporting availability (recovered: %s)', async recovered => {
+    const remote = { ...accounts[0], secretRef: undefined, ownerPeerId: 'windows', ownerDisplayName: 'Windows' };
+    const list = vi.mocked(listDesktopExecutionModels).mockResolvedValueOnce([]).mockResolvedValueOnce(recovered ? [remote] : []);
+    const modelConfig = { ...assignments.default!, ownerPeerId: 'windows' };
+    Object.defineProperty(window.service, 'agentInstance', {
+      value: { getAgentMetadata: vi.fn().mockResolvedValue({ modelConfig }) },
+      writable: true,
+    });
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useAIConfigManagement({ agentId: 'chat', agentDefId: 'def', executionPeerId: 'windows', devices: [] }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.directoryLoading).toBe(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(result.current.directoryLoading).toBe(false);
+      expect(result.current.accounts).toEqual(recovered ? [remote] : []);
+      expect(result.current.config).toEqual(modelConfig);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(list).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows only the execution host’s directory and cancels earlier targets without replacing the local default', async () => {
     const remote = { ...accounts[0], secretRef: undefined, ownerPeerId: 'windows', ownerDisplayName: 'Windows' };
     const first = Promise.withResolvers<typeof remote[]>();

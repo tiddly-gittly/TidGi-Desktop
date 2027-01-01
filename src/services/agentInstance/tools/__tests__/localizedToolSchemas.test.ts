@@ -52,7 +52,7 @@ describe('Desktop tool request localization', () => {
       await translations.changeLanguage(language);
       const registerModelTool = vi.fn<RegisterModelTool>();
       await wikiSearchDefinition.onProcessPrompts?.({ registerModelTool } as never);
-      const nativeSchema = registerModelTool.mock.calls.find(([tool]) => tool.name === 'wiki-search')?.[0].inputSchema;
+      const nativeSchema = registerModelTool.mock.calls.find(([tool]) => tool.name === 'tiddler-search')?.[0].inputSchema;
       const { Parameters } = resources.Schema.WikiSearch.Tool;
       expect(nativeSchema).toMatchObject({
         description: resources.Schema.WikiSearch.Tool.Description,
@@ -68,7 +68,7 @@ describe('Desktop tool request localization', () => {
       });
       expect(JSON.stringify(nativeSchema)).not.toMatch(/Schema\.WikiSearch\.|workspaceName|searchType/u);
     }
-    const schema = wikiSearchDefinition.llmToolSchemas!['wiki-search'];
+    const schema = wikiSearchDefinition.llmToolSchemas!['tiddler-search'];
     expect(schema.toJSONSchema().description).toBe('Schema.WikiSearch.Tool.Description');
     expect(schema.parse({ query: '早餐' })).toEqual({ query: '早餐' });
     expect(() => schema.parse({ mode: 'filter', query: '早餐' })).toThrow();
@@ -86,13 +86,13 @@ describe('Desktop tool request localization', () => {
     const { WikiTools, WorkspacesList } = resources.Schema;
     expect(Object.keys(catalog).sort()).toEqual(sharedWikiNames);
     expect(JSON.stringify(catalog)).not.toMatch(/\bSchema\.|workspaceName|searchType/u);
-    expect(catalog['wiki-list-workspaces']).toMatchObject({ description: WorkspacesList.Description });
+    expect(catalog['wiki-list']).toMatchObject({ description: WorkspacesList.Description });
     expect(WorkspacesList.Description).toContain('{workspaces: [{workspaceId, title}]}');
-    expect(catalog['wiki-list']).toMatchObject({
+    expect(catalog['tiddler-list']).toMatchObject({
       description: WikiTools.List,
       properties: { fields: { type: 'array', description: WikiTools.Parameters.fields.Description } },
     });
-    expect(catalog['wiki-put']).toMatchObject({
+    expect(catalog['tiddler-put']).toMatchObject({
       description: WikiTools.Put,
       properties: { fields: { type: 'object', description: WikiTools.Parameters.writeFields.Description } },
     });
@@ -163,22 +163,22 @@ describe('Desktop tool request localization', () => {
       expect(state.processedPrompts).toEqual(prompts);
       expect(state.modelTools).toMatchObject([
         {
-          name: 'wiki-search',
+          name: 'tiddler-search',
           inputSchema: {
             required: [],
             properties: { workspaceId: { type: 'string' }, mode: { default: 'keyword' } },
             oneOf: [{ required: ['query'] }, { required: ['mode', 'filter'] }, { required: ['mode', 'query'] }],
           },
         },
-        { name: 'wiki-read', inputSchema: { required: ['title'] } },
+        { name: 'tiddler-read', inputSchema: { required: ['title'] } },
         {
-          name: 'wiki-put',
+          name: 'tiddler-put',
           inputSchema: {
             required: ['title', 'text'],
             properties: { tags: { type: 'array' }, fields: { type: 'object', additionalProperties: { type: 'string' } } },
           },
         },
-        { name: 'wiki-delete', inputSchema: { required: ['title'] } },
+        { name: 'tiddler-delete', inputSchema: { required: ['title'] } },
       ]);
     } finally {
       tools.dispose();

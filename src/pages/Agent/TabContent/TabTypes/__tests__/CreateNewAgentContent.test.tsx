@@ -498,15 +498,15 @@ describe('CreateNewAgentContent', () => {
       contributions: { prompts: [{ id: 'system', text: 'Original' }] },
       workflowInputs: { brief: 'Keep' },
       toolPolicy: {
-        allowedTools: ['conversation-read-messages', 'conversation-set-identity', 'wikiSearch'],
+        allowedTools: ['conversation-read-messages', 'conversation-update', 'wikiSearch'],
         options: { wikiSearch: { sourceType: 'wiki' } },
-        disabledTools: ['conversation-set-identity', 'wikiSearch'],
+        disabledTools: ['conversation-update', 'wikiSearch'],
       },
     };
     mockGetAgentDef.mockResolvedValue(definition);
     render(<TestComponent tab={{ ...mockTab, currentStep: 1, agentDefId: definition.id }} />);
-    const identity = await screen.findByRole('checkbox', { name: '设置会话标题和简称' });
-    expect(identity).toHaveAttribute('value', 'conversation-set-identity');
+    const identity = await screen.findByRole('checkbox', { name: agent.Prompt.ToolNames['conversation-update'] });
+    expect(identity).toHaveAttribute('value', 'conversation-update');
     expect(identity).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: agent.Prompt.ToolNames.wikiSearch })).not.toBeChecked();
     const read = screen.getByRole('checkbox', { name: agent.Prompt.ToolNames['conversation-read-messages'] });

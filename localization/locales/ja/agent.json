@@ -108,14 +108,51 @@
     },
     "Continue": "生成を続ける",
     "RunStatus": {
+      "Waiting": "最初の出力を待機中",
+      "Generating": "生成中",
+      "Tool": "ツールを実行中",
+      "OutputTokens": "今回の出力トークン数：{{tokens}}",
       "Working": "実行中…",
       "Queued": "リクエストを準備中…",
       "Cancelling": "キャンセル中…"
     },
     "Workspace": {
-      "Label": "ワークスペース",
-      "Active": "アクティブなワークスペース",
-      "None": "ワークスペースなし"
+      "FollowDevice": "端末の設定に従う",
+      "Label": "ナレッジベース",
+      "ExecutionDefault": "既定のナレッジベース"
+    },
+    "Location": {
+      "Device": "デバイス",
+      "ChooseFolder": "フォルダーを選択",
+      "AttachFolder": "フォルダーを添付",
+      "AttachWiki": "ナレッジベースを添付",
+      "Attached": "この会話に添付済みのリソース",
+      "Remove": "この会話から {{resource}} を削除",
+      "AttachHint": "添付したリソースは、この会話の今後のメッセージでも使用できます。",
+      "DefaultHint": "この会話に添付し、同じ種類のリソースの既定に設定します。",
+      "Unavailable": "{{device}} に接続できません。",
+      "LoadFailed": "{{device}} の会話の場所を読み込むか更新することができませんでした。",
+      "BrowseFailed": "このフォルダーを開けません。接続とアクセス権限を確認してください。",
+      "ParentFolder": "親フォルダー",
+      "MoreFolders": "さらにフォルダーを読み込む",
+      "NoSubfolders": "サブフォルダーはありません",
+      "DefaultWiki": "この会話の既定のナレッジベース",
+      "SetDefault": "この会話の既定に設定",
+      "DefaultFolder": "この会話の既定のフォルダー",
+      "ClearDefault": "この会話の既定の設定を解除",
+      "Attach": "この会話に添付"
+    },
+    "RemoteTools": {
+      "Show": "ツール呼び出しを表示",
+      "More": "さらに読み込む",
+      "Hide": "ツール呼び出しを折りたたむ",
+      "Empty": "このターンにツール呼び出しはありません",
+      "Retry": "読み込みに失敗しました。再試行"
+    },
+    "WikiReader": {
+      "Open": "チャットの横に Wiki を開く",
+      "Default": "既定の Wiki",
+      "Failed": "この Wiki を開けません。デバイスの接続を確認して再読み込みしてください。"
     },
     "Rendering": {
       "Source": "ソース",
@@ -764,7 +801,10 @@
       "conversation-read-messages": "会話のメッセージを読む",
       "conversation-send": "他の会話にメッセージを送る",
       "conversation-set-avatar": "アバターの更新",
-      "conversation-set-identity": "会話のタイトルと略称の設定",
+      "conversation-get": "会話の設定を表示",
+      "conversation-update": "会話の設定を更新",
+      "folder-list": "フォルダーを参照",
+      "wiki-create": "Wiki を作成",
       "conversation-trash": "ゴミ箱の会話の閲覧と復元",
       "conversationTrash": "ゴミ箱の会話の閲覧と復元",
       "edit-heartbeat": "定期チェックの設定を編集",
@@ -816,22 +856,22 @@
       "web-screenshot": "ウェブページの画面撮影",
       "web-search": "ウェブ検索",
       "webFetch": "ウェブページの取得",
-      "wiki-backlinks": "Wiki の被リンクの検索",
+      "tiddler-backlinks": "Wiki の被リンクの検索",
       "wiki-catalog": "Wiki プラグインガイドの参照",
-      "wiki-delete": "Wiki 記事の削除",
-      "wiki-errors": "Wiki エラーの確認",
-      "wiki-list": "Wiki 記事の一覧",
+      "tiddler-delete": "Wiki 記事の削除",
+      "tiddler-errors": "Wiki エラーの確認",
+      "tiddler-list": "Wiki 記事の一覧",
       "wiki-list-plugins": "Wiki プラグインの一覧",
-      "wiki-list-workspaces": "Wiki ワークスペースの一覧",
-      "wiki-patch": "Wiki 記事内のテキストを置換",
-      "wiki-put": "Wiki 記事の作成または上書き",
-      "wiki-read": "Wiki 記事の読み取り",
-      "wiki-recent": "Wiki の最近の変更を表示",
+      "wiki-list": "Wiki の一覧",
+      "tiddler-patch": "Wiki 記事内のテキストを置換",
+      "tiddler-put": "Wiki 記事の作成または上書き",
+      "tiddler-read": "Wiki 記事の読み取り",
+      "tiddler-recent": "Wiki の最近の変更を表示",
       "wiki-reindex": "Wiki の検索インデックスを更新",
       "wiki-run-action": "Wiki アクションの実行",
       "wiki-run-query": "Wiki データソースへの問い合わせ",
-      "wiki-search": "Wiki の検索",
-      "wiki-tree": "Wiki の目次を表示",
+      "tiddler-search": "Wiki の検索",
+      "tiddler-tree": "Wiki の目次を表示",
       "wikiOperation": "Wiki の内容を変更",
       "wikiSearch": "Wiki の検索",
       "workspacesList": "ワークスペースの一覧",
@@ -976,7 +1016,7 @@
             "Title": "終了日"
           },
           "workspaceId": {
-            "Description": "表示名ではなく、wiki-list-workspaces が返す workspaceId をそのまま指定してください。",
+            "Description": "表示名ではなく、wiki-list が返す workspaceId をそのまま指定してください。",
             "Title": "ワークスペース ID"
           }
         }
@@ -1092,7 +1132,7 @@
       "SourceTypeTitle": "ソースタイプ",
       "Title": "Wiki 検索",
       "Tool": {
-        "Description": "キーワード（既定）、TiddlyWiki フィルター、ベクトル類似度で Tiddler を検索します。結果を読むには wiki-read を使います。",
+        "Description": "キーワード（既定）、TiddlyWiki フィルター、ベクトル類似度で Tiddler を検索します。結果を読むには tiddler-read を使います。",
         "Parameters": {
           "filter": {
             "Description": "TiddlyWiki フィルター式",
@@ -1115,7 +1155,7 @@
             "Title": "閾値"
           },
           "workspaceId": {
-            "Description": "wiki-list-workspaces が返す正確な ID。省略時は会話に紐づいた Wiki、または利用できる唯一の Wiki を使います。",
+            "Description": "wiki-list が返す正確な ID。省略時は会話に紐づいた Wiki を使います。未選択の場合は非公開のデフォルト Wiki を使います。",
             "Title": "ワークスペース ID"
           }
         },
@@ -1141,7 +1181,7 @@
       "List": "すべての条件を満たす Tiddler の指定フィールドをページ単位で一覧表示します。",
       "ListPlugins": "この Wiki にインストールされているプラグインを一覧表示します。",
       "Patch": "一度だけ出現する oldString を newString に置換し、他のフィールドは保持します。",
-      "Put": "本文全体を指定して Tiddler を作成または置換します。部分編集には wiki-patch を使います。",
+      "Put": "本文全体を指定して Tiddler を作成または置換します。部分編集には tiddler-patch を使います。",
       "Read": "正確なタイトルを指定して Tiddler の本文とフィールドを読み込みます。",
       "Recent": "最近変更した Tiddler を新しい順に並べます。",
       "Tree": "ルートからタグの階層をたどって目次を作成します。",
@@ -1246,7 +1286,7 @@
     },
     "Git": {
       "Error": {
-        "WorkspaceNotFound": "ID が「{{workspaceId}}」の Wiki ワークスペースは見つかりません。wiki-list-workspaces で有効な workspaceId を確認してください。"
+        "WorkspaceNotFound": "ID が「{{workspaceId}}」の Wiki ワークスペースは見つかりません。wiki-list で有効な workspaceId を確認してください。"
       }
     },
     "Schema": {

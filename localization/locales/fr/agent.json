@@ -108,14 +108,51 @@
     },
     "Continue": "Continuer la génération",
     "RunStatus": {
+      "Waiting": "En attente du début de la réponse",
+      "Generating": "Génération en cours",
+      "Tool": "Exécution des outils",
+      "OutputTokens": "Jetons produits pour cet appel : {{tokens}}",
       "Working": "En cours…",
       "Queued": "Préparation de la requête…",
       "Cancelling": "Annulation…"
     },
     "Workspace": {
-      "Label": "Espace de travail",
-      "Active": "Espace de travail actif",
-      "None": "Aucun espace"
+      "FollowDevice": "Suivre les réglages de l’appareil",
+      "Label": "Base de connaissances",
+      "ExecutionDefault": "Base de connaissances par défaut"
+    },
+    "Location": {
+      "Device": "Appareil",
+      "ChooseFolder": "Choisir un dossier",
+      "AttachFolder": "Joindre un dossier",
+      "AttachWiki": "Joindre une base de connaissances",
+      "Attached": "Ressources jointes à cette conversation",
+      "Remove": "Retirer {{resource}} de cette conversation",
+      "AttachHint": "Cette ressource sera aussi disponible pour les prochains messages de cette conversation.",
+      "DefaultHint": "Joindre cette ressource et la définir par défaut pour les ressources de ce type dans cette conversation.",
+      "Unavailable": "Impossible de joindre {{device}}.",
+      "LoadFailed": "Impossible de charger ou de modifier les emplacements de la conversation sur {{device}}.",
+      "BrowseFailed": "Impossible d’ouvrir ce dossier. Vérifiez la connexion et les autorisations d’accès.",
+      "ParentFolder": "Dossier parent",
+      "MoreFolders": "Charger plus de dossiers",
+      "NoSubfolders": "Aucun sous-dossier",
+      "DefaultWiki": "Base de connaissances par défaut de cette conversation",
+      "SetDefault": "Définir par défaut pour cette conversation",
+      "DefaultFolder": "Dossier par défaut de cette conversation",
+      "ClearDefault": "Effacer le choix par défaut de cette conversation",
+      "Attach": "Joindre à la conversation"
+    },
+    "RemoteTools": {
+      "Show": "Voir les appels d’outils",
+      "More": "Charger d’autres appels",
+      "Hide": "Masquer les appels d’outils",
+      "Empty": "Aucun appel pour ce tour",
+      "Retry": "Échec du chargement. Réessayer"
+    },
+    "WikiReader": {
+      "Open": "Ouvrir le wiki à côté de la conversation",
+      "Default": "Wiki par défaut",
+      "Failed": "Impossible d’ouvrir ce wiki. Vérifiez la connexion de l’appareil et actualisez pour réessayer."
     },
     "Rendering": {
       "Source": "Source",
@@ -763,7 +800,10 @@
       "conversation-read-messages": "Lire les messages",
       "conversation-send": "Écrire à d’autres conversations",
       "conversation-set-avatar": "Modifier l’avatar",
-      "conversation-set-identity": "Définir le titre et le nom court",
+      "conversation-get": "Afficher les paramètres de la conversation",
+      "conversation-update": "Modifier les paramètres de la conversation",
+      "folder-list": "Parcourir les dossiers",
+      "wiki-create": "Créer un wiki",
       "conversation-trash": "Consulter et restaurer les conversations de la corbeille",
       "conversationTrash": "Consulter et restaurer les conversations de la corbeille",
       "edit-heartbeat": "Modifier les vérifications périodiques",
@@ -815,22 +855,22 @@
       "web-screenshot": "Capturer une page web",
       "web-search": "Rechercher sur le web",
       "webFetch": "Récupérer des pages web",
-      "wiki-backlinks": "Rechercher les liens entrants du wiki",
+      "tiddler-backlinks": "Rechercher les liens entrants du wiki",
       "wiki-catalog": "Lire les guides des modules du wiki",
-      "wiki-delete": "Supprimer une fiche du wiki",
-      "wiki-errors": "Voir les erreurs du wiki",
-      "wiki-list": "Lister les fiches du wiki",
+      "tiddler-delete": "Supprimer une fiche du wiki",
+      "tiddler-errors": "Voir les erreurs du wiki",
+      "tiddler-list": "Lister les fiches du wiki",
       "wiki-list-plugins": "Lister les modules du wiki",
-      "wiki-list-workspaces": "Lister les espaces de travail du wiki",
-      "wiki-patch": "Remplacer du texte dans une fiche du wiki",
-      "wiki-put": "Créer ou remplacer une fiche du wiki",
-      "wiki-read": "Lire une fiche du wiki",
-      "wiki-recent": "Voir les modifications récentes du wiki",
+      "wiki-list": "Lister les wikis",
+      "tiddler-patch": "Remplacer du texte dans une fiche du wiki",
+      "tiddler-put": "Créer ou remplacer une fiche du wiki",
+      "tiddler-read": "Lire une fiche du wiki",
+      "tiddler-recent": "Voir les modifications récentes du wiki",
       "wiki-reindex": "Actualiser l’index de recherche du wiki",
       "wiki-run-action": "Exécuter une action du wiki",
       "wiki-run-query": "Interroger une source de données du wiki",
-      "wiki-search": "Rechercher dans le wiki",
-      "wiki-tree": "Voir le sommaire du wiki",
+      "tiddler-search": "Rechercher dans le wiki",
+      "tiddler-tree": "Voir le sommaire du wiki",
       "wikiOperation": "Modifier le contenu du wiki",
       "wikiSearch": "Rechercher dans le wiki",
       "workspacesList": "Lister les espaces de travail",
@@ -975,7 +1015,7 @@
             "Title": "date de fin"
           },
           "workspaceId": {
-            "Description": "Utilisez la valeur exacte de workspaceId renvoyée par wiki-list-workspaces, et non le nom affiché.",
+            "Description": "Utilisez la valeur exacte de workspaceId renvoyée par wiki-list, et non le nom affiché.",
             "Title": "Identifiant de l’espace de travail"
           }
         }
@@ -1091,7 +1131,7 @@
       "SourceTypeTitle": "type source",
       "Title": "Recherche Wiki",
       "Tool": {
-        "Description": "Rechercher des tiddlers par mot-clé (par défaut), filtre TiddlyWiki ou similarité vectorielle. Utiliser wiki-read pour lire un résultat.",
+        "Description": "Rechercher des tiddlers par mot-clé (par défaut), filtre TiddlyWiki ou similarité vectorielle. Utiliser tiddler-read pour lire un résultat.",
         "Parameters": {
           "filter": {
             "Description": "Expression de filtre TiddlyWiki",
@@ -1114,7 +1154,7 @@
             "Title": "seuil"
           },
           "workspaceId": {
-            "Description": "Identifiant exact fourni par wiki-list-workspaces. Si omis, utiliser le Wiki associé à la conversation ou le seul Wiki disponible.",
+            "Description": "Identifiant exact fourni par wiki-list. Si omis, utiliser le Wiki associé à la conversation ou, à défaut, le Wiki privé par défaut.",
             "Title": "Identifiant de l’espace de travail"
           }
         },
@@ -1140,7 +1180,7 @@
       "List": "Lister par page les tiddlers répondant à tous les critères et renvoyer les champs demandés.",
       "ListPlugins": "Lister les extensions installées dans ce Wiki.",
       "Patch": "Remplacer l’unique occurrence littérale de oldString par newString sans modifier les autres champs.",
-      "Put": "Créer ou remplacer un tiddler en fournissant le texte intégral. Utiliser wiki-patch pour une modification partielle.",
+      "Put": "Créer ou remplacer un tiddler en fournissant le texte intégral. Utiliser tiddler-patch pour une modification partielle.",
       "Read": "Lire le texte et les champs d’un tiddler par son titre exact.",
       "Recent": "Lister les tiddlers modifiés récemment, du plus récent au plus ancien.",
       "Tree": "Suivre les étiquettes depuis le tiddler racine pour générer un sommaire.",
@@ -1245,7 +1285,7 @@
     },
     "Git": {
       "Error": {
-        "WorkspaceNotFound": "Aucun espace de travail wiki ne porte l’identifiant « {{workspaceId}} ». Utilisez wiki-list-workspaces pour obtenir un workspaceId valide."
+        "WorkspaceNotFound": "Aucun espace de travail wiki ne porte l’identifiant « {{workspaceId}} ». Utilisez wiki-list pour obtenir un workspaceId valide."
       }
     },
     "Schema": {

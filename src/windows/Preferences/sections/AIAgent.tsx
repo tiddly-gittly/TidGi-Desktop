@@ -120,13 +120,6 @@ export function AIAgent(props: ICustomSectionProps): React.JSX.Element {
         </DialogContent>
         <DialogActions>
           <Button
-            onClick={() => {
-              setDeleteDialogOpen(false);
-            }}
-          >
-            {t('Cancel', { ns: 'translation' })}
-          </Button>
-          <Button
             onClick={async () => {
               try {
                 await clearAgentDatabase(window.service.database, props.onNeedsRestart);
@@ -149,6 +142,14 @@ export function AIAgent(props: ICustomSectionProps): React.JSX.Element {
             color='error'
           >
             {t('Delete', { ns: 'translation' })}
+          </Button>
+          <Button
+            autoFocus
+            onClick={() => {
+              setDeleteDialogOpen(false);
+            }}
+          >
+            {t('Cancel', { ns: 'translation' })}
           </Button>
         </DialogActions>
       </Dialog>

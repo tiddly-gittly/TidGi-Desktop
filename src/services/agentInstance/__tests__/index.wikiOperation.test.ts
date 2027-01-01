@@ -46,7 +46,7 @@ describe('AgentInstanceService Wiki Operation', () => {
     mockWorkspaceService.getWorkspacesAsList = vi.fn().mockResolvedValue([
       {
         id: 'test-wiki-1',
-        name: 'default',
+        name: 'Personal notebook',
         wikiFolderLocation: '/path/to/test-wiki-1',
         homeUrl: 'http://localhost:5213/',
         port: 5213,
@@ -104,7 +104,7 @@ describe('AgentInstanceService Wiki Operation', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const toolCall = (input: Record<string, unknown>, toolCallId: string) =>
       (async function*() {
-        yield { type: 'tool-call' as const, toolCallId, toolName: 'wiki-put', input };
+        yield { type: 'tool-call' as const, toolCallId, toolName: 'tiddler-put', input };
         yield { type: 'finish' as const, finishReason: 'tool-calls' };
       })();
     const finalResponse = (async function*() {
@@ -114,15 +114,15 @@ describe('AgentInstanceService Wiki Operation', () => {
 
     mockExternalAPIService.generatePortableLlm = vi.fn()
       .mockReturnValueOnce(toolCall({
-        workspaceId: 'default',
+        workspaceId: 'Personal notebook',
         title: 'testNote',
         text: 'test',
-      }, 'wiki-put-invalid-workspace'))
+      }, 'tiddler-put-invalid-workspace'))
       .mockReturnValueOnce(toolCall({
         workspaceId: 'test-wiki-1',
         title: 'test',
         text: '这是测试内容',
-      }, 'wiki-put-valid-workspace'))
+      }, 'tiddler-put-valid-workspace'))
       .mockReturnValueOnce(finalResponse);
 
     await agentInstanceService.executeLocalAgentMessage({
@@ -130,8 +130,8 @@ describe('AgentInstanceService Wiki Operation', () => {
       provenance: {
         conversationId: testAgentInstance.id,
         definitionId: testAgentInstance.agentDefId,
-        requestId: `wiki-put:request:${nanoid()}`,
-        turnId: `wiki-put:turn:${nanoid()}`,
+        requestId: `tiddler-put:request:${nanoid()}`,
+        turnId: `tiddler-put:turn:${nanoid()}`,
       },
       message: '在 wiki 里创建一个新笔记，内容为 test',
     });
@@ -146,8 +146,8 @@ describe('AgentInstanceService Wiki Operation', () => {
     );
     expect(consoleError).toHaveBeenCalledExactlyOnceWith(
       '[memeloop.defineTool]',
-      'Tool execution failed: wiki-put',
-      'Wiki workspace not found. Use wiki-list-workspaces to choose a workspaceId.',
+      'Tool execution failed: tiddler-put',
+      'Wiki workspace not found. Use wiki-list to choose a workspaceId.',
     );
   });
 });

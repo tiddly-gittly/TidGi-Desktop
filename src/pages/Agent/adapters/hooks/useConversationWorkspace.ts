@@ -5,40 +5,57 @@ import { isFolderWikiWorkspace } from '@/services/workspaces/workspacePaths';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { auditTime } from 'rxjs';
 
-export function useConversationWorkspace(conversationId: string) {
-  const [selection, setSelection] = useState<{ conversationId: string; workspaceId: string | null }>();
+export function wikiRenderer(peerId: string | null, workspaceId: string) {
+  return async (text: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const html = await window.service.agentInstance.renderConversationWiki(peerId, workspaceId, text);
+    signal.throwIfAborted();
+    return html;
+  };
+}
+
+export function useConversationWorkspace(conversationId: string, sourceWikiId?: string) {
+  const [selection, setSelection] = useState<{ conversationId: string; workspaceId?: string | null; pending?: string | null }>();
   const [workspaces, setWorkspaces] = useState<IWikiWorkspace[]>([]);
   const [wikiRevision, setWikiRevision] = useState(0);
   const generation = useRef(0);
   const selectionQueue = useRef(Promise.resolve());
-  const selectionRevision = useRef(0);
+  const saves = useRef<{ revision: number; write?: Promise<void>; saved?: string | null }>({ revision: 0 });
   useEffect(() => {
     const current = ++generation.current;
-    const initialRevision = selectionRevision.current;
-    const canInitialize = () => generation.current === current && selectionRevision.current === initialRevision;
+    const state: typeof saves.current = { revision: 0 };
+    saves.current = state;
+    const canInitialize = () => generation.current === current && state.revision === 0;
+    function confirm(workspaceId: string | null | undefined) {
+      state.saved = workspaceId;
+      setSelection({ conversationId, workspaceId });
+    }
     let refreshRevision = 0;
     async function refreshWorkspaces() {
       const revision = ++refreshRevision;
       const available = await window.service.workspace.getWorkspacesAsList();
-      if (generation.current !== current || revision !== refreshRevision) return;
-      setWorkspaces(available.filter(isWikiWorkspace).filter(workspace => !workspace.isSubWiki));
+      const wikis = available.filter(isWikiWorkspace);
+      if (generation.current === current && revision === refreshRevision) setWorkspaces(wikis.filter(workspace => !workspace.isSubWiki));
+      return wikis;
     }
     const load = async () => {
-      const [saved] = await Promise.all([
+      const [saved, wikis] = await Promise.all([
         window.service.agentInstance.getConversationWorkspace(conversationId),
         refreshWorkspaces(),
       ]);
       if (!canInitialize()) return;
       let workspaceId = saved;
-      if (workspaceId === undefined) {
-        const initial = await window.service.workspaceView.getActiveWikiWorkspaceId();
-        if (!canInitialize()) return;
+      // Only "Ask AI" carries an explicit Wiki. A recently active Wiki is not
+      // the source of a new chat, and a cleared choice must stay cleared.
+      if (saved === undefined && sourceWikiId) {
+        const source = wikis.find(wiki => wiki.id === sourceWikiId);
+        const initial = source?.isSubWiki ? source.mainWikiID : source?.id;
         if (initial) workspaceId = await window.service.agentInstance.setConversationWorkspace(conversationId, initial, 'initial');
       }
-      if (canInitialize()) setSelection({ conversationId, workspaceId: workspaceId ?? null });
+      if (canInitialize()) confirm(workspaceId);
     };
     void load().catch((error: unknown) => {
-      if (canInitialize()) setSelection({ conversationId, workspaceId: null });
+      if (canInitialize()) confirm(undefined);
       void window.service.native.log('error', 'Failed to load conversation workspace', { error });
     });
     const subscription = window.observables.workspace.workspaces$.subscribe(value => {
@@ -49,30 +66,69 @@ export function useConversationWorkspace(conversationId: string) {
       }
     });
     subscription.add(window.observables.agentInstance.conversationWorkspaceChanged$.subscribe(change => {
-      if (change.conversationId !== conversationId || generation.current !== current) return;
-      selectionRevision.current += 1;
-      setSelection(change);
+      if (change.conversationId !== conversationId || generation.current !== current || state.write) return;
+      const revision = ++state.revision;
+      if (state.saved === undefined) {
+        confirm(change.workspaceId);
+        return;
+      }
+      if (change.workspaceId === state.saved) return;
+      // Notifications carry no revision. A delayed echo and a change in another tab
+      // look identical, so check the stored choice before replacing a settled one.
+      void window.service.agentInstance.getConversationWorkspace(conversationId).then(saved => {
+        if (generation.current === current && state.revision === revision) confirm(saved);
+      }).catch((error: unknown) => {
+        void window.service.native.log('warn', 'Failed to refresh conversation workspace', { error });
+      });
     }));
     return () => {
       generation.current += 1;
       subscription.unsubscribe();
     };
-  }, [conversationId]);
+  }, [conversationId, sourceWikiId]);
 
   const select = useCallback(async (next: string | null) => {
     const current = generation.current;
-    const revision = ++selectionRevision.current;
+    const state = saves.current;
+    const revision = ++state.revision;
+    // Move the picker immediately, but don't rebind links, workflows or message
+    // renderers to an intermediate Wiki while older IPC writes are draining.
+    setSelection(previous => ({ conversationId, workspaceId: previous?.conversationId === conversationId ? previous.workspaceId : undefined, pending: next }));
     const write = selectionQueue.current.then(async () => {
-      await window.service.agentInstance.setConversationWorkspace(conversationId, next);
-      if (generation.current === current && selectionRevision.current === revision) setSelection({ conversationId, workspaceId: next });
+      if (revision !== state.revision) return;
+      try {
+        state.saved = await window.service.agentInstance.setConversationWorkspace(conversationId, next);
+      } finally {
+        if (generation.current === current && state.revision === revision) {
+          state.write = undefined;
+          setSelection({ conversationId, workspaceId: state.saved });
+        }
+      }
     });
+    state.write = write;
     selectionQueue.current = write.catch((error: unknown) => {
       void window.service.native.log('warn', 'Conversation workspace selection was not saved', { error });
     });
     await write;
   }, [conversationId]);
+  const waitForSave = useCallback(async () => {
+    const current = generation.current;
+    const state = saves.current;
+    // Use the actual write, not the rejection-swallowing serialization queue.
+    // Keep following the newest choice if it changes while the send waits.
+    while (state.write !== undefined) {
+      const write = state.write;
+      try {
+        await write;
+      } catch (error) {
+        if (state.write === undefined || state.write === write) throw error;
+      }
+      if (generation.current !== current) throw new Error('conversation_changed');
+    }
+  }, []);
   const loading = selection?.conversationId !== conversationId;
-  const workspaceId = loading ? null : selection.workspaceId;
+  const workspaceId = loading ? undefined : selection.workspaceId;
+  const pickerWorkspaceId = !loading && selection.pending !== undefined ? selection.pending : workspaceId;
   const selectedWorkspace = loading ? undefined : workspaces.find(workspace => workspace.id === workspaceId);
   const folderWorkspace = selectedWorkspace && isFolderWikiWorkspace(selectedWorkspace) ? selectedWorkspace : undefined;
   const folderWorkspaceId = folderWorkspace?.id;
@@ -101,13 +157,13 @@ export function useConversationWorkspace(conversationId: string) {
   }, [renderWorkspaceId]);
 
   const renderHtml = useMemo(() => {
-    if (!renderWorkspaceId) return undefined;
+    if (!renderWorkspaceId) return wikiRenderer(null, folderWorkspaceId ?? 'default');
     return async (text: string, signal: AbortSignal) => {
       signal.throwIfAborted();
       const rendered = await window.service.wiki.wikiOperationInServer(WikiChannel.renderWikiText, renderWorkspaceId, [text]);
       signal.throwIfAborted();
       return rendered;
     };
-  }, [renderWorkspaceId]);
-  return { selectedWorkspace, workspaces, loading, select, renderHtml, wikiRevision };
+  }, [renderWorkspaceId, folderWorkspaceId]);
+  return { selectedWorkspace, pickerWorkspaceId, workspaces, loading, select, waitForSave, renderHtml, wikiRevision };
 }

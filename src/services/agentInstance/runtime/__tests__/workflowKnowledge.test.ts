@@ -41,7 +41,7 @@ describe('Desktop workflow preferences', () => {
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools: [] } })).toBe(false);
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools: ['wikiSearch'] } })).toBe(false);
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools: ['wikiOperation'] } })).toBe(false);
-    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['wiki-delete'] } })).toBe(true);
+    expect(hasKnowledgeTools({ toolPolicy: { allowedTools, disabledTools: ['tiddler-delete'] } })).toBe(true);
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools, options: { wikiOperation: { approval: { mode: 'confirm' } } } } })).toBe(false);
     expect(hasKnowledgeTools({ toolPolicy: { allowedTools, options: { wikiSearch: { approval: { mode: 'confirm' } } } } })).toBe(false);
   });
@@ -82,7 +82,7 @@ describe('Desktop workflow knowledge handoff settings', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it.each(['wikiSearch', 'wikiOperation', 'wiki-read', 'wiki-search', 'wiki-put', 'knowledge.getTiddler', 'wiki-operation'])('honors the %s exclusion', async id => {
+  it.each(['wikiSearch', 'wikiOperation', 'tiddler-read', 'tiddler-search', 'tiddler-put', 'knowledge.getTiddler', 'wiki-operation'])('honors the %s exclusion', async id => {
     const get = vi.fn();
     const restricted = { ...profile, toolPolicy: { allowedTools: ['wikiSearch', 'wikiOperation'], disabledTools: [id] } };
     expect(await desktopWorkflowSettings(restricted, preferences, { get })).toEqual(disabled);

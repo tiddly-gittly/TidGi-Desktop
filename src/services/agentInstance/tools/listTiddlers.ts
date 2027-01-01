@@ -9,7 +9,7 @@ export const ListTiddlersParameterSchema = z.object({
 
 export type ListTiddlersParameter = z.infer<typeof ListTiddlersParameterSchema>;
 
-function listFilter(input: WikiToolInputs['wiki-list']) {
+function listFilter(input: WikiToolInputs['tiddler-list']) {
   const runs = [input.filter ? wikiSubfilter(input.filter) : '[!is[system]!has[draft.of]sort[title]]'];
   for (const key of ['tag', 'type', 'prefix'] as const) {
     const value = input[key];
@@ -33,7 +33,7 @@ export const listTiddlersDefinition = defineWikiGroup({
   description: 'List tiddlers with selected fields or enumerate installed plugins',
   configSchema: ListTiddlersParameterSchema,
 }, {
-  async 'wiki-list'(input, invocation) {
+  async 'tiddler-list'(input, invocation) {
     const { workspace, scope, fieldsFor, filter } = await resolveWiki(input.workspaceId, invocation);
     const { offset = 0, limit = 50, fields = ['title', 'tags', 'modified'] } = input;
     const expression = listFilter(input);
