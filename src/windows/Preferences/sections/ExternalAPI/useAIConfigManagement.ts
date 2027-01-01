@@ -1,20 +1,24 @@
 import { listDesktopExecutionModels } from '@/pages/Agent/adapters/DesktopAgentExecutionCoordinator';
 import { hasUsableProviderCredentialReference } from '@/services/externalAPI/providerCredentials';
 import { getModelParameterFields } from '@memeloop/react-ui/agent/core';
-import { type AgentModelConfig, type AgentModelParameters, type ModelAssignments, type ProviderAccountConfig, sameModelSelection } from 'memeloop';
+import { type AgentModelConfig, type AgentModelParameters, type Device, type ModelAssignments, type ProviderAccountConfig, sameModelSelection } from 'memeloop';
 import type { SharedModelAccount } from 'memeloop/device-network';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type ScopedAIConfigManagementProps =
-  | { agentId: string; agentDefId: string; snapshotModel?: AgentModelConfig; executionPeerId?: string }
-  | { agentId: string; agentDefId?: string; snapshotModel?: AgentModelConfig; executionPeerId?: undefined }
-  | { agentDefId: string; agentId?: undefined; snapshotModel?: undefined; executionPeerId?: undefined };
+  & { devices?: readonly Device[] }
+  & (
+    | { agentId: string; agentDefId: string; snapshotModel?: AgentModelConfig; executionPeerId?: string }
+    | { agentId: string; agentDefId?: string; snapshotModel?: AgentModelConfig; executionPeerId?: undefined }
+    | { agentDefId: string; agentId?: undefined; snapshotModel?: undefined; executionPeerId?: undefined }
+  );
 
 type UseAIConfigManagementProps = ScopedAIConfigManagementProps | {
   agentDefId?: undefined;
   agentId?: undefined;
   snapshotModel?: undefined;
   executionPeerId?: undefined;
+  devices?: undefined;
 };
 
 export type AIConfigOperation = 'load' | 'update' | 'clear';
@@ -83,7 +87,7 @@ export function useAIConfigManagement(): GlobalAIConfigManagementResult;
 export function useAIConfigManagement(props: ScopedAIConfigManagementProps): ScopedAIConfigManagementResult;
 export function useAIConfigManagement(props: UseAIConfigManagementProps): GlobalAIConfigManagementResult | ScopedAIConfigManagementResult;
 export function useAIConfigManagement(
-  { agentDefId, agentId, snapshotModel, executionPeerId }: UseAIConfigManagementProps = {},
+  { agentDefId, agentId, snapshotModel, executionPeerId, devices }: UseAIConfigManagementProps = {},
 ): GlobalAIConfigManagementResult | ScopedAIConfigManagementResult {
   const isScoped = agentId !== undefined || agentDefId !== undefined;
   const [loading, setLoading] = useState(true);
@@ -91,13 +95,28 @@ export function useAIConfigManagement(
   const [scopedConfig, setScopedConfig] = useState<AgentModelConfig | null>(null);
   const [accounts, setAccounts] = useState<ProviderAccountConfig[]>([]);
   const [localOwner, setLocalOwner] = useState<Pick<SharedModelAccount, 'ownerPeerId' | 'ownerDisplayName'>>();
-  const [directory, setDirectory] = useState<{ key: string; accounts: readonly SharedModelAccount[] }>();
+  const [directory, setDirectory] = useState<{ key: string; request: string; accounts: readonly SharedModelAccount[] }>();
   const directoryKey = JSON.stringify([executionPeerId, agentId, agentDefId]);
-  const modelAccounts = useMemo(() => [
-    ...(!executionPeerId && localOwner ? accounts.filter(hasUsableProviderCredentialReference).map(account => ({ ...account, ...localOwner })) : []),
-    ...(directory?.key === directoryKey ? directory.accounts : []),
-  ], [accounts, localOwner, executionPeerId, directory, directoryKey]);
+  // Discovery can finish after the first IPC query. Ignore heartbeats, order
+  // and renames; only a change in potential model sources needs a new query.
+  const sources = devices?.filter(device => device.trusted && device.trustMode === 'local-pairing' && (!executionPeerId || device.peerId === executionPeerId));
+  const discoveryKey = JSON.stringify([directoryKey, sources?.map(device => `${device.peerId}:${device.reachability.state}`).sort()]);
+  const modelAccounts = useMemo(() => {
+    const local = !executionPeerId && localOwner ? accounts.filter(hasUsableProviderCredentialReference).map(account => ({ ...account, ...localOwner })) : [];
+    if (directory?.key !== directoryKey) return local;
+    // The executor reports its own device names. Prefer this desktop's directory
+    // (including group aliases), without changing the identity of any route.
+    const names = new Map(devices?.map(device => [device.peerId, device.displayName.trim()]));
+    const shared = directory.accounts.map(account => {
+      const name = names.get(account.ownerPeerId);
+      return name ? { ...account, ownerDisplayName: name } : account;
+    });
+    return [...local, ...shared];
+  }, [accounts, localOwner, executionPeerId, directory, directoryKey, devices]);
   const [refreshId, setRefreshId] = useState(0);
+  const [retried, setRetried] = useState<string>();
+  const requestKey = JSON.stringify([discoveryKey, refreshId, retried === discoveryKey]);
+  const refreshing = directory?.request !== requestKey;
   const refreshSharedAccounts = useCallback(() => {
     setRefreshId(id => id + 1);
   }, []);
@@ -108,12 +127,12 @@ export function useAIConfigManagement(
       ? listDesktopExecutionModels(executionPeerId, agentId, agentDefId, controller.signal)
       : window.service.deviceNetwork.listSharedModelAccounts();
     void request.catch(() => []).then(accounts => {
-      if (!controller.signal.aborted) setDirectory({ key: directoryKey, accounts });
+      if (!controller.signal.aborted) setDirectory({ key: directoryKey, request: requestKey, accounts });
     });
     return () => {
       controller.abort();
     };
-  }, [isScoped, executionPeerId, agentId, agentDefId, directoryKey, refreshId]);
+  }, [isScoped, executionPeerId, agentId, agentDefId, directoryKey, requestKey]);
   const [error, setError] = useState<AIConfigFailure>();
   const [saving, setSaving] = useState(false);
   const scopeKey = `${agentId ?? ''}:${agentDefId ?? ''}`;
@@ -246,6 +265,22 @@ export function useAIConfigManagement(
   const effectiveConfig = inheritedConfig && !inheritedConfig.ownerPeerId
     ? { ...inheritedConfig, ownerPeerId: localOwner?.ownerPeerId }
     : inheritedConfig;
+  // Pairing may be visible before the model RPC is ready. Give a missing
+  // remote selection one retry, never masking a permanently missing model.
+  const sourceId = executionPeerId ?? effectiveConfig?.ownerPeerId;
+  const source = devices?.find(device => device.peerId === sourceId);
+  const retryMissing = !!(devices && !loading && !refreshing && retried !== discoveryKey && effectiveConfig &&
+    sourceId && sourceId !== localOwner?.ownerPeerId && source?.reachability.state !== 'offline' &&
+    !selectedAccount(modelAccounts, effectiveConfig)?.models.some(route => route.modelId === effectiveConfig.modelId));
+  useEffect(() => {
+    if (!retryMissing) return;
+    const timer = window.setTimeout(() => {
+      setRetried(discoveryKey);
+    }, 500);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [discoveryKey, retryMissing]);
   const handleScopedModelChange = useCallback(async (selection: AgentModelConfig) => {
     const operation = ++mutation.current;
     const previousConfig = scopedConfig;
@@ -377,7 +412,7 @@ export function useAIConfigManagement(
     return {
       ...baseResult,
       accounts: modelAccounts,
-      directoryLoading: directory?.key !== directoryKey,
+      directoryLoading: loading || refreshing || retryMissing,
       refreshSharedAccounts,
       config: effectiveConfig ?? null,
       handleModelChange: handleScopedModelChange,

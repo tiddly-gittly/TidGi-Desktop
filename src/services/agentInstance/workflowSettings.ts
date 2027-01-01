@@ -36,7 +36,7 @@ export function writableKnowledgeWorkspace(workspace: IWorkspace | undefined): w
 export function hasKnowledgeTools({ toolPolicy }: Pick<AgentDefinition, 'toolPolicy'>): boolean {
   // This module also runs in Preferences. Use the browser-safe policy resolver for legacy exclusions.
   const disabled = new Set(effectiveToolPolicy(toolPolicy)?.disabledTools);
-  return [['wikiSearch', 'wiki-read', 'wiki-search'], ['wikiOperation', 'wiki-put']].every(([toolId, ...calls]) => {
+  return [['wikiSearch', 'tiddler-read', 'tiddler-search'], ['wikiOperation', 'tiddler-put']].every(([toolId, ...calls]) => {
     if (disabled.has(toolId) || calls.some(call => disabled.has(call)) || (toolPolicy?.allowedTools && !toolPolicy.allowedTools.includes(toolId))) return false;
     const approval = toolPolicy?.options?.[toolId]?.approval;
     // Do not request an unattended handoff when a required tool needs confirmation.

@@ -25,7 +25,8 @@ export const wikiInvokeTiddlerDefinition = defineDesktopTool({
         conversationId: workflowContext.agent.id,
         runId: requestId,
         toolCallId: toolCall.toolCallId,
-      }, true);
+      }, 'write');
+      if (!wiki) throw new Error('Actions require an explicitly selected Desktop Wiki.');
       await wiki.wikiOperationInServer('invokeActionString', workspace.id, [title, variables], signal);
       return { success: true, data: JSON.stringify({ workspaceId: workspace.id, title, invoked: true }) };
     });

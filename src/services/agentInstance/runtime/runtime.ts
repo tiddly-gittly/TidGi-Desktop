@@ -33,9 +33,10 @@ import {
   resolveAgentLoopCapabilities,
   resolveAgentModelRoute,
   resolvePromptSource,
+  resolveRegistryScriptTools,
   ToolApprovalBroker,
 } from 'memeloop';
-import { resolvePeerModelRoute } from 'memeloop/device-network';
+import { createScriptToolsRpcHandler, type DeviceRpcHandler, resolvePeerModelRoute } from 'memeloop/device-network';
 import { initialConversationTitle } from '../conversationTitle';
 
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
@@ -59,6 +60,7 @@ import { registerDesktopTerminal } from './desktopTerminal';
 import { createDesktopImageToolHost } from './imageTools';
 import { MemeLoopDesktopLLMProvider } from './llmProvider';
 import { DesktopLoopCheckpointStore } from './loopCheckpointStore';
+import { desktopScriptDevices, pairedDesktopTools } from './pairedLocations';
 import { bindDesktopTools, MemeLoopDesktopToolRegistry, normalizeDesktopToolPolicy } from './toolRegistry';
 
 /**
@@ -95,8 +97,8 @@ export async function resolveDesktopAgentDefinition(options: {
     contributions.prompts = [
       ...contributions.prompts ?? [],
       {
-        id: 'tidgi-message-format',
-        caption: 'TidGi message format',
+        id: 'workflow:reply-format',
+        caption: 'Reply format',
         source: [],
         role: 'system',
         text: options.messageFormat === 'wikitext'
@@ -199,6 +201,13 @@ export class MemeLoopDesktopRuntime {
   private readonly toolApprovals = new DesktopToolApprovalBroker();
   private coreRuntimePromise: Promise<MemeLoopRuntime> | undefined;
   private disposeTerminal?: () => void;
+  private pairedTools?: DeviceRpcHandler;
+
+  public readonly handlePairedTool: DeviceRpcHandler = async request => {
+    await this.getCoreRuntime();
+    if (this.disposed || !this.pairedTools) throw new Error('rpc_unavailable');
+    return this.pairedTools(request);
+  };
 
   public constructor(
     private readonly options: {
@@ -248,6 +257,22 @@ export class MemeLoopDesktopRuntime {
     const pending = (async () => {
       const context = await this.createContext('__memeloop_runtime__');
       this.disposeTerminal = registerDesktopTerminal(this.toolRegistry, context);
+      const network = this.options.deviceNetworkService;
+      const pairedContext = { ...context, tools: pairedDesktopTools(context.tools) };
+      this.pairedTools = createScriptToolsRpcHandler({
+        getTrustedDevice: peerId => network.getTrustedDevice(peerId),
+        resolveTools: ({ remotePeerId, signal, conversationId }) =>
+          resolveRegistryScriptTools({
+            context: pairedContext,
+            conversationId,
+            invocation: { conversationId: conversationId ?? `paired:${remotePeerId}`, toolCallId: crypto.randomUUID(), signal },
+            permits: name => this.toolRegistry.canCallFromScript(name),
+            check: () => {
+              signal.throwIfAborted();
+              if (!network.getTrustedDevice(remotePeerId)) throw new Error('rpc_permission_denied');
+            },
+          }),
+      });
       const runtime = createMemeLoopRuntime(context, { runStateStore: new DesktopAgentRunStateStore(this.options.dataSource) });
       return {
         ...runtime,
@@ -381,9 +406,7 @@ export class MemeLoopDesktopRuntime {
       runtimeId: this.toolApprovals.runtimeId,
       toolApprovals: this.toolApprovals,
       ...remoteNetworkContext,
-      // A portable orchestration client is fixed to one peer. Until Desktop
-      // owns a fleet-aware target selector, direct trusted RPC is the explicit
-      // fallback and orchestration remains unsupported rather than misrouted.
+      scriptDevices: desktopScriptDevices(this.options.deviceNetworkService, remoteNetworkContext.localNodeId!),
       logger,
       loopCheckpoints: new DesktopLoopCheckpointStore(
         this.options.dataSource,

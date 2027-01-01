@@ -2,6 +2,7 @@
 import 'reflect-metadata';
 import { container } from '@services/container';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity } from '@services/database/schema/agent';
+import { ConversationWorkspaceChoiceEntity } from '@services/database/schema/conversationEditing';
 import {
   AgentLoopCheckpointEntity,
   ConversationAttachmentReferenceEntity,
@@ -17,16 +18,22 @@ import {
 } from '@services/database/schema/conversationEvent';
 import type { IExternalAPIService } from '@services/externalAPI/interface';
 import { waitForAIStreamResult } from '@services/externalAPI/waitForAIStreamResult';
-import { type AgentDefinition, createAgentLoopRunner, type ILLMProvider, type PortableLlmRequest, ProviderRegistry } from 'memeloop';
+import serviceIdentifier from '@services/serviceIdentifier';
+import { type AgentDefinition, createAgentLoopRunner, type ILLMProvider, type PortableLlmRequest, ProviderRegistry, type ToolDefinition } from 'memeloop';
+import { mkdir, mkdtempDisposable, readFile, realpath, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { DataSource } from 'typeorm';
 import { afterEach, expect, it, vi } from 'vitest';
-import { appendLocalConversationEvent } from '../conversationEventStore';
+import { appendLocalConversationEvent, rebuildConversationEventProjection } from '../conversationEventStore';
 import { hydrateConversationIdentity } from '../conversationIdentity';
 import { getConversationMeta } from '../conversationListQueries';
 import * as conversationTitle from '../conversationTitle';
 import { conversationToolSelection } from '../conversationToolSelection';
 import { AgentInstanceService } from '../index';
 import { MemeLoopDesktopToolRegistry } from '../runtime/toolRegistry';
+import { updateConversationIdentityDefinition } from '../tools/updateConversationIdentity';
+import { wikiCreateDefinition } from '../tools/wikiCreate';
 
 const entities = [
   AgentDefinitionEntity,
@@ -34,6 +41,7 @@ const entities = [
   AgentInstanceMessageEntity,
   AgentLoopCheckpointEntity,
   ConversationAttachmentReferenceEntity,
+  ConversationWorkspaceChoiceEntity,
   ConversationEventEntity,
   ConversationEventSequenceEntity,
   ConversationListStateEntity,
@@ -206,6 +214,115 @@ it('pins an implicit local executor before sync and never transfers execution on
   expect((await service.getConversationMeta('conversation'))?.executionPeerId).toBe('desktop');
 });
 
+it('persists attached resources through location events without selecting defaults or refreshing tabs', async () => {
+  const { db, service, updateTabsObservable } = await fixture({ withQuestion: false });
+  Object.assign(service, { preferenceService: { getPreferences: () => ({ autoDownloadConversationAttachments: false }) } });
+  const id = 'conversation';
+  const wiki = { nodeId: 'desktop', type: 'wiki' as const, workspaceId: 'notes' };
+  const peer = { ...wiki, nodeId: 'cli', name: 'Remote notes' };
+  const folder = { nodeId: 'cli', type: 'folder' as const, path: '/repo' };
+  const changed = vi.fn();
+  const defaults = vi.fn();
+  service.conversationLocationsChanged$.subscribe(changed);
+  service.conversationFolderChanged$.subscribe(defaults);
+  service.conversationWorkspaceChanged$.subscribe(defaults);
+  await expect(service.setConversationResources(id, [{ ...peer, nodeId: '' }])).rejects.toThrow('invalid_conversation_resources');
+  await service.setConversationResources(id, [wiki, peer, folder, peer]);
+  await service.setConversationResources(id, [wiki, peer, folder]);
+  expect(changed).toHaveBeenCalledExactlyOnceWith(id);
+  expect((await service.getConversationLocations(id)).resources).toEqual([wiki, peer, folder]);
+  await service.setConversationResources(id, [peer, folder]);
+  await rebuildConversationEventProjection(db, id);
+  expect((await service.getConversationMeta(id))?.resources).toEqual([peer, folder]);
+  await service.insertConversationEventsIfAbsent([{
+    kind: 'metadataPatch',
+    conversationId: id,
+    originNodeId: 'cli',
+    eventId: 'remote:clear',
+    originSequence: 1,
+    lamportClock: 10,
+    timestamp: 10,
+    patch: { resources: [] },
+  }]);
+  expect(changed).toHaveBeenCalledTimes(3);
+  expect(await service.getConversationLocations(id)).toMatchObject({ resources: [] });
+  expect(defaults).not.toHaveBeenCalled();
+  expect(updateTabsObservable).not.toHaveBeenCalled();
+});
+
+it.each(['new', 'empty', 'cloned'])('binds a %s project Wiki through the actual conversation workspace setter', async kind => {
+  const { service } = await fixture();
+  const temporary = await mkdtempDisposable(path.join(tmpdir(), 'tidgi-project-wiki-'));
+  const records = new Map<string, object>();
+  const workspaceService = {
+    getWorkspacesAsList: async () => [...records.values()],
+    get: async (id: string) => records.get(id),
+    create: async (config: object) => {
+      const workspace = { ...config, id: 'project-id' };
+      records.set(workspace.id, workspace);
+      return workspace;
+    },
+  };
+  Object.assign(service, { workspaceService });
+  const copyWikiTemplate = vi.fn();
+  const initializeWorkspaceView = vi.fn();
+  const services = new Map<unknown, unknown>([
+    [serviceIdentifier.AgentInstance, service],
+    [serviceIdentifier.Workspace, workspaceService],
+    [serviceIdentifier.Wiki, { copyWikiTemplate }],
+    [serviceIdentifier.WorkspaceView, { initializeWorkspaceView }],
+  ]);
+  vi.spyOn(container, 'get').mockImplementation(id => services.get(id));
+  async function execute(definition: ToolDefinition, input: object) {
+    const toolId = definition.toolId;
+    let result: Record<string, unknown> = {};
+    await definition.onResponseComplete?.({
+      toolCall: { found: true, toolId },
+      workflowContext: { agent: { id: 'conversation' } },
+      async executeToolCall(name: string, run: (parameters: unknown, signal: AbortSignal) => Promise<{ data: string }>) {
+        result = JSON.parse((await run(definition.llmToolSchemas![name].parse(input), new AbortController().signal)).data);
+      },
+    } as never);
+    return result;
+  }
+  try {
+    const parent = path.join(await realpath(temporary.path), 'projects', 'nested');
+    const folder = path.join(parent, 'Project');
+    const info = path.join(folder, 'tiddlywiki.info');
+    const config = path.join(folder, 'tidgi.config.json');
+    const original = JSON.stringify({ description: 'Cloned project', plugins: [] }, null, 2);
+    if (kind !== 'new') await mkdir(folder, { recursive: true });
+    if (kind === 'cloned') {
+      await writeFile(info, original);
+      await writeFile(config, '{"id":"foreign"}');
+    }
+    const { workspaceId } = await execute(wikiCreateDefinition, { folder });
+    expect(workspaceId).toBe('project-id');
+    if (kind === 'new') {
+      expect(await realpath(parent)).toBe(parent);
+      expect(copyWikiTemplate).toHaveBeenCalledExactlyOnceWith(parent, 'Project');
+    } else {
+      expect(copyWikiTemplate).not.toHaveBeenCalled();
+      if (kind === 'cloned') {
+        expect(await readFile(info, 'utf8')).toBe(original);
+        expect(await readFile(config, 'utf8')).toBe('{"id":"foreign"}');
+        expect(records.get('project-id')).toMatchObject({ useTidgiConfig: false, hibernateWhenUnused: true });
+        expect(initializeWorkspaceView).toHaveBeenCalledWith(expect.anything(), { isNew: false, from: 'load-existing', syncImmediately: false });
+      } else {
+        expect(JSON.parse(await readFile(info, 'utf8'))).toMatchObject({ description: 'Project' });
+      }
+    }
+    expect(await execute(wikiCreateDefinition, { folder })).toMatchObject({ workspaceId });
+    expect(initializeWorkspaceView).toHaveBeenCalledTimes(1);
+    expect(await service.getConversationWorkspace('conversation')).toBeUndefined();
+    await execute(updateConversationIdentityDefinition, { wiki: workspaceId });
+    expect(await service.getConversationWorkspace('conversation')).toBe(workspaceId);
+    expect(await service.getConversationLocations('conversation')).toMatchObject({ wiki: { nodeId: 'desktop', workspaceId } });
+  } finally {
+    await temporary.remove();
+  }
+});
+
 it('asks the selected executor for tool groups without transmitting local prompts or settings', async () => {
   const { service } = await fixture();
   const sendRpc = vi.fn(async () => ({ groups: ['bash', 'readFile'] }));
@@ -217,7 +334,7 @@ it('asks the selected executor for tool groups without transmitting local prompt
 
 it('projects only registered call names and scopes remote metadata to advertised groups', async () => {
   const { service } = await fixture();
-  const groups = ['wikiSearch', 'wiki-search', 'git', 'todoWrite', 'conversation-set-identity'];
+  const groups = ['wikiSearch', 'tiddler-search', 'git', 'todoWrite', 'conversation-update'];
   Object.assign(service, { memeLoopRuntime: { getCoreRuntime: async () => ({ getConversationToolGroups: async () => groups }) } });
   const registry = new MemeLoopDesktopToolRegistry();
   try {
@@ -225,8 +342,8 @@ it('projects only registered call names and scopes remote metadata to advertised
     expect(local).toMatchObject({ remote: false, groups });
     expect(local.callsByGroup?.wikiSearch).toEqual(registry.getToolCallNames('wikiSearch'));
     expect(local.callsByGroup?.git).toEqual(registry.getToolCallNames('git'));
-    expect(local.callsByGroup).not.toHaveProperty('conversation-set-identity');
-    const remoteGroups = ['git', 'wiki-search', 'todoWrite'];
+    expect(local.callsByGroup).not.toHaveProperty('conversation-update');
+    const remoteGroups = ['git', 'tiddler-search', 'todoWrite'];
     mockExecutor(service, async () => ({ groups: remoteGroups }));
     await service.setConversationExecutionPeer('conversation', 'mwc');
     expect(await service.getConversationToolGroups('conversation')).toEqual({
@@ -388,7 +505,7 @@ it('runs updateConversationIdentity from run-tool-script in the current conversa
     version: '1',
     workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
     contributions: { prompts: [{ id: 'system', role: 'system', text: 'Test' }] },
-    toolPolicy: { allowedTools: ['conversation-set-identity'], options: { 'conversation-set-identity': {} } },
+    toolPolicy: { allowedTools: ['conversation-update'], options: { 'conversation-update': {} } },
   };
   vi.spyOn(service, 'getAgentDefinition').mockResolvedValue(definition);
   const requests: PortableLlmRequest[] = [];
@@ -400,7 +517,7 @@ it('runs updateConversationIdentity from run-tool-script in the current conversa
       if (requests.length === 1) {
         titleBeforeModel = (await service.getAgentMetadata('conversation'))?.name;
         const source = `export default async function({ tools }) {
-          return await tools.call('conversation-set-identity', { title: '  Release notes  ', shortName: '小栈' });
+          return await tools.call('conversation-update', { title: '  Release notes  ', shortName: '小栈' });
         }`;
         yield { type: 'tool-call', toolCallId: 'script', toolName: 'run-tool-script', input: { source } };
         yield { type: 'finish', finishReason: 'tool-calls' };

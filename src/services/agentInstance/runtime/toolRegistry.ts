@@ -6,6 +6,7 @@ import { backlinksDefinition } from '../tools/backlinks';
 import { desktopBuiltinToolDefinitions } from '../tools/builtinToolDefinitions';
 import { conversationPurgeDefinition, conversationTrashDefinition } from '../tools/conversationTrash';
 import { editTiddlerDefinition } from '../tools/editTiddler';
+import { folderListDefinition } from '../tools/folderList';
 import { getErrorsDefinition } from '../tools/getErrors';
 import { gitToolDefinition } from '../tools/git';
 import { listTiddlersDefinition } from '../tools/listTiddlers';
@@ -13,8 +14,9 @@ import { mcpDefinition } from '../tools/modelContextProtocol';
 import { recentDefinition } from '../tools/recent';
 import { runChildAgentDefinition } from '../tools/spawnAgent';
 import { tocDefinition } from '../tools/toc';
-import { updateConversationIdentityDefinition } from '../tools/updateConversationIdentity';
+import { conversationGetDefinition, updateConversationIdentityDefinition } from '../tools/updateConversationIdentity';
 import { webFetchDefinition } from '../tools/webFetch';
+import { wikiCreateDefinition } from '../tools/wikiCreate';
 import { wikiOperationDefinition } from '../tools/wikiOperation';
 import { wikiSearchDefinition } from '../tools/wikiSearch';
 import { workspacesListDefinition } from '../tools/workspacesList';
@@ -28,9 +30,13 @@ const defaultApplicationDefinitions = [
   gitToolDefinition,
   webFetchDefinition,
   workspacesListDefinition,
+  wikiCreateDefinition,
+  folderListDefinition,
+  listTiddlersDefinition,
   wikiSearchDefinition,
   wikiOperationDefinition,
   runChildAgentDefinition,
+  conversationGetDefinition,
   updateConversationIdentityDefinition,
   getErrorsDefinition,
 ];
@@ -44,7 +50,6 @@ const scriptApplicationDefinitions = [
   backlinksDefinition,
   tocDefinition,
   recentDefinition,
-  listTiddlersDefinition,
 ];
 const modelToolSchemas = new Map(desktopBuiltinToolDefinitions.flatMap(definition => Object.entries(definition.llmToolSchemas ?? {})));
 const scriptApplicationTools = new Set(scriptApplicationDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})));
@@ -54,6 +59,7 @@ const savedGroupIds = new Map([
   ['spawnAgent', runChildAgentDefinition.toolId],
   ['spawn-agent', runChildAgentDefinition.toolId],
   ['updateConversationIdentity', updateConversationIdentityDefinition.toolId],
+  ['conversation-set-identity', updateConversationIdentityDefinition.toolId],
   ['conversation_send', 'conversation-send'],
   ['conversation_readMessages', 'conversation-read-messages'],
   ['generateImage', 'image-generate'],

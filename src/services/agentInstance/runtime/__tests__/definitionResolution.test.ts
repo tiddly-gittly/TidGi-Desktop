@@ -55,7 +55,7 @@ describe('Desktop Persona resolution', () => {
     const preferences = { [defaultWorkflowId]: selected };
     expect(await desktopWorkflowSettings(profile, {}, { get })).toEqual({ noteHandoff: false });
     expect(await desktopWorkflowSettings(profile, preferences, { get })).toEqual(selected);
-    f.instance.toolPolicy = { disabledTools: ['wiki-read'] };
+    f.instance.toolPolicy = { disabledTools: ['tiddler-read'] };
     expect(await desktopWorkflowSettings((await f.read())!, preferences, { get })).toEqual({ noteHandoff: false });
     expect(get.mock.calls).toEqual([['selected']]);
   });
@@ -124,8 +124,8 @@ describe('Desktop Persona resolution', () => {
     const second = await f.read();
     expect(f.getAgentMetadata).toHaveBeenCalledWith('chat');
     expect(f.getAgentDef).toHaveBeenCalledWith('assistant', 'chat');
-    expect(first?.contributions?.prompts?.map(node => node.id)).toEqual(['system', 'tidgi-message-format']);
-    expect(second?.contributions?.prompts?.map(node => node.id)).toEqual(['local', 'tidgi-message-format']);
+    expect(first?.contributions?.prompts?.map(node => node.id)).toEqual(['system', 'workflow:reply-format']);
+    expect(second?.contributions?.prompts?.map(node => node.id)).toEqual(['local', 'workflow:reply-format']);
     expect(second?.modelConfig).toEqual(f.instance.modelConfig);
     expect(f.instance.contributions.prompts).toHaveLength(1);
     expect(f.definition.contributions?.prompts).toHaveLength(1);

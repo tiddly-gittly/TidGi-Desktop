@@ -39,7 +39,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
     }));
     services.agentInstance.getAgentRunStatus = vi.fn(async runId =>
       runId === 'first'
-        ? runStatus(cancelled ? 'cancelled' : 'running', 'first', 't1', 'first')
+        ? { ...runStatus(cancelled ? 'cancelled' : 'running', 'first', 't1', 'first'), progress: { phase: 'tool' as const, outputTokens: 12 } }
         : runStatus(cancelled ? 'completed' : 'queued', 'second', 't2', 'second')
     );
     services.agentInstance.cancelAgentRun = vi.fn(async () => {
@@ -55,6 +55,7 @@ describe('DesktopAgentExecutionCoordinator', () => {
         expect(services.agentInstance.getAgentRunStatus).toHaveBeenCalledWith('second');
       });
       expect(services.agentInstance.executeAgentRunForRenderer).toHaveBeenCalledWith(expect.objectContaining({ sendMode: 'queue' }));
+      expect(coordinator.getRunProgress('conversation-1', target)).toMatchObject({ state: 'running', phase: 'tool', outputTokens: 12 });
       await coordinator.cancel({ target, provenance: provenanceOf('t1', 'first') });
       expect(services.agentInstance.cancelAgentRun).toHaveBeenCalledExactlyOnceWith('first');
       await expect(second).resolves.toMatchObject({ runId: 'second' });
@@ -317,6 +318,44 @@ describe('DesktopAgentExecutionCoordinator', () => {
     expect(extractAgentRunError(received)).toEqual(runError);
     expect(services.agentInstance.getAgentRunStatus).not.toHaveBeenCalled();
     await coordinator.dispose();
+  });
+
+  it.each([true, false])('reads progress on the existing remote poll and supports legacy peers (legacy: %s)', async legacy => {
+    const services = createServices();
+    const send = services.deviceNetwork.sendRpc;
+    const reads: unknown[] = [];
+    const done = Promise.withResolvers<undefined>();
+    services.deviceNetwork.sendRpc = vi.fn(async (peerId, method, parameters, options) => {
+      if (method !== 'memeloop.agent.getRunStatus') return send(peerId, method, parameters, options);
+      reads.push(parameters);
+      if (legacy && Object.hasOwn(parameters as object, 'includeProgress')) throw new Error('Invalid Agent device RPC request.includeProgress');
+      if (reads.length === (legacy ? 2 : 1)) {
+        const status = runStatus('running', 'remote-run', 'turn-1', 'request-1');
+        return { status: legacy ? status : { ...status, progress: { phase: 'generating' } } };
+      }
+      await done.promise;
+      return send(peerId, method, parameters, options);
+    });
+    const target = { kind: 'remote', peerId: 'peer-remote' } as const;
+    const coordinator = createDesktopAgentExecutionCoordinator('peer-local', { createId: sequentialIds(), pollIntervalMs: 1, services });
+    const completion = coordinator.execute({ target, provenance: provenanceOf('turn-1', 'request-1'), message: 'hello' });
+    try {
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(legacy ? 3 : 2);
+      });
+      expect(reads[0]).toEqual({ runId: 'remote-run', includeProgress: true });
+      expect(reads.at(-1)).toEqual(legacy ? { runId: 'remote-run' } : reads[0]);
+      const run = coordinator.getRunProgress('conversation-1', target);
+      expect(run?.state).toBe('running');
+      expect(run?.phase).toBe(legacy ? undefined : 'generating');
+      expect(run?.outputTokens).toBeUndefined();
+      expect(coordinator.getRunProgress('conversation-1', { kind: 'local' })).toBeUndefined();
+    } finally {
+      done.resolve(undefined);
+      await completion;
+      await coordinator.dispose();
+    }
+    expect(coordinator.getRunProgress('conversation-1', target)).toBeUndefined();
   });
 
   it('synchronizes the original conversation before runTurn and fetches its terminal results', async () => {

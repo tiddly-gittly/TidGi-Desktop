@@ -17,6 +17,7 @@ import {
   conversationBranchIdentity,
   conversationEventAttachmentReferences,
   createMessageDetailTextProjection,
+  deduplicateConversationResources,
   projectConversationMessageForList,
   shouldIndexMessageDetail,
 } from 'memeloop';
@@ -40,7 +41,7 @@ async function ensureMetadataConversationProjection(
       const nextPurge = event.patch.lifecycle?.state === 'purged';
       if (previousPurge === nextPurge ? compareLww(event, current) <= 0 : previousPurge) continue;
     }
-    const valueJson = canonicalJson(value);
+    const valueJson = canonicalJson(field === 'resources' && event.patch.resources ? deduplicateConversationResources(event.patch.resources) : value);
     if (Buffer.byteLength(valueJson, 'utf8') > 48 * 1024) {
       throw eventStoreError('VALIDATION_ERROR', `metadataPatch field ${field} exceeds 48 KiB`);
     }
@@ -85,9 +86,9 @@ async function ensureMetadataConversationProjection(
     if (typeof title === 'string') instance.name = title;
     instance.modified = new Date(event.timestamp);
   }
-  // The initial local metadata event reserves the tab identity. A later
-  // edit (including selection of a remote host) publishes it before sync.
-  if (event.originSequence > 1) instance.startupDraft = false;
+  // A landing draft can follow the source Wiki repeatedly before first use.
+  // Changing or clearing just that selection must not publish it to history/sync.
+  if (event.originSequence > 1 && Object.keys(event.patch).some(key => key !== 'wiki')) instance.startupDraft = false;
   if (lifecycle) instance.closed = lifecycle.state !== 'active';
   const deltaWinner = await winnerRepository.findOneBy({ conversationId: event.conversationId, field: 'instanceDelta' });
   if (deltaWinner) {

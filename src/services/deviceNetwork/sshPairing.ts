@@ -22,7 +22,7 @@ export async function listSshTargets(config = join(homedir(), '.ssh', 'config'))
 // selected CLI, identity and paired device; it never sends a fresh invitation.
 const environment = `set -eu
 umask 077
-export PATH="$HOME/.local/bin:$PATH"`;
+export PATH="$HOME/.local/bin:$HOME/.memeloop/cli/bin:$PATH"`;
 
 function connectCommand(): string {
   const version = devDependencies['memeloop-cli'];
@@ -30,7 +30,10 @@ function connectCommand(): string {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected an exact memeloop-cli release version');
   return `${environment}
 if ! command -v memeloop >/dev/null; then
-  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@${version} </dev/null >&2
+  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.memeloop/cli" --omit=dev --no-audit --no-fund memeloop-cli@${version} </dev/null >&2
+  if mkdir -p "$HOME/.local/bin" 2>/dev/null && [ -w "$HOME/.local/bin" ] && [ ! -e "$HOME/.local/bin/memeloop" ] && [ ! -L "$HOME/.local/bin/memeloop" ]; then
+    ln -s "$HOME/.memeloop/cli/bin/memeloop" "$HOME/.local/bin/memeloop"
+  fi
 fi
 memeloop remote ensure </dev/null
 exec memeloop device pair -`;

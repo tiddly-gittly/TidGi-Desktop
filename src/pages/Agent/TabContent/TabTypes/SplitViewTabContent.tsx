@@ -1,18 +1,16 @@
 import { Box } from '@mui/material';
 import { styled } from '@mui/material/styles';
-import React, { useEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useTabStore } from '../../store/tabStore';
-import { ISplitViewTab } from '../../types/tab';
+import { type IChatTab, type ISplitViewTab, type TabItem, TabType } from '../../types/tab';
 import { TabContentView } from '../TabContentView';
 
-// Props for split view tab content
-interface SplitViewTabContentProps {
-  tab: ISplitViewTab;
-}
+const minimum = 20;
+const maximum = 80;
+const clamp = (value: number) => Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, value)) : 50;
 
-// Container for split view
 const Container = styled(Box)`
   display: flex;
   flex-direction: column;
@@ -23,183 +21,176 @@ const Container = styled(Box)`
   background-color: ${props => props.theme.palette.background.paper};
 `;
 
-// Grid container for split view
-const SplitViewContainer = styled(Box, { shouldForwardProp: (property) => !/^\$/.test(String(property)) })<{ $splitratio: number }>`
+const SplitViewContainer = styled(Box)`
   display: grid;
   width: 100%;
   height: 100%;
-  grid-template-columns: ${props => props.$splitratio}fr ${props => 100 - props.$splitratio}fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   position: relative;
+  &[data-paired] {
+    grid-template-columns: var(--split-ratio) minmax(0, 1fr);
+  }
+  &[data-dragging]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+    cursor: col-resize;
+    user-select: none;
+  }
 `;
 
-// Individual pane in split view
 const SplitViewPane = styled(Box)`
   height: 100%;
+  box-sizing: border-box;
   overflow: hidden;
-  padding: 4px;
+  &[data-split] {
+    padding: 4px;
+  }
 `;
 
-// Divider component between split panes
-const Divider = styled(Box, { shouldForwardProp: (property) => !/^\$/.test(String(property)) })<{ $left: number }>`
+const Pane = memo(function Pane({ tab, isSplitView }: { tab: TabItem; isSplitView: boolean }) {
+  return (
+    <SplitViewPane data-split={isSplitView || undefined}>
+      <TabContentView tab={tab} isSplitView={isSplitView} />
+    </SplitViewPane>
+  );
+});
+
+const Divider = styled(Box)`
   position: absolute;
   top: 0;
   bottom: 0;
   width: 6px;
   background-color: ${props => props.theme.palette.divider};
   cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
   z-index: 10;
-  left: calc(${props => props.$left}% - 3px);
-  &.dragging {
+  left: calc(var(--split-ratio) - 3px);
+  [data-dragging] > &, &:focus-visible {
     background-color: ${props => props.theme.palette.primary.main};
   }
 `;
 
-// Full-screen overlay during drag to prevent webviews from blocking mouse events
-const DragOverlay = styled(Box)`
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 9;
-  cursor: col-resize;
-  background: transparent;
-`;
-
-/**
- * Split View Tab Content Component
- * Displays multiple tabs side by side in a split view
- */
-export const SplitViewTabContent: React.FC<SplitViewTabContentProps> = ({ tab }) => {
-  const { updateSplitRatio } = useTabStore();
-  const [isDragging, setIsDragging] = useState(false);
-  const [temporarySplitRatio, setTemporarySplitRatio] = useState(tab.splitRatio);
-  const dividerReference = useRef<HTMLDivElement>(null);
-  const containerReference = useRef<HTMLDivElement>(null);
-  const dragStateReference = useRef({ isDragging: false, startX: 0, startRatio: 0 });
-  const temporarySplitRatioReference = useRef(temporarySplitRatio);
-
-  // Get the tabs to be displayed in split view
-  const childTabs = tab.childTabs;
-  const splitRatio = tab.splitRatio;
-
-  // Keep ref in sync with state
-  React.useEffect(() => {
-    temporarySplitRatioReference.current = temporarySplitRatio;
-  }, [temporarySplitRatio]);
-
-  // Sync temp ratio when tab changes
-  React.useEffect(() => {
-    setTemporarySplitRatio(splitRatio);
-  }, [splitRatio]);
-
-  // Handle divider drag
-  useEffect(() => {
-    const dividerElement = dividerReference.current;
-    const containerElement = containerReference.current;
-    if (!dividerElement || !containerElement) return;
-
-    const handleMouseDown = (event: MouseEvent) => {
-      event.preventDefault(); // Prevent text selection during drag
-      dragStateReference.current.isDragging = true;
-      dragStateReference.current.startX = event.clientX;
-      dragStateReference.current.startRatio = temporarySplitRatioReference.current;
-      setIsDragging(true);
-      document.body.style.cursor = 'col-resize';
-      document.body.style.userSelect = 'none'; // Prevent text selection
-
-      document.addEventListener('mousemove', handleMouseMove);
-      document.addEventListener('mouseup', handleMouseUp);
-    };
-
-    const handleMouseMove = (event: MouseEvent) => {
-      if (!dragStateReference.current.isDragging) return;
-      event.preventDefault(); // Prevent text selection during drag
-
-      const containerWidth = containerElement.offsetWidth;
-      const deltaX = event.clientX - dragStateReference.current.startX;
-      const deltaRatio = (deltaX / containerWidth) * 100;
-      const newRatio = Math.max(20, Math.min(80, dragStateReference.current.startRatio + deltaRatio));
-
-      // Only update local UI state during drag, don't trigger any store updates
-      setTemporarySplitRatio(newRatio);
-    };
-
-    const handleMouseUp = () => {
-      dragStateReference.current.isDragging = false;
-      setIsDragging(false);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
-
-      // Save the final position to store after drag is complete
-      void (async () => {
-        await updateSplitRatio(temporarySplitRatioReference.current);
-        // Re-align views after a short delay to ensure the UI has updated
-        setTimeout(() => {
-          void window.service.workspaceView.realignActiveWorkspace();
-        }, 100);
-      })();
-    };
-
-    dividerElement.addEventListener('mousedown', handleMouseDown);
-
-    return () => {
-      dividerElement.removeEventListener('mousedown', handleMouseDown);
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
-      // Clean up styles
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-  }, [updateSplitRatio]); // 移除 tempSplitRatio 从依赖项
-
+export function SplitViewTabContent({ tab }: { tab: ISplitViewTab | IChatTab }) {
   const { t } = useTranslation('agent');
+  const updateSplitRatio = useTabStore(state => state.updateSplitRatio);
+  const gridReference = useRef<HTMLDivElement>(null);
+  const dividerReference = useRef<HTMLDivElement>(null);
+  const isSplitView = tab.type === TabType.SPLIT_VIEW;
+  const childTabs = isSplitView ? tab.childTabs : [tab];
+  const ratio = isSplitView ? clamp(tab.splitRatio) : 50;
+  const leftId = childTabs[0]?.id;
+  const rightId = childTabs[1]?.id;
 
-  // When there are no child tabs, this component shouldn't render at all
-  // The parent component should detect this and close the split view tab
-  // This is a fallback in case the tab somehow persists with no children
-  if (childTabs.length === 0) {
-    return (
-      <Container>
-        <Box
-          sx={{
-            p: 2,
-          }}
-        >
-          {t('SplitView.NoTabs')}
-        </Box>
-      </Container>
-    );
-  }
+  useLayoutEffect(() => {
+    const grid = gridReference.current;
+    const divider = dividerReference.current;
+    if (!grid || !divider) return;
+
+    // Keep the preview off the React/store path. Both panes retain their DOM and
+    // native embeds can follow the grid through their existing ResizeObservers.
+    let current = ratio;
+    const preview = (value: number) => {
+      current = clamp(value);
+      grid.style.setProperty('--split-ratio', `${current}%`);
+      divider.setAttribute('aria-valuenow', String(current));
+    };
+    preview(ratio);
+    const commit = () => {
+      void updateSplitRatio(current).then(() => window.service.workspaceView.realignActiveWorkspace());
+    };
+
+    let cancelDrag: (() => void) | undefined;
+    const start = (event: PointerEvent) => {
+      if (cancelDrag || event.button !== 0 || (event.pointerType === 'touch' && !event.isPrimary)) return;
+      const width = grid.getBoundingClientRect().width;
+      if (width <= 0) return;
+      event.preventDefault();
+      divider.focus({ preventScroll: true });
+      const { pointerId, clientX } = event;
+      const initial = current;
+      const controller = new AbortController();
+      const options = { capture: true, signal: controller.signal };
+      grid.dataset.dragging = 'true';
+
+      // The overlay covers iframes, but a native WebContentsView sits above the
+      // renderer. Capture on the exposed 6px gutter before the pointer leaves it.
+      try {
+        divider.setPointerCapture(pointerId);
+      } catch {
+        // Window listeners still handle a drag within the renderer.
+      }
+
+      const finish = (save: boolean) => {
+        controller.abort();
+        cancelDrag = undefined;
+        delete grid.dataset.dragging;
+        if (divider.hasPointerCapture?.(pointerId)) divider.releasePointerCapture(pointerId);
+        if (!save) preview(initial);
+        else if (current !== initial) commit();
+      };
+      cancelDrag = () => {
+        finish(false);
+      };
+      const cancelPointer = (pointer: PointerEvent) => {
+        if (pointer.pointerId === pointerId) finish(false);
+      };
+      window.addEventListener('pointermove', pointer => {
+        if (pointer.pointerId !== pointerId) return;
+        // A native sibling can receive the release without notifying this renderer.
+        if (pointer.pointerType === 'mouse' && !(pointer.buttons & 1)) {
+          finish(false);
+          return;
+        }
+        preview(initial + (pointer.clientX - clientX) * 100 / width);
+      }, options);
+      window.addEventListener('pointerup', pointer => {
+        if (pointer.pointerId === pointerId) finish(true);
+      }, options);
+      window.addEventListener('pointercancel', cancelPointer, options);
+      divider.addEventListener('lostpointercapture', cancelPointer, options);
+      window.addEventListener('blur', cancelDrag, { signal: controller.signal });
+    };
+    const adjust = (event: KeyboardEvent) => {
+      if (cancelDrag || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+      event.preventDefault();
+      const next = clamp(current + (event.key === 'ArrowLeft' ? -1 : 1));
+      if (next === current) return;
+      preview(next);
+      commit();
+    };
+    divider.addEventListener('pointerdown', start);
+    divider.addEventListener('keydown', adjust);
+    return () => {
+      cancelDrag?.();
+      divider.removeEventListener('pointerdown', start);
+      divider.removeEventListener('keydown', adjust);
+      grid.style.removeProperty('--split-ratio');
+    };
+  }, [tab.id, leftId, rightId, ratio, updateSplitRatio]);
 
   return (
     <Container>
-      <SplitViewContainer ref={containerReference} $splitratio={temporarySplitRatio} data-testid='split-view-container'>
-        {childTabs[0] && (
-          <SplitViewPane>
-            <TabContentView key={childTabs[0].id} tab={childTabs[0]} isSplitView={true} />
-          </SplitViewPane>
-        )}
-
-        {childTabs.length > 1 && childTabs[1] && (
-          <SplitViewPane>
-            <TabContentView key={childTabs[1].id} tab={childTabs[1]} isSplitView={true} />
-          </SplitViewPane>
-        )}
-
+      <SplitViewContainer ref={gridReference} data-paired={childTabs.length > 1 || undefined} data-testid='split-view-container'>
+        {childTabs.slice(0, 2).map(child => <Pane key={child.id} tab={child} isSplitView={isSplitView} />)}
+        {childTabs.length === 0 && <Box sx={{ p: 2 }}>{t('SplitView.NoTabs')}</Box>}
         {childTabs.length > 1 && (
-          <>
-            <Divider
-              ref={dividerReference}
-              className={isDragging ? 'dragging' : ''}
-              $left={temporarySplitRatio}
-            />
-            {isDragging && <DragOverlay />}
-          </>
+          <Divider
+            ref={dividerReference}
+            role='separator'
+            tabIndex={0}
+            aria-label={t('Tab.Title.SplitView')}
+            aria-orientation='vertical'
+            aria-valuemin={minimum}
+            aria-valuemax={maximum}
+            aria-valuenow={ratio}
+          />
         )}
       </SplitViewContainer>
     </Container>
   );
-};
+}

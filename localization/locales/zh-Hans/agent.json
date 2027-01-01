@@ -108,14 +108,51 @@
     },
     "Continue": "继续生成",
     "RunStatus": {
+      "Waiting": "等待模型首次输出",
+      "Generating": "正在生成",
+      "Tool": "正在执行工具",
+      "OutputTokens": "本轮输出 {{tokens}} 词元",
       "Working": "正在处理…",
       "Queued": "正在准备请求…",
       "Cancelling": "正在取消…"
     },
     "Workspace": {
-      "Label": "工作区",
-      "Active": "当前激活的工作区",
-      "None": "无工作区"
+      "FollowDevice": "跟随设备设置",
+      "Label": "知识库",
+      "ExecutionDefault": "默认知识库"
+    },
+    "Location": {
+      "Device": "设备",
+      "ChooseFolder": "选择文件夹",
+      "AttachFolder": "附加文件夹",
+      "AttachWiki": "附加知识库",
+      "Attached": "本对话已附加的资源",
+      "Remove": "从本对话移除 {{resource}}",
+      "AttachHint": "附加后，本对话的后续消息也可以使用此资源。",
+      "DefaultHint": "附加到本对话，并设为同类资源的默认选项。",
+      "Unavailable": "无法连接到 {{device}}。",
+      "LoadFailed": "无法读取或更新 {{device}} 上的对话位置。",
+      "BrowseFailed": "无法打开此目录，请检查设备连接和访问权限。",
+      "ParentFolder": "上级目录",
+      "MoreFolders": "加载更多文件夹",
+      "NoSubfolders": "没有子文件夹",
+      "DefaultWiki": "本对话的默认知识库",
+      "SetDefault": "设为本对话的默认选项",
+      "DefaultFolder": "本对话的默认文件夹",
+      "ClearDefault": "清除本对话的默认设置",
+      "Attach": "附加到本对话"
+    },
+    "RemoteTools": {
+      "Show": "查看工具调用",
+      "More": "加载更多调用",
+      "Hide": "收起工具调用",
+      "Empty": "本轮没有工具调用",
+      "Retry": "读取工具调用失败，重试"
+    },
+    "WikiReader": {
+      "Open": "分屏打开知识库",
+      "Default": "默认知识库",
+      "Failed": "无法打开知识库，请检查设备连接后刷新重试。"
     },
     "Rendering": {
       "Source": "源文本",
@@ -748,7 +785,10 @@
       "conversation-read-messages": "读取会话消息",
       "conversation-send": "向其他会话发消息",
       "conversation-set-avatar": "更新头像",
-      "conversation-set-identity": "设置会话标题和简称",
+      "conversation-get": "查看会话设置",
+      "conversation-update": "更新会话设置",
+      "folder-list": "浏览文件夹",
+      "wiki-create": "创建知识库",
       "conversation-trash": "查看和恢复回收站中的会话",
       "conversationTrash": "查看和恢复回收站中的会话",
       "edit-heartbeat": "编辑定期检查设置",
@@ -800,22 +840,22 @@
       "web-screenshot": "截取网页",
       "web-search": "搜索互联网",
       "webFetch": "获取网页内容",
-      "wiki-backlinks": "查找 Wiki 反向链接",
+      "tiddler-backlinks": "查找 Wiki 反向链接",
       "wiki-catalog": "查阅 Wiki 插件指南",
-      "wiki-delete": "删除 Wiki 条目",
-      "wiki-errors": "查看 Wiki 错误",
-      "wiki-list": "列出 Wiki 条目",
+      "tiddler-delete": "删除 Wiki 条目",
+      "tiddler-errors": "查看 Wiki 错误",
+      "tiddler-list": "列出 Wiki 条目",
       "wiki-list-plugins": "列出 Wiki 插件",
-      "wiki-list-workspaces": "列出 Wiki 工作区",
-      "wiki-patch": "替换 Wiki 条目中的文本",
-      "wiki-put": "新建或覆盖 Wiki 条目",
-      "wiki-read": "读取 Wiki 条目",
-      "wiki-recent": "查看 Wiki 最近修改",
+      "wiki-list": "列出知识库",
+      "tiddler-patch": "替换 Wiki 条目中的文本",
+      "tiddler-put": "新建或覆盖 Wiki 条目",
+      "tiddler-read": "读取 Wiki 条目",
+      "tiddler-recent": "查看 Wiki 最近修改",
       "wiki-reindex": "更新 Wiki 搜索索引",
       "wiki-run-action": "执行 Wiki 操作",
       "wiki-run-query": "查询 Wiki 数据源",
-      "wiki-search": "搜索 Wiki",
-      "wiki-tree": "查看 Wiki 目录",
+      "tiddler-search": "搜索 Wiki",
+      "tiddler-tree": "查看 Wiki 目录",
       "wikiOperation": "修改 Wiki 内容",
       "wikiSearch": "搜索 Wiki",
       "workspacesList": "列出工作区",
@@ -960,7 +1000,7 @@
             "Title": "结束日期"
           },
           "workspaceId": {
-            "Description": "请原样填写 wiki-list-workspaces 返回的 workspaceId，不要使用显示名称。",
+            "Description": "请原样填写 wiki-list 返回的 workspaceId，不要使用显示名称。",
             "Title": "工作区 ID"
           }
         }
@@ -1075,7 +1115,7 @@
       "SourceTypeTitle": "源类型",
       "Title": "Wiki 搜索",
       "Tool": {
-        "Description": "按关键词（默认）、TiddlyWiki 筛选器或向量相似度搜索条目。用 wiki-read 读取匹配的条目。",
+        "Description": "按关键词（默认）、TiddlyWiki 筛选器或向量相似度搜索条目。用 tiddler-read 读取匹配的条目。",
         "Parameters": {
           "filter": {
             "Description": "TiddlyWiki 筛选器表达式",
@@ -1098,7 +1138,7 @@
             "Title": "阈值"
           },
           "workspaceId": {
-            "Description": "wiki-list-workspaces 返回的准确 ID。省略时使用会话绑定的 Wiki，或唯一可用的 Wiki。",
+            "Description": "wiki-list 返回的准确 ID。省略时使用会话绑定的 Wiki；未绑定时使用私有默认 Wiki。",
             "Title": "工作区 ID"
           }
         },
@@ -1124,7 +1164,7 @@
       "List": "分页列出符合所有条件的条目，仅返回指定字段。",
       "ListPlugins": "列出此 Wiki 已安装的插件。",
       "Patch": "将唯一匹配的原文 oldString 替换为 newString，保留其他字段。",
-      "Put": "新建或完整替换条目。必须提供完整正文；局部修改请用 wiki-patch。",
+      "Put": "新建或完整替换条目。必须提供完整正文；局部修改请用 tiddler-patch。",
       "Read": "按准确标题读取条目正文和字段。",
       "Recent": "列出最近修改的条目，按修改时间从新到旧排列。",
       "Tree": "从根条目沿标签层级展开目录。",
@@ -1229,7 +1269,7 @@
     },
     "Git": {
       "Error": {
-        "WorkspaceNotFound": "找不到 ID 为“{{workspaceId}}”的 Wiki 工作区。请用 wiki-list-workspaces 获取有效的 workspaceId。"
+        "WorkspaceNotFound": "找不到 ID 为“{{workspaceId}}”的 Wiki 工作区。请用 wiki-list 获取有效的 workspaceId。"
       }
     },
     "Schema": {

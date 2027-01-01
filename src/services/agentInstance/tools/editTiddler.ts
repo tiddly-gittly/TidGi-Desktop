@@ -15,22 +15,24 @@ export const editTiddlerDefinition = defineWikiGroup({
   description: 'Replace a unique substring inside a tiddler — returns a diff with +/- counts',
   configSchema: EditTiddlerParameterSchema,
 }, {
-  async 'wiki-patch'({ workspaceId, title, oldString, newString }, invocation) {
-    const { workspace, wiki, signal } = await resolveWiki(workspaceId, invocation, true);
-    const text = await wiki.wikiOperationInServer(WikiChannel.getTiddlerText, workspace.id, [title], signal);
+  async 'tiddler-patch'({ workspaceId, title, oldString, newString }, invocation) {
+    const { workspace, wiki, privateWiki, signal } = await resolveWiki(workspaceId, invocation, 'write');
+    const text = privateWiki ? privateWiki.wiki.getTiddler(title)?.fields.text : await wiki.wikiOperationInServer(WikiChannel.getTiddlerText, workspace.id, [title], signal);
     signal?.throwIfAborted();
-    if (typeof text !== 'string') throw new Error('Tiddler not found. Use wiki-put to create it.');
+    if (typeof text !== 'string') throw new Error('Tiddler not found. Use tiddler-put to create it.');
     const start = text.indexOf(oldString);
-    if (start < 0) throw new Error('oldString not found. Use wiki-read to check the current text.');
+    if (start < 0) throw new Error('oldString not found. Use tiddler-read to check the current text.');
     if (text.indexOf(oldString, start + 1) !== -1) throw new Error('oldString matches multiple locations. Include more surrounding context.');
     const before = text.slice(0, start);
     const updated = before + newString + text.slice(start + oldString.length);
-    await wiki.wikiOperationInServer(WikiChannel.setTiddlerText, workspace.id, [title, updated], signal);
+    if (privateWiki) await privateWiki.save(title, updated, {}, signal, text);
+    else await wiki.wikiOperationInServer(WikiChannel.setTiddlerText, workspace.id, [title, updated], signal);
 
     const line = before.split('\n').length;
     const removed = oldString.split('\n');
     const added = newString === '' ? [] : newString.split('\n');
     return {
+      ok: true,
       type: 'edit-tiddler-diff',
       title,
       workspaceId: workspace.id,

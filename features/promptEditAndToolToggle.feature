@@ -46,9 +46,9 @@ Feature: Agent Prompt Editing and Tool Toggle
   Scenario: Disabling Wiki search removes it from script discovery and execution without rewriting the system prompt
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments |
-      | | false | run-tool-script | {"source":"export default async ({tools}) => (await tools.search('wiki-search')).items.some(t => t.name === 'wiki-search') && (await tools.describe('wiki-search')).parameters ? 'SEARCH_AVAILABLE' : 'SEARCH_MISSING'"} |
+      | | false | run-tool-script | {"source":"export default async ({tools}) => (await tools.search('tiddler-search')).items.some(t => t.name === 'tiddler-search') && (await tools.describe('tiddler-search')).parameters ? 'SEARCH_AVAILABLE' : 'SEARCH_MISSING'"} |
       | 第一次回复（工具启用时） | false | | |
-      | | false | run-tool-script | {"source":"export default async ({tools}) => { if ((await tools.search('wiki-search')).items.some(t => t.name === 'wiki-search')) return 'STILL_LISTED'; try { await tools.call('wiki-search', {workspaceId:{{wikiWorkspaceId}}, mode:'filter', filter:'[title[Index]]'}); return 'STILL_CALLABLE'; } catch { return 'SEARCH_BLOCKED'; } }"} |
+      | | false | run-tool-script | {"source":"export default async ({tools}) => { if ((await tools.search('tiddler-search')).items.some(t => t.name === 'tiddler-search')) return 'STILL_LISTED'; try { await tools.call('tiddler-search', {workspaceId:{{wikiWorkspaceId}}, mode:'filter', filter:'[title[Index]]'}); return 'STILL_CALLABLE'; } catch { return 'SEARCH_BLOCKED'; } }"} |
       | 第二次回复（工具禁用后） | false | | |
     # Open edit agent definition page
     When I click on a "tab list" element with selector "[data-testid='tab-list-button']"
@@ -61,7 +61,7 @@ Feature: Agent Prompt Editing and Tool Toggle
     And I press "Enter" key
     Then I should see "第一次回复（工具启用时）" text in "[data-testid='assistant-message']" or its frames
     And the last AI request tool message should contain "SEARCH_AVAILABLE"
-    And the last AI request system prompt should not contain "wiki-search"
+    And the last AI request system prompt should not contain "tiddler-search"
     When I click on a "Wiki search tool group" element with selector "[data-testid='edit-agent-prompt-form'] input[value='wikiSearch']:checked"
     # Wait for the preview agent to be recreated (form change triggers recreation with 500ms debounce)
     And I wait for 1.5 seconds for "preview agent recreation after form change"
@@ -71,4 +71,4 @@ Feature: Agent Prompt Editing and Tool Toggle
     And I press "Enter" key
     Then I should see "第二次回复（工具禁用后）" text in "[data-testid='assistant-message']" or its frames
     And the last AI request tool message should contain "SEARCH_BLOCKED"
-    And the last AI request system prompt should not contain "wiki-search"
+    And the last AI request system prompt should not contain "tiddler-search"

@@ -42,12 +42,13 @@ export const wikiSearchDefinition = defineWikiGroup({
   description: t('Schema.WikiSearch.Description'),
   configSchema: WikiSearchParameterSchema,
 }, {
-  async 'wiki-search'(input, invocation) {
-    const { workspace, scope, filter, fieldsFor, signal } = await resolveWiki(input.workspaceId, invocation);
+  async 'tiddler-search'(input, invocation) {
+    const { workspace, scope, privateWiki, filter, fieldsFor, signal } = await resolveWiki(input.workspaceId, invocation);
     const { limit = 10 } = input;
     const scores = new Map<string, number>();
     let titles: string[];
     if (input.mode === 'vector') {
+      if (privateWiki) throw new Error('Vector search requires a Desktop Wiki.');
       const { config, service } = await embeddings(signal);
       const hits = await service.searchSimilar(workspace.id, input.query, config, limit, input.threshold ?? 0.7);
       signal?.throwIfAborted();
@@ -63,15 +64,16 @@ export const wikiSearchDefinition = defineWikiGroup({
       titles = await filter(`${expression} +[limit[${limit}]]`);
     }
     const text = new Map((await fieldsFor(titles)).map(row => [row.title, row.text]));
-    return { workspaceId: workspace.id, mode: input.mode ?? 'keyword', items: titles.map(title => ({ title, text: text.get(title), similarity: scores.get(title) })) };
+    // The shared handoff loop recognizes a successful search by its tiddlers array.
+    return { workspaceId: workspace.id, mode: input.mode ?? 'keyword', tiddlers: titles.map(title => ({ title, text: text.get(title), similarity: scores.get(title) })) };
   },
-  async 'wiki-read'({ workspaceId, title }, invocation) {
+  async 'tiddler-read'({ workspaceId, title }, invocation) {
     const { workspace, read } = await resolveWiki(workspaceId, invocation);
     return { workspaceId: workspace.id, tiddler: await read(title) };
   },
   async 'wiki-reindex'({ workspaceId, forceUpdate = false }, invocation) {
-    const { workspace, scope, signal } = await resolveWiki(workspaceId, invocation);
-    if (scope) throw new Error('Reindexing requires a main Wiki workspace.');
+    const { workspace, scope, privateWiki, signal } = await resolveWiki(workspaceId, invocation);
+    if (scope || privateWiki) throw new Error('Reindexing requires a main Wiki workspace.');
     const { config, service } = await embeddings(signal);
     await service.generateEmbeddings(workspace.id, config, forceUpdate);
     signal?.throwIfAborted();

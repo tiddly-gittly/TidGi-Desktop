@@ -2,7 +2,17 @@ import { container } from '@services/container';
 import serviceIdentifier from '@services/serviceIdentifier';
 import { WindowNames } from '@services/windows/WindowProperties';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMcpServerWithTools } from '../sdkAdapter';
 import { callTool, TOOLS } from '../tools';
+
+const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
+vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
+  McpServer: class {
+    registerTool(name: string, _schema: unknown, handler: (input: unknown) => Promise<unknown>) {
+      handlers.set(name, handler);
+    }
+  },
+}));
 
 const mockGet = vi.fn();
 const mockOpen = vi.fn();
@@ -97,6 +107,7 @@ describe('MCP tools', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     if (container.isBound(serviceIdentifier.Window)) {
       container.unbind(serviceIdentifier.Window);
     }
@@ -107,6 +118,27 @@ describe('MCP tools', () => {
 
   it('exposes ui-window in MCP tool definitions', () => {
     expect(TOOLS.some(tool => tool.name === 'ui-window')).toBe(true);
+  });
+
+  it('sends PNG content through the registered MCP handler without serializing the image as text', async () => {
+    const target = createInputWindowMock();
+    const png = Buffer.from([137, 80, 78, 71]);
+    Object.assign(target.webContents, { capturePage: async () => ({ isEmpty: () => false, toPNG: () => png }) });
+    mockGet.mockReturnValue(target.browserWindow);
+    createMcpServerWithTools();
+    await expect(handlers.get('ui-screenshot')!({ workspaceId: 'main-window' })).resolves.toEqual({
+      content: [{ type: 'image', mimeType: 'image/png', data: png.toString('base64') }],
+    });
+    await expect(handlers.get('ui-window')!({ action: 'list' })).resolves.toMatchObject({ content: [{ type: 'text' }] });
+  });
+
+  it.each([true, false])('reports empty captures, including zero-byte PNGs (isEmpty: %s)', async isEmpty => {
+    const target = createInputWindowMock();
+    const toPNG = vi.fn(() => Buffer.alloc(0));
+    Object.assign(target.webContents, { capturePage: async () => ({ isEmpty: () => isEmpty, toPNG }) });
+    mockGet.mockReturnValue(target.browserWindow);
+    await expect(callTool('ui-screenshot', { workspaceId: 'main-window' })).rejects.toThrow('empty image');
+    expect(toPNG).toHaveBeenCalledTimes(isEmpty ? 0 : 1);
   });
 
   it('lists app windows and MCP target aliases', async () => {
@@ -467,8 +499,62 @@ describe('MCP tools', () => {
     ]);
   });
 
+  it.each([true, false])('routes clicks through Chromium for a cross-process Wiki (existing debugger: %s)', async attached => {
+    const target = createSnapshotWindowMock({});
+    const client = target.webContents.debugger;
+    let active = attached;
+    client.isAttached.mockImplementation(() => active);
+    client.attach.mockImplementation(() => {
+      active = true;
+    });
+    Object.assign(target.webContents, { mainFrame: { processId: 4, framesInSubtree: [{ processId: 4 }, { processId: 5 }] } });
+    mockGet.mockReturnValue(target);
+    await callTool('ui-click', { workspaceId: 'main-window', x: 320, y: 120 });
+    expect(client.sendCommand.mock.calls).toEqual([
+      ['Input.dispatchMouseEvent', { type: 'mouseMoved', x: 320, y: 120 }],
+      ['Input.dispatchMouseEvent', { type: 'mousePressed', x: 320, y: 120, button: 'left', clickCount: 1 }],
+      ['Input.dispatchMouseEvent', { type: 'mouseReleased', x: 320, y: 120, button: 'left', clickCount: 1 }],
+    ]);
+    expect(client.attach).toHaveBeenCalledTimes(attached ? 0 : 1);
+    expect(client.detach).toHaveBeenCalledTimes(attached ? 0 : 1);
+    expect(target.sendInputEvent).not.toHaveBeenCalled();
+  });
+
+  it('reports a crashed renderer without attempting to insert text', async () => {
+    const target = createInputWindowMock();
+    Object.assign(target.webContents, { isCrashed: () => true });
+    mockGet.mockImplementation((name: WindowNames) => name === WindowNames.main ? target.browserWindow : undefined);
+    await expect(callTool('ui-window', { action: 'list' })).resolves.toMatchObject({
+      windows: expect.arrayContaining([expect.objectContaining({ target: 'main-window', isCrashed: true })]),
+    });
+    await expect(callTool('ui-type', { workspaceId: 'main-window', text: 'once' })).rejects.toThrow('crashed');
+    expect(target.insertText).not.toHaveBeenCalled();
+  });
+
+  it('times out a stalled insertion without replaying it or allowing a duplicate while pending', async () => {
+    vi.useFakeTimers();
+    const target = createInputWindowMock();
+    const pending = Promise.withResolvers<undefined>();
+    target.insertText.mockReturnValueOnce(pending.promise);
+    mockGet.mockReturnValue(target.browserWindow);
+    const input = { workspaceId: 'main-window', text: 'once' };
+    const timeout = expect(callTool('ui-type', input)).rejects.toThrow('ui-type timed out after 10000ms');
+    await vi.advanceTimersByTimeAsync(10_000);
+    await timeout;
+    await expect(callTool('ui-type', input)).rejects.toThrow('ui-type is still running');
+    pending.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.insertText).toHaveBeenCalledOnce();
+    expect(target.sendInputEvent).not.toHaveBeenCalled();
+    vi.useRealTimers();
+    await callTool('ui-type', { ...input, text: 'next' });
+    expect(target.insertText.mock.calls).toEqual([['once'], ['next']]);
+  });
+
   it('focuses before typing into a dialog field and waits for insertion', async () => {
     const target = createInputWindowMock();
+    const mainFrame = { executeJavaScript: vi.fn() };
+    Object.assign(target.webContents, { mainFrame, focusedFrame: mainFrame });
     mockGet.mockReturnValue(target.browserWindow);
 
     const result = await callTool('ui-type', {
@@ -479,7 +565,56 @@ describe('MCP tools', () => {
     expect(target.browserWindow.focus).toHaveBeenCalledTimes(1);
     expect(target.webContents.focus).toHaveBeenCalledTimes(1);
     expect(target.insertText).toHaveBeenCalledWith('draft value');
+    expect(mainFrame.executeJavaScript).not.toHaveBeenCalled();
     expect(result).toEqual({ success: true, length: 11 });
+  });
+
+  it('inserts once in the originally focused child frame even if focusing the host changes focusedFrame', async () => {
+    const target = createInputWindowMock();
+    const mainFrame = { executeJavaScript: vi.fn() };
+    const child = { executeJavaScript: vi.fn().mockResolvedValue(true) };
+    const contents = Object.assign(target.webContents, { mainFrame, focusedFrame: child });
+    contents.focus.mockImplementation(() => {
+      contents.focusedFrame = mainFrame;
+    });
+    mockGet.mockReturnValue(target.browserWindow);
+    const text = 'He said "hello"\n`中文` \\ ${value}';
+    await expect(callTool('ui-type', { workspaceId: 'main-window', text })).resolves.toEqual({ success: true, length: text.length });
+    expect(child.executeJavaScript.mock.calls).toEqual([[`document.execCommand('insertText', false, ${JSON.stringify(text)})`, true]]);
+    expect(mainFrame.executeJavaScript).not.toHaveBeenCalled();
+    expect(target.insertText).not.toHaveBeenCalled();
+  });
+
+  it('reports a rejected or detached iframe without falling back to the host', async () => {
+    const target = createInputWindowMock();
+    const executeJavaScript = vi.fn().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('Frame detached'));
+    Object.assign(target.webContents, { mainFrame: {}, focusedFrame: { executeJavaScript } });
+    mockGet.mockReturnValue(target.browserWindow);
+    const input = { workspaceId: 'main-window', text: 'only in the Wiki' };
+    await expect(callTool('ui-type', input)).rejects.toThrow('focused iframe rejected text insertion');
+    await expect(callTool('ui-type', input)).rejects.toThrow('Frame detached');
+    expect(executeJavaScript).toHaveBeenCalledTimes(2);
+    expect(target.insertText).not.toHaveBeenCalled();
+  });
+
+  it('keeps a stalled child-frame insertion guarded if focus returns to the main frame', async () => {
+    vi.useFakeTimers();
+    const target = createInputWindowMock();
+    const pending = Promise.withResolvers<boolean>();
+    const executeJavaScript = vi.fn(() => pending.promise);
+    const mainFrame = {};
+    Object.assign(target.webContents, { mainFrame, focusedFrame: { executeJavaScript } });
+    mockGet.mockReturnValue(target.browserWindow);
+    const input = { workspaceId: 'main-window', text: 'once' };
+    const timeout = expect(callTool('ui-type', input)).rejects.toThrow('ui-type timed out');
+    await vi.advanceTimersByTimeAsync(10_000);
+    await timeout;
+    Object.assign(target.webContents, { focusedFrame: mainFrame });
+    await expect(callTool('ui-type', input)).rejects.toThrow('ui-type is still running');
+    pending.resolve(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(executeJavaScript).toHaveBeenCalledOnce();
+    expect(target.insertText).not.toHaveBeenCalled();
   });
 
   it('normalizes keyboard aliases and printable keys for dialog activation', async () => {

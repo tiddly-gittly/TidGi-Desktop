@@ -10,6 +10,7 @@ import { logger } from '@services/libs/log';
 import serviceIdentifier from '@services/serviceIdentifier';
 import type { ToolExecutionResult } from 'memeloop';
 import { z } from 'zod/v4';
+import { resolveConversationPath } from './conversationFolder';
 import { defineDesktopTool } from './defineToolDefinition';
 import { listWikiWorkspaces } from './wikiWorkspace';
 
@@ -24,13 +25,16 @@ export function getGitToolParameterSchema() {
   return GitToolParameterSchema;
 }
 
-const workspaceIdSchema = z.string().min(1).regex(/\S/u).meta({
-  title: t('Schema.Git.Tool.Parameters.workspaceId.Title'),
-  description: t('Schema.Git.Tool.Parameters.workspaceId.Description'),
-});
+const repositoryFields = {
+  workspaceId: z.string().min(1).regex(/\S/u).optional().meta({
+    title: t('Schema.Git.Tool.Parameters.workspaceId.Title'),
+    description: t('Schema.Git.Tool.Parameters.workspaceId.Description'),
+  }),
+  cwd: z.string().regex(/\S/u).optional().describe('Git working directory, absolute or relative to the conversation folder. Omit both cwd and workspaceId to use that folder.'),
+};
 
 const GitLogToolSchema = z.strictObject({
-  workspaceId: workspaceIdSchema,
+  ...repositoryFields,
   searchMode: z.enum(['message', 'file', 'dateRange', 'none']).default('message').meta({
     title: t('Schema.Git.Tool.Parameters.searchMode.Title'),
     description: t('Schema.Git.Tool.Parameters.searchMode.Description'),
@@ -89,7 +93,7 @@ const GitLogToolSchema = z.strictObject({
 type GitLogParameters = z.infer<typeof GitLogToolSchema>;
 
 const GitReadFileToolSchema = z.strictObject({
-  workspaceId: workspaceIdSchema,
+  ...repositoryFields,
   commitHash: z.string().meta({
     title: t('Schema.Git.Tool.Parameters.commitHash.Title'),
     description: t('Schema.Git.Tool.Parameters.commitHash.Description'),
@@ -117,15 +121,21 @@ const GitReadFileToolSchema = z.strictObject({
 
 type GitReadFileParameters = z.infer<typeof GitReadFileToolSchema>;
 
-async function resolveWorkspace(id: string) {
+async function resolveRepository({ workspaceId, cwd }: { workspaceId?: string; cwd?: string }, conversationId?: string) {
+  if (workspaceId === undefined) {
+    if (!conversationId && cwd === undefined) throw new Error('Git requires a conversation or an explicit repository.');
+    const folder = await resolveConversationPath(conversationId, cwd);
+    return { folder, identity: { cwd: folder } };
+  }
+  if (cwd !== undefined) throw new Error('Specify either cwd or workspaceId, not both.');
   // Git reads the folder directly, even when the Wiki worker is asleep.
-  const target = (await listWikiWorkspaces()).find(workspace => workspace.id === id);
-  if (!target) throw new Error(i18n.t('Tool.Git.Error.WorkspaceNotFound', { ns: 'agent', workspaceId: id }));
-  return target;
+  const target = (await listWikiWorkspaces()).find(workspace => workspace.id === workspaceId);
+  if (!target) throw new Error(i18n.t('Tool.Git.Error.WorkspaceNotFound', { ns: 'agent', workspaceId }));
+  return { folder: target.wikiFolderLocation, identity: { workspaceId, workspaceName: target.name } };
 }
 
-async function executeGitLog(parameters: GitLogParameters): Promise<ToolExecutionResult> {
-  const { id: workspaceId, wikiFolderLocation, name: workspaceName } = await resolveWorkspace(parameters.workspaceId);
+async function executeGitLog(parameters: GitLogParameters, conversationId?: string): Promise<ToolExecutionResult> {
+  const { folder, identity } = await resolveRepository(parameters, conversationId);
 
   const gitService = container.get<IGitService>(serviceIdentifier.Git);
   const options: IGitLogOptions = {
@@ -138,48 +148,43 @@ async function executeGitLog(parameters: GitLogParameters): Promise<ToolExecutio
     pageSize: parameters.pageSize,
   };
 
-  logger.debug('Executing git log search', { workspaceID: workspaceId, options });
-  const result = await gitService.callGitOpForWorkspace(workspaceId, 'getGitLog', wikiFolderLocation, options);
+  logger.debug('Executing git log search', { workspaceID: parameters.workspaceId, options });
+  const result = parameters.workspaceId === undefined
+    ? await gitService.callGitOp('getGitLog', folder, options)
+    : await gitService.callGitOpForWorkspace(parameters.workspaceId, 'getGitLog', folder, options);
 
   return {
     success: true,
     data: JSON.stringify({
-      workspaceId,
-      workspaceName,
+      ...identity,
       totalCount: result.totalCount,
       currentBranch: result.currentBranch,
       entries: result.entries,
     }),
-    metadata: { workspaceId, workspaceName, searchMode: parameters.searchMode, page: parameters.page, pageSize: parameters.pageSize },
+    metadata: { ...identity, searchMode: parameters.searchMode, page: parameters.page, pageSize: parameters.pageSize },
   };
 }
 
-async function executeGitReadFile(parameters: GitReadFileParameters): Promise<ToolExecutionResult> {
-  const { id: workspaceId, wikiFolderLocation, name: workspaceName } = await resolveWorkspace(parameters.workspaceId);
+async function executeGitReadFile(parameters: GitReadFileParameters, conversationId?: string): Promise<ToolExecutionResult> {
+  const { folder, identity } = await resolveRepository(parameters, conversationId);
 
   const gitService = container.get<IGitService>(serviceIdentifier.Git);
-  logger.debug('Reading file from commit', { workspaceID: workspaceId, filePath: parameters.filePath, commitHash: parameters.commitHash });
-
-  const fileResult = await gitService.callGitOpForWorkspace(
-    workspaceId,
-    'getFileContent',
-    wikiFolderLocation,
-    parameters.commitHash,
-    parameters.filePath,
-    parameters.maxLines,
-  );
+  logger.debug('Reading file from commit', { workspaceID: parameters.workspaceId, filePath: parameters.filePath, commitHash: parameters.commitHash });
+  const fileArguments = [folder, parameters.commitHash, parameters.filePath, parameters.maxLines] as const;
+  const fileResult = parameters.workspaceId === undefined
+    ? await gitService.callGitOp('getFileContent', ...fileArguments)
+    : await gitService.callGitOpForWorkspace(parameters.workspaceId, 'getFileContent', ...fileArguments);
 
   return {
     success: true,
     data: JSON.stringify({
-      workspaceId,
-      workspaceName,
+      ...identity,
       commitHash: parameters.commitHash,
       filePath: parameters.filePath,
       content: fileResult.content,
       isTruncated: fileResult.isTruncated,
     }),
-    metadata: { workspaceId, workspaceName, commitHash: parameters.commitHash, filePath: parameters.filePath },
+    metadata: { ...identity, commitHash: parameters.commitHash, filePath: parameters.filePath },
   };
 }
 
@@ -199,12 +204,12 @@ export const gitToolDefinition = defineDesktopTool({
     if (workflowContext.operationSignal?.aborted) return;
 
     if (toolCall.toolId === 'git-log') {
-      await executeToolCall('git-log', executeGitLog);
+      await executeToolCall('git-log', input => executeGitLog(input, workflowContext.agent?.id));
       return;
     }
 
     if (toolCall.toolId === 'git-read-file') {
-      await executeToolCall('git-read-file', executeGitReadFile);
+      await executeToolCall('git-read-file', input => executeGitReadFile(input, workflowContext.agent?.id));
     }
   },
 });

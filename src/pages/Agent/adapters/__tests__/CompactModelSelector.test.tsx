@@ -2,14 +2,15 @@ import { type ScopedAIConfigManagementResult, useAIConfigManagement } from '@/wi
 import { SelectorRings } from '@memeloop/react-ui/agent';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { type AgentModelConfig, assertCanonicalConversationEventDraft, type ProviderAccountConfig } from 'memeloop';
+import { type AgentModelConfig, assertCanonicalConversationEventDraft, type Device, type ProviderAccountConfig } from 'memeloop';
 import type { SharedModelAccount } from 'memeloop/device-network';
 import React from 'react';
 import { BehaviorSubject } from 'rxjs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CompactModelSelector } from '../components/CompactModelSelector';
+import { useConversationModelParameters } from '../components/useConversationModelParameters';
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 const accounts: SharedModelAccount[] = ['personal', 'work'].map(providerId => ({
   ownerPeerId: 'mac',
   ownerDisplayName: 'Mac',
@@ -123,6 +124,59 @@ describe('CompactModelSelector outlined input', () => {
     if (method === 'mouse') await user.click(option);
     else await user.keyboard('{Enter}');
     expect(config.handleModelChange).toHaveBeenCalledWith({ ownerPeerId: 'win', providerId: 'personal', modelId: 'logical-model' });
+  });
+
+  it('restores the reasoning arc before opening and updates the model owner alias without rediscovery', async () => {
+    const previous = window.service.agentInstance;
+    const config = management().config;
+    const provider = accounts[0].catalogProvider!;
+    const remote: SharedModelAccount = {
+      ...accounts[0],
+      catalogProvider: { ...provider, models: [{ ...provider.models[0], reasoningEfforts: ['high'] }] },
+    };
+    const device: Device = {
+      peerId: 'mac',
+      displayName: 'Studio',
+      platform: 'desktop',
+      trusted: true,
+      trustMode: 'local-pairing',
+      reachability: { state: 'online', paths: [] },
+      capabilities: { tools: [], mcpServers: [], hasWiki: false, imChannels: [], wikis: [] },
+    };
+    const previousList = window.service.deviceNetwork.listSharedModelAccounts;
+    const list = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([remote]);
+    Object.assign(window.service.deviceNetwork, { listSharedModelAccounts: list });
+    Object.assign(window.service, { agentInstance: { getAgentMetadata: async () => ({ modelConfig: config }) } });
+    function Ring({ devices }: { devices: Device[] }) {
+      const model = useAIConfigManagement({ agentId: 'chat', agentDefId: 'def', devices });
+      const parameters = useConversationModelParameters(model, false);
+      return (
+        <SelectorRings>
+          <CompactModelSelector configManagement={model} />
+          {parameters.selectors}
+        </SelectorRings>
+      );
+    }
+    try {
+      const view = render(<Ring devices={[]} />);
+      const summary = screen.getByTestId('model-selector-button-value');
+      await screen.findByText('logical-model');
+      expect(summary).not.toHaveAttribute('title', 'agent.run.error.modelNotFound');
+      view.rerender(<Ring devices={[device]} />);
+      await screen.findByTestId('conversation-reasoning-effort-value');
+      expect(summary).toHaveAttribute('title', 'Friendly provider - Reasoning model · Studio');
+      view.rerender(<Ring devices={[{ ...device, displayName: 'Work Mac', lastSeen: 10 }]} />);
+      expect(summary).toHaveAttribute('title', 'Friendly provider - Reasoning model · Work Mac');
+      expect(list).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByTestId('agent-selector-trigger'));
+      expect(screen.getByTestId('conversation-reasoning-effort-wheel')).toBeVisible();
+      expect(input()).toHaveAttribute('aria-invalid', 'false');
+      fireEvent.change(input(), { target: { value: 'Work Mac' } });
+      expect(await screen.findByTestId('model-selector-listbox')).toHaveTextContent('Work Mac');
+    } finally {
+      Object.assign(window.service.deviceNetwork, { listSharedModelAccounts: previousList });
+      Object.assign(window.service, { agentInstance: previous });
+    }
   });
 
   it('keeps an unknown old model visible without silently changing it', async () => {

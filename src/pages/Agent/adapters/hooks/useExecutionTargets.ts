@@ -7,6 +7,38 @@ import { getDesktopExecutionRuntime } from '../desktopExecutionRuntime';
 
 const LOCAL_EXECUTION_TARGET = Object.freeze({ kind: 'local' } as const satisfies RemoteAgentExecutionTarget);
 
+type ExecutionRuntime = Awaited<ReturnType<typeof getDesktopExecutionRuntime>>;
+
+function useRunningStatus(runtime: ExecutionRuntime | undefined, snapshot: RemoteAgentExecutionSnapshot | undefined) {
+  const { t } = useTranslation('agent');
+  const [now, setNow] = useState(Date.now);
+  const active = isExecutionInProgress(snapshot);
+  useEffect(() => {
+    if (!active) return;
+    // A slow status RPC must not freeze the clock. No network work on this timer.
+    setNow(Date.now());
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [active, snapshot?.conversationId]);
+
+  if (!active || !snapshot || snapshot.operation === 'delete') return;
+  const run = runtime?.coordinator.getRunProgress(snapshot.conversationId, snapshot.target ?? LOCAL_EXECUTION_TARGET);
+  const seconds = Math.max(0, Math.floor((now - (run?.startedAt ?? snapshot.updatedAt)) / 1000));
+  const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  let label = t('Chat.RunStatus.Working');
+  if (snapshot.status === 'cancelling') label = t('Chat.RunStatus.Cancelling');
+  else if (run?.phase === 'tool') label = t('Chat.RunStatus.Tool');
+  else if (run?.phase === 'generating') label = t('Chat.RunStatus.Generating');
+  else if (run?.phase === 'waiting') label = t('Chat.RunStatus.Waiting');
+  else if (run?.state === 'queued' || run?.state === 'accepted' || (!run && snapshot.status === 'queued')) label = t('Chat.RunStatus.Queued');
+  const usage = run?.outputTokens === undefined ? '' : ` · ${t('Chat.RunStatus.OutputTokens', { tokens: run.outputTokens })}`;
+  return `${label} · ${elapsed}${usage}`;
+}
+
 // Snapshot the origin's choice before the coordinator synchronizes conversation metadata.
 function remoteModel(context: { snapshot: RemoteAgentExecutionSnapshot; agent: AgentRuntimeView }) {
   return context.snapshot.target?.kind === 'remote'
@@ -21,18 +53,47 @@ interface SendExecutionMessageOptions {
   onAccepted?: () => void | Promise<void>;
 }
 
+/** Wiki tabs use the same paired device names and reachability without starting a chat coordinator. */
+export function useDeviceDirectory(localPeerId?: string, remotePeerId?: string) {
+  const { t } = useTranslation('agent');
+  const [devices, setDevices] = useState<Device[]>([]);
+  useEffect(() => {
+    if (!localPeerId) return;
+    const subscription = window.observables.deviceNetwork.devices$.subscribe(devices => {
+      setDevices(devices.filter(device => device.peerId !== localPeerId));
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [localPeerId]);
+  const peers = devices.filter(device => device.trusted && device.capabilities.agentLoop)
+    .map(device => ({ peerId: device.peerId, offline: device.reachability.state === 'offline' }));
+  const locationTarget = {
+    peers,
+    localPeerId,
+    peerId: remotePeerId,
+    offline: !!remotePeerId && !peers.some(peer => peer.peerId === remotePeerId && !peer.offline),
+    deviceName: (id?: string) => {
+      if (!id || id === localPeerId) return t('Chat.ExecutionTarget.ThisDevice');
+      return devices.find(device => device.peerId === id)?.displayName || `${t('Chat.ExecutionTarget.OtherDevice')} · ${id.slice(-8)}`;
+    },
+  };
+  return { devices, locationTarget };
+}
+
 /** Owns device discovery and delegates every mutation to Core's coordinator. */
 export function useExecutionTargets(agent: AgentRuntimeView | null) {
   const { t } = useTranslation('agent');
-  const [runtime, setRuntime] = useState<Awaited<ReturnType<typeof getDesktopExecutionRuntime>>>();
-  const [devices, setDevices] = useState<Device[]>([]);
+  const [runtime, setRuntime] = useState<ExecutionRuntime>();
   const [observedSnapshot, setObservedSnapshot] = useState<RemoteAgentExecutionSnapshot>();
   const [initializationError, setInitializationError] = useState<Error>();
   const agentId = agent?.id;
   const executionPeerId = agent?.executionPeerId;
   const executionSnapshot = observedSnapshot?.conversationId === agentId ? observedSnapshot : undefined;
   const running = isExecutionInProgress(executionSnapshot);
+  const runningStatus = useRunningStatus(runtime, executionSnapshot);
   const activeExecutionTarget = executionSnapshot?.target ?? LOCAL_EXECUTION_TARGET;
+  const { devices, locationTarget } = useDeviceDirectory(runtime?.peerId, activeExecutionTarget.kind === 'remote' ? activeExecutionTarget.peerId : undefined);
 
   useEffect(() => {
     let subscribed = true;
@@ -45,16 +106,6 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
       subscribed = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!runtime) return;
-    const subscription = window.observables.deviceNetwork.devices$.subscribe(devices => {
-      setDevices(devices.filter(device => device.peerId !== runtime.peerId));
-    });
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, [runtime]);
 
   useEffect(() => {
     if (!runtime || !agentId) return;
@@ -202,6 +253,8 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
 
   return {
     activeExecutionTarget,
+    devices,
+    locationTarget,
     cancelSelectedTarget,
     continueConversation,
     deleteTurn,
@@ -209,6 +262,7 @@ export function useExecutionTargets(agent: AgentRuntimeView | null) {
     executionSnapshot,
     executionTargets,
     isRunning: running,
+    runningStatus,
     isReady: executionSnapshot !== undefined && agent?.agentDefId !== undefined,
     provenance: executionSnapshot?.provenance,
     retryTurn,

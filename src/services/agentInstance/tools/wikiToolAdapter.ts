@@ -1,28 +1,30 @@
 import { createWikiTools, type WikiTool, type WikiToolHandlers, type WikiToolName } from '@memeloop/tiddlywiki';
 import type { ToolDefinition, ToolSchema } from 'memeloop';
-import { defineDesktopTool } from './defineToolDefinition';
+import { defaultWikiId, EmptyDefaultWiki } from './defaultWiki';
+import { defineDesktopAction } from './defineToolDefinition';
 
 const descriptions: Record<WikiToolName, string> = {
-  'wiki-search': 'Schema.WikiSearch.Tool.Description',
+  'tiddler-search': 'Schema.WikiSearch.Tool.Description',
   'wiki-reindex': 'Schema.WikiSearch.Tool.UpdateEmbeddings.Description',
-  'wiki-list-workspaces': 'Schema.WorkspacesList.Description',
-  'wiki-read': 'Schema.WikiTools.Read',
-  'wiki-list': 'Schema.WikiTools.List',
+  'wiki-list': 'Schema.WorkspacesList.Description',
+  'wiki-create': 'Initialize or open a local Wiki. Use the returned workspaceId with conversation-update to select it.',
+  'tiddler-read': 'Schema.WikiTools.Read',
+  'tiddler-list': 'Schema.WikiTools.List',
   'wiki-list-plugins': 'Schema.WikiTools.ListPlugins',
-  'wiki-put': 'Schema.WikiTools.Put',
-  'wiki-patch': 'Schema.WikiTools.Patch',
-  'wiki-delete': 'Schema.WikiTools.Delete',
-  'wiki-tree': 'Schema.WikiTools.Tree',
-  'wiki-backlinks': 'Schema.WikiTools.Backlinks',
-  'wiki-recent': 'Schema.WikiTools.Recent',
-  'wiki-errors': 'Schema.WikiTools.Errors',
+  'tiddler-put': 'Schema.WikiTools.Put',
+  'tiddler-patch': 'Schema.WikiTools.Patch',
+  'tiddler-delete': 'Schema.WikiTools.Delete',
+  'tiddler-tree': 'Schema.WikiTools.Tree',
+  'tiddler-backlinks': 'Schema.WikiTools.Backlinks',
+  'tiddler-recent': 'Schema.WikiTools.Recent',
+  'tiddler-errors': 'Schema.WikiTools.Errors',
 };
 
 function parameterKey(name: WikiToolName, field: string) {
   if (['workspaceId', 'mode', 'query', 'filter', 'threshold', 'limit'].includes(field)) return `Schema.WikiSearch.Tool.Parameters.${field}`;
   if (field === 'forceUpdate') return 'Schema.WikiSearch.Tool.UpdateEmbeddings.forceUpdate';
   if (field === 'title' || field === 'text') return `Schema.WikiOperation.Tool.Parameters.${field}`;
-  if (field === 'fields' && name === 'wiki-put') return 'Schema.WikiTools.Parameters.writeFields';
+  if (field === 'fields' && name === 'tiddler-put') return 'Schema.WikiTools.Parameters.writeFields';
   return `Schema.WikiTools.Parameters.${field}`;
 }
 
@@ -35,11 +37,42 @@ function wikiSchema(tool: WikiTool) {
     for (const [field, property] of Object.entries(properties)) {
       // The search variants repeat the workspace description; keep other branch constraints compact.
       if (section !== schema && !property.description) continue;
+      if (tool.name === 'wiki-create' && field === 'folder') {
+        properties[field] = { ...property, description: 'Wiki directory, absolute or relative to the conversation working directory.' };
+        continue;
+      }
       const key = parameterKey(tool.name, field);
       properties[field] = { ...property, title: `${key}.Title`, description: `${key}.Description` };
     }
   }
   return { ...schema, title: tool.name, description: descriptions[tool.name] };
+}
+
+/** A not-yet-created agent Wiki is an empty collection, not a request to open another workspace. */
+function emptyResult(error: unknown, name: WikiToolName, input: Record<string, unknown>) {
+  if (!(error instanceof EmptyDefaultWiki)) throw error;
+  const workspaceId = defaultWikiId;
+  switch (name) {
+    case 'tiddler-search':
+      return { workspaceId, mode: input.mode ?? 'keyword', tiddlers: [] };
+    case 'tiddler-list':
+      return { workspaceId, items: [], total: 0, offset: input.offset ?? 0 };
+    case 'tiddler-read':
+      return { workspaceId, title: input.title, found: false };
+    case 'tiddler-delete':
+      return { workspaceId, title: input.title, deleted: false };
+    case 'tiddler-backlinks':
+      return { workspaceId, title: input.title, items: [] };
+    case 'tiddler-tree':
+      return { workspaceId, root: input.root, items: [], truncated: false };
+    case 'tiddler-recent':
+      return { workspaceId, items: [] };
+    case 'wiki-list-plugins':
+      return { workspaceId, items: [], total: 0 };
+    case 'tiddler-errors':
+      if (!input.title) return { workspaceId, items: [], checked: 0 };
+  }
+  throw error;
 }
 
 /**
@@ -60,23 +93,11 @@ export function defineWikiGroup<Config extends ToolSchema>(
       },
     ] as const
   ));
-  return defineDesktopTool({
+  return defineDesktopAction({
     ...definition,
     llmToolSchemas: schemas,
-    async onResponseComplete({ toolCall, executeToolCall, workflowContext, requestId }) {
-      if (!toolCall?.found || workflowContext.operationSignal?.aborted) return;
-      const tool = tools.find(candidate => candidate.name === toolCall.toolId);
-      if (!tool) return;
-      await executeToolCall(tool.name, async (input, signal) => {
-        const result = await tool.execute(input, {
-          signal,
-          conversationId: workflowContext.agent.id,
-          runId: requestId,
-          toolCallId: toolCall.toolCallId,
-        });
-        // Desktop's static tool executor accepts a string result, not a structured payload.
-        return { success: true, data: JSON.stringify(result) };
-      });
-    },
+  }, (name, input, invocation) => {
+    const tool = tools.find(candidate => candidate.name === name)!;
+    return tool.execute(input, invocation).catch((error: unknown) => emptyResult(error, tool.name, input));
   });
 }

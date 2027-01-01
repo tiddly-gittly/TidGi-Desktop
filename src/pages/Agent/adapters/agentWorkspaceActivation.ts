@@ -1,10 +1,21 @@
 import { useTabStore } from '../store/tabStore';
 import { tabsInDisplayOrder } from '../store/tabStore/tabOrder';
-import { TabState, TabType } from '../types/tab';
+import { type IChatTab, type TabItem, TabState, TabType } from '../types/tab';
 import { consumeExplicitConversationNavigation } from './consumeExplicitConversationNavigation';
 let navigationRevision = 0;
 let explicitNavigationCount = 0;
 let openingTab: Promise<{ id: string }> | undefined;
+
+/** The Wiki selection action creates a split tab with the source Wiki beside its initial message. */
+export function initialChatWiki(tab: IChatTab, tabs: readonly TabItem[]): string | undefined {
+  if (!tab.initialMessage || tab.initialEditSource) return;
+  const parent = tabs.find(item => item.type === TabType.SPLIT_VIEW && item.childTabs.some(child => child.id === tab.id));
+  if (parent?.type === TabType.SPLIT_VIEW) {
+    const wiki = parent.childTabs.find(child => child.type === TabType.WIKI_EMBED);
+    if (wiki && !wiki.peerId && !wiki.conversationId && wiki.workspaceId !== 'default') return wiki.workspaceId;
+  }
+}
+
 /** Call before routing to Agent for a specific chat; release after the target is active. */
 export function beginExplicitAgentNavigation(): () => void {
   navigationRevision++;

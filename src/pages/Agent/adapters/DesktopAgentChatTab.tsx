@@ -24,7 +24,7 @@ import {
   type WebMemeLoopChatAdapter,
 } from '@memeloop/react-ui/chat';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
+import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 import LinkOutlinedIcon from '@mui/icons-material/LinkOutlined';
 import { Alert, Box, Button, Typography } from '@mui/material';
 import { usePreferenceObservable } from '@services/preferences/hooks';
@@ -36,12 +36,14 @@ import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
 import { defaultWorkflowSendMode } from '@services/agentInstance/workflowSettings';
+import { initialChatWiki } from './agentWorkspaceActivation';
 import { CompactModelSelector } from './components/CompactModelSelector';
 import { ComposerSelector } from './components/ComposerSelector';
 import { ExecutionTargetAutocomplete } from './components/ExecutionTargetAutocomplete';
 import { GenerateConversationTitleButton } from './components/GenerateConversationTitleButton';
 import { useConversationModelParameters } from './components/useConversationModelParameters';
 import { useDesktopWorkflowActions } from './components/useDesktopWorkflowActions';
+import { useLocationActions } from './components/useLocationActions';
 import { SuspendedWikiWorkflowNotice, useWorkflowSelector } from './components/useWorkflowSelector';
 import { createSecureBrowserUuid } from './createSecureBrowserUuid';
 import { createDesktopAgentConversationClient } from './DesktopAgentConversationClient';
@@ -55,9 +57,11 @@ import { createDesktopMessageDetailLoader } from './DesktopMessageDetailLoader';
 import { createDesktopMessageReasoningLoader } from './DesktopMessageReasoningLoader';
 import { createDesktopVisibleAttachmentLoader, saveDesktopAttachment } from './DesktopVisibleAttachmentLoader';
 import { useConversationEditing } from './hooks/useConversationEditing';
-import { useConversationWorkspace } from './hooks/useConversationWorkspace';
+import { useConversationWorkspace, wikiRenderer } from './hooks/useConversationWorkspace';
 import { useExecutionTargets } from './hooks/useExecutionTargets';
 import { useMessageHandling } from './hooks/useMessageHandling';
+import type { WikiPicker } from './hooks/useRemoteLocations';
+import { useRemoteTurnTools } from './hooks/useRemoteTurnTools';
 import { localizeAgentRunError } from './localizeAgentRunError';
 import { handleDesktopAgentErrorAction } from './openAgentRunErrorSettings';
 import { openDesktopToolConversation } from './openToolConversation';
@@ -163,6 +167,67 @@ export async function resolveDesktopAskQuestion(send: ReturnType<typeof useExecu
 }
 
 type ActiveChatTab = IChatTab & { agentId: string };
+
+/** Only the active executor's Wiki catalog participates in the ring. */
+export function useDesktopContextSelectors(
+  conversationWorkspace: WikiPicker,
+  targets: Pick<ReturnType<typeof useExecutionTargets>, 'executionTargets' | 'activeExecutionTarget' | 'isReady' | 'setExecutionTarget'>,
+  rings: boolean,
+  disabled: boolean,
+) {
+  const { t } = useTranslation('agent');
+  const target = targets.activeExecutionTarget;
+  const owner = target.kind === 'remote'
+    ? targets.executionTargets.find(item => item.value.kind === 'remote' && item.value.peerId === target.peerId)?.label ?? t('Chat.ExecutionTarget.OtherDevice')
+    : t('Chat.ExecutionTarget.ThisDevice');
+  const label = `${owner} · ${t('Chat.Workspace.Label')}`;
+  const targetKey = target.kind === 'remote' ? `remote:${target.peerId}` : 'local';
+  // A fresh conversation and a cleared override both follow the execution host.
+  const workspaceOptions = useMemo(() => {
+    if (conversationWorkspace.unavailable) return [];
+    // A CLI host can also list a literal "default" Wiki. Pinning it and
+    // following the host's configured default are distinct operations.
+    const defaultLabel = t('Chat.Workspace.ExecutionDefault');
+    const wikis = conversationWorkspace.workspaces.map(({ id, name }) => {
+      const title = name.trim() || id;
+      return { id, name: id === 'default' && title === 'default' ? defaultLabel : title };
+    });
+    const follow = wikis.some(wiki => wiki.name === defaultLabel) ? t('Chat.Workspace.FollowDevice') : defaultLabel;
+    return [{ id: null, name: follow }, ...wikis];
+  }, [conversationWorkspace.unavailable, conversationWorkspace.workspaces, t]);
+  const workspaceSelector = (
+    <ComposerSelector<{ id: string | null; name: string }>
+      key='workspace'
+      icon={<LibraryBooksOutlinedIcon />}
+      label={label}
+      emptyLabel={conversationWorkspace.unavailable ? t('Chat.Location.Unavailable', { device: owner }) : label}
+      error={conversationWorkspace.unavailable}
+      testId='conversation-workspace-select'
+      options={workspaceOptions}
+      value={conversationWorkspace.loading ? null : workspaceOptions.find(option => option.id === (conversationWorkspace.pickerWorkspaceId ?? null)) ?? null}
+      getOptionLabel={option => option.name}
+      getOptionKey={option => `${targetKey}:${option.id === null ? 'execution-default' : `wiki:${option.id}`}`}
+      loading={conversationWorkspace.loading}
+      disabled={!targets.isReady || conversationWorkspace.loading || conversationWorkspace.unavailable || disabled}
+      onChoose={option => {
+        void conversationWorkspace.select(option?.id ?? null).catch((error: unknown) => {
+          void window.service.native.log('error', 'Failed to select conversation workspace', { error });
+        });
+      }}
+      slotProps={{ popper: { sx: { minWidth: 160, maxWidth: 'calc(100vw - 32px)' } } }}
+    />
+  );
+  const deviceSelector = (
+    <ExecutionTargetAutocomplete
+      key='target'
+      targets={targets.executionTargets}
+      active={targets.activeExecutionTarget}
+      disabled={!targets.isReady || disabled}
+      onChange={targets.setExecutionTarget}
+    />
+  );
+  return rings ? [deviceSelector, workspaceSelector] : [workspaceSelector, deviceSelector];
+}
 
 function DesktopAgentChatSession({ tab, isSplitView }: { tab: ActiveChatTab; isSplitView?: boolean }) {
   const conversationClient = useMemo(createDesktopAgentConversationClient, []);
@@ -274,9 +339,29 @@ function DesktopAgentChatView({
   } = useMessageHandling();
 
   const targets = useExecutionTargets(snapshot.agent);
+  const remoteTools = useRemoteTurnTools(baseAdapter.messages, targets.locationTarget.localPeerId, detailLoader);
   const editing = useConversationEditing(tab, snapshot.messages, baseAdapter.timeline, snapshot.revision, targets.isRunning || baseAdapter.isRunning);
-  const conversationWorkspace = useConversationWorkspace(tab.agentId);
-  const workspaceNames = useMemo(() => new Map(conversationWorkspace.workspaces.map(({ id, name }) => [id, name])), [conversationWorkspace.workspaces]);
+  // Capture once: acknowledging the initial message must not restart the selection hook.
+  const [sourceWikiId] = useState(() => initialChatWiki(tab, useTabStore.getState().tabs));
+  const conversationWorkspace = useConversationWorkspace(tab.agentId, sourceWikiId);
+  const composerDisabled = conversationWorkspace.loading || !targets.isReady || targets.isRunning || baseAdapter.isRunning;
+  const locations = useLocationActions(tab.agentId, conversationWorkspace, targets.locationTarget, composerDisabled);
+  const owner = locations.wikiBinding?.nodeId ?? targets.locationTarget.peerId;
+  const renderingPeer = owner === targets.locationTarget.localPeerId ? undefined : owner;
+  const renderingWiki = locations.wikiBinding?.workspaceId ?? 'default';
+  const renderHtml = useMemo(() => {
+    if (!targets.isReady || !locations.locationsReady || conversationWorkspace.loading) return undefined;
+    return renderingPeer ? wikiRenderer(renderingPeer, renderingWiki) : conversationWorkspace.renderHtml;
+  }, [conversationWorkspace.loading, conversationWorkspace.renderHtml, locations.locationsReady, renderingPeer, renderingWiki, targets.isReady]);
+  const { waitForSave: waitForLocal } = conversationWorkspace;
+  const { waitForSave: waitForRemote } = locations;
+  const waitForSave = useCallback(async () => {
+    await Promise.all([waitForLocal(), waitForRemote()]);
+  }, [waitForLocal, waitForRemote]);
+  const sendMessage = useCallback<typeof targets.sendMessage>(async (...arguments_) => {
+    await waitForSave();
+    return targets.sendMessage(...arguments_);
+  }, [targets.sendMessage, waitForSave]);
   const acknowledgeInitialMessage = useTabStore(useShallow(state => state.acknowledgeInitialMessage));
   const submittedInitialMessageReference = useRef<string | undefined>(undefined);
   const [initialFailed, setInitialFailed] = useState(false);
@@ -284,14 +369,14 @@ function DesktopAgentChatView({
   const [initialAttempt, setInitialAttempt] = useState(0);
 
   useEffect(() => {
-    if (!targets.isReady || targets.isRunning || !tab.initialMessage) return;
+    if (conversationWorkspace.loading || !targets.isReady || targets.isRunning || !tab.initialMessage) return;
     const identity = `${tab.id}:${tab.agentId}`;
     if (submittedInitialMessageReference.current === identity) return;
     submittedInitialMessageReference.current = identity;
     setInitialFailed(false);
     const requestId = `initial:${tab.id}:${tab.agentId}:request`;
     const turnId = `initial:${tab.id}:${tab.agentId}:turn`;
-    void targets.sendMessage(tab.initialMessage, undefined, tab.initialWikiTiddlers, {
+    void sendMessage(tab.initialMessage, undefined, tab.initialWikiTiddlers, {
       requestId,
       turnId,
       onAccepted: async () => {
@@ -309,7 +394,18 @@ function DesktopAgentChatView({
         error,
       });
     });
-  }, [acknowledgeInitialMessage, initialAttempt, tab.agentId, tab.id, tab.initialMessage, tab.initialWikiTiddlers, targets.isReady, targets.isRunning, targets.sendMessage]);
+  }, [
+    acknowledgeInitialMessage,
+    conversationWorkspace.loading,
+    initialAttempt,
+    sendMessage,
+    tab.agentId,
+    tab.id,
+    tab.initialMessage,
+    tab.initialWikiTiddlers,
+    targets.isReady,
+    targets.isRunning,
+  ]);
 
   useEffect(() => {
     if (!tab.initialMessage || !snapshot.messages.some(message => message.messageId === `initial:${tab.id}:${tab.agentId}:turn`)) return;
@@ -320,6 +416,8 @@ function DesktopAgentChatView({
 
   const adapter = useMemo((): WebMemeLoopChatAdapter => ({
     ...baseAdapter,
+    messages: remoteTools.messages,
+    loadMessageDetail: remoteTools.detail,
     messageFocusRequest,
     participants,
     composerDraft,
@@ -329,41 +427,45 @@ function DesktopAgentChatView({
     // The desktop toolbar owns target selection; don't also mount the shell's toggle group.
     activeExecutionTarget: targets.activeExecutionTarget,
     isRunning: targets.isRunning || baseAdapter.isRunning,
-    runningStatus: targets.executionSnapshot?.status === 'queued'
-      ? t('Chat.RunStatus.Queued')
-      : targets.executionSnapshot?.status === 'cancelling'
-      ? t('Chat.RunStatus.Cancelling')
-      : snapshot.agent?.status.progress || t('Chat.RunStatus.Working'),
+    runningStatus: targets.runningStatus ?? (snapshot.agent?.status.progress || t('Chat.RunStatus.Working')),
     editing,
     error: targets.error ?? baseAdapter.error,
     cancel: targets.isRunning ? targets.cancelSelectedTarget : baseAdapter.cancel,
     sendMessage: async input => {
       const attachment = input.file ? createDesktopFileAttachmentSource(input.file) : undefined;
-      await targets.sendMessage(input.text, attachment, input.wikiTiddlers, { sendMode: input.sendMode });
+      await sendMessage(input.text, attachment, input.wikiTiddlers, { sendMode: input.sendMode });
       clearAttachments();
     },
     canContinue: Boolean(baseAdapter.canContinue && targets.isReady && !targets.isRunning),
     continueConversation: async () => {
       const turnId = snapshot.continuationTurnId;
       if (!turnId) throw new Error('conversation_continue_unavailable');
+      await waitForSave();
       await targets.continueConversation(turnId);
     },
     deleteTurn: targets.deleteTurn,
-    retryTurn: targets.retryTurn,
-    resolveAskQuestion: targets.isReady ? (questionId, answer) => resolveDesktopAskQuestion(targets.sendMessage, questionId, answer) : undefined,
+    retryTurn: async turnId => {
+      await waitForSave();
+      await targets.retryTurn(turnId);
+    },
+    resolveAskQuestion: targets.isReady ? (questionId, answer) => resolveDesktopAskQuestion(sendMessage, questionId, answer) : undefined,
   }), [
     baseAdapter,
+    remoteTools.messages,
+    remoteTools.detail,
     clearAttachments,
     composerDraft,
     messageFocusRequest,
     participants,
     editing,
+    sendMessage,
     snapshot.agent?.status.progress,
     snapshot.continuationTurnId,
     t,
     tab.agentId,
     targets,
     visibleAttachmentLoader,
+    waitForSave,
   ]);
 
   const resolveErrorPresentation = useCallback((value: Error | ConversationMessageListProjection): AgentChatErrorPresentation | null => {
@@ -411,6 +513,7 @@ function DesktopAgentChatView({
     agentDefId: activeAgentDefinitionId,
     snapshotModel: snapshot.agent?.modelConfig,
     executionPeerId: peerId,
+    devices: targets.devices,
   });
   const modelParameters = useConversationModelParameters(modelConfig, adapter.isRunning);
   const workflow = useDesktopWorkflowActions(tab.agentId, activeAgentDefinitionId, resolveErrorPresentation, peerId, conversationWorkspace.selectedWorkspace);
@@ -435,7 +538,33 @@ function DesktopAgentChatView({
       void window.service.native.log('error', 'Failed to open prompt workspace window', { error });
     });
   };
+  const [wikiOpenFailed, setWikiOpenFailed] = useState(false);
   const actions: ComposerAction[] = [
+    {
+      id: 'open-conversation-wiki',
+      label: t('Chat.WikiReader.Open'),
+      icon: <LibraryBooksOutlinedIcon fontSize='small' />,
+      disabled: !renderHtml,
+      run: async () => {
+        setWikiOpenFailed(false);
+        try {
+          await waitForSave();
+          const { wiki, resources } = await window.service.agentInstance.getConversationLocations(tab.agentId);
+          const nodeId = wiki?.nodeId ?? targets.locationTarget.peerId ?? targets.locationTarget.localPeerId;
+          const peerId = nodeId === targets.locationTarget.localPeerId ? undefined : nodeId;
+          const workspaceId = wiki?.workspaceId ?? 'default';
+          const name = resources?.find(item => item.type === 'wiki' && item.nodeId === nodeId && item.workspaceId === workspaceId)?.name;
+          const title = workspaceId === 'default'
+            ? t('Chat.WikiReader.Default')
+            : name || (!peerId && conversationWorkspace.workspaces.find(item => item.id === workspaceId)?.name) || workspaceId;
+          await window.service.agentBrowser.openWikiTab(tab.id, { conversationId: tab.agentId, workspaceId, peerId, title });
+        } catch (error) {
+          setWikiOpenFailed(true);
+          void window.service.native.log('warn', 'Failed to open Wiki tab', { error });
+        }
+      },
+    },
+    ...locations.actions,
     ...workflow.actions,
     ...(modelParameters.action ? [modelParameters.action] : []),
     {
@@ -466,38 +595,25 @@ function DesktopAgentChatView({
     workspaceName: conversationWorkspace.selectedWorkspace?.name,
     disabled: adapter.isRunning,
   });
+  const contextSelectors = useDesktopContextSelectors(locations.picker, targets, rings, adapter.isRunning);
   const selectors = [
     <CompactModelSelector key='model' configManagement={modelConfig} shortcuts={preferences?.sharedModelShortcuts} disabled={adapter.isRunning} />,
     ...(rings ? modelParameters.selectors : []),
     ...(workflowSelector ? [workflowSelector] : []),
-    <ComposerSelector<string>
-      key='workspace'
-      icon={<FolderOpenOutlinedIcon />}
-      label={t('Chat.Workspace.Label')}
-      emptyLabel={t('Chat.Workspace.None')}
-      testId='conversation-workspace-select'
-      options={Array.from(workspaceNames.keys())}
-      value={conversationWorkspace.selectedWorkspace?.id ?? null}
-      getOptionLabel={id => workspaceNames.get(id) ?? ''}
-      getOptionKey={id => id}
-      disabled={conversationWorkspace.loading || adapter.isRunning}
-      onChoose={workspaceId => {
-        void conversationWorkspace.select(workspaceId).catch((error: unknown) => {
-          void window.service.native.log('error', 'Failed to select conversation workspace', { error });
-        });
-      }}
-      slotProps={{ popper: { sx: { minWidth: 160, maxWidth: 'calc(100vw - 32px)' } } }}
-    />,
-    <ExecutionTargetAutocomplete
-      key='target'
-      targets={targets.executionTargets}
-      active={targets.activeExecutionTarget}
-      disabled={!targets.isReady || adapter.isRunning}
-      onChange={targets.setExecutionTarget}
-    />,
+    ...contextSelectors,
   ];
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, position: 'relative' }}>
+      {wikiOpenFailed && (
+        <Alert
+          severity='warning'
+          onClose={() => {
+            setWikiOpenFailed(false);
+          }}
+        >
+          {t('Chat.WikiReader.Failed')}
+        </Alert>
+      )}
       {modelConfig.error?.operation === 'update' && !modelParameters.dialog && (
         <Alert severity='error' onClose={modelConfig.clearError}>{t('Preference.FailedToUpdateAIConfig')}</Alert>
       )}
@@ -526,6 +642,7 @@ function DesktopAgentChatView({
           )}
         </Alert>
       )}
+      {locations.notice}
       {peerId && (
         <SuspendedWikiWorkflowNotice
           key={`${tab.agentId}:${activeAgentDefinitionId}:${chatWorkspaceId ?? ''}`}
@@ -587,6 +704,7 @@ function DesktopAgentChatView({
         }}
         dialogs={
           <>
+            {locations.dialog}
             {workflow.dialog}
             {modelParameters.dialog}
             {bindingsOpen && (
@@ -604,21 +722,24 @@ function DesktopAgentChatView({
         }
         resolveErrorPresentation={resolveErrorPresentation}
         renderMessageContent={(message, isUser, isStreaming) => (
-          <RenderedMessageContent
-            message={message}
-            isUser={isUser}
-            isStreaming={isStreaming}
-            preferredFormat={preferences?.agentMessageFormat ?? 'wikitext'}
-            renderHtml={conversationWorkspace.renderHtml}
-            wikiRevision={conversationWorkspace.wikiRevision}
-            messageLabels={createDesktopMessageLabels(t)}
-            onRenderError={error => {
-              void window.service.native.log('warn', 'Chat message render error', { error });
-            }}
-            labels={{
-              document: t('Chat.Rendering.Document'),
-            }}
-          />
+          <>
+            {!isStreaming && !isUser && remoteTools.disclosure(message)}
+            <RenderedMessageContent
+              message={message}
+              isUser={isUser}
+              isStreaming={isStreaming}
+              preferredFormat={preferences?.agentMessageFormat ?? 'wikitext'}
+              renderHtml={renderHtml}
+              wikiRevision={renderingPeer ? undefined : conversationWorkspace.wikiRevision}
+              messageLabels={createDesktopMessageLabels(t)}
+              onRenderError={error => {
+                void window.service.native.log('warn', 'Chat message render error', { error });
+              }}
+              labels={{
+                document: t('Chat.Rendering.Document'),
+              }}
+            />
+          </>
         )}
         genericErrorPresentation={{
           title: t('Chat.Message.Error'),
@@ -635,7 +756,7 @@ function DesktopAgentChatView({
         onRemoveWikiTiddler={handleRemoveWikiTiddler}
         resolveDroppedWikiTiddlers={resolveDroppedWikiTiddlers}
         onWikiTiddlerClick={handleWikiTiddlerClick}
-        disabled={!targets.isReady || adapter.isRunning}
+        disabled={composerDisabled}
         placeholder={t('Agent.StartConversation')}
         loadingMessage={t('Agent.LoadingChat')}
         emptyMessage={t('Agent.StartConversation')}

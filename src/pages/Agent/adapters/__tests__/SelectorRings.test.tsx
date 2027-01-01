@@ -1,6 +1,6 @@
 import { arcGeometry, ComposerSelector as SharedComposerSelector, pickerGeometry, SelectorRings } from '@memeloop/react-ui/agent';
 import type { IAgentDefinitionService } from '@services/agentDefinition/interface';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { NEVER, Subject } from 'rxjs';
@@ -8,6 +8,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComposerSelector } from '../components/ComposerSelector';
 import { ExecutionTargetAutocomplete } from '../components/ExecutionTargetAutocomplete';
 import { useWorkflowSelector } from '../components/useWorkflowSelector';
+import { useDesktopContextSelectors } from '../DesktopAgentChatTab';
+import { useConversationWorkspace } from '../hooks/useConversationWorkspace';
+import { useRemoteLocations } from '../hooks/useRemoteLocations';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -44,6 +47,24 @@ function WorkflowPicker({ rings }: { rings: boolean }) {
   return rings ? <SelectorRings>{selector}</SelectorRings> : selector;
 }
 
+function ContextPicker({ rings, changeDevice, local = false }: { rings: boolean; changeDevice: () => Promise<void>; local?: boolean }) {
+  const workspace = useConversationWorkspace('chat');
+  const locations = useRemoteLocations('chat', local ? undefined : 'other', false);
+  const remote = { value: { kind: 'remote', peerId: 'other' }, label: 'Laptop' } as const;
+  const selectors = useDesktopContextSelectors(
+    local ? workspace : locations.picker,
+    {
+      executionTargets: [remote, { value: { kind: 'local' }, label: 'Desktop' }],
+      activeExecutionTarget: local ? { kind: 'local' } : remote.value,
+      isReady: true,
+      setExecutionTarget: changeDevice,
+    },
+    rings,
+    false,
+  );
+  return rings ? <SelectorRings>{selectors}</SelectorRings> : <>{selectors}</>;
+}
+
 describe('Composer wheel picker', () => {
   beforeAll(() => {
     // The global Algolia mock disables event delegation on MUI's portal container.
@@ -53,6 +74,169 @@ describe('Composer wheel picker', () => {
     return () => {
       Object.assign(document.body, { addEventListener, removeEventListener });
     };
+  });
+
+  it('shows the execution default without pinning a Wiki on a new chat', async () => {
+    const { service, observables } = window;
+    const setConversationWorkspace = vi.fn().mockResolvedValue(null);
+    const changeDevice = vi.fn().mockResolvedValue(undefined);
+    Object.assign(window, {
+      service: {
+        workspace: { getWorkspacesAsList: async () => [] },
+        agentInstance: { getConversationWorkspace: async () => undefined, setConversationWorkspace, getConversationLocations: async () => ({}) },
+      },
+      observables: { workspace: { workspaces$: NEVER }, agentInstance: { conversationWorkspaceChanged$: NEVER, conversationLocationsChanged$: NEVER } },
+    });
+    try {
+      render(<ContextPicker local rings changeDevice={changeDevice} />);
+      fireEvent.click(trigger());
+      const field = screen.getByRole('combobox', { name: 'Chat.ExecutionTarget.ThisDevice · Chat.Workspace.Label' });
+      await waitFor(() => expect(field).toBeEnabled());
+      expect(field).toHaveValue('Chat.Workspace.ExecutionDefault');
+      const wheel = screen.getByTestId('conversation-workspace-select-wheel');
+      expect(within(wheel).getByRole('option', { selected: true })).toHaveTextContent('Chat.Workspace.ExecutionDefault');
+      expect(within(wheel).getAllByRole('option')).toHaveLength(1);
+      expect(setConversationWorkspace).not.toHaveBeenCalled();
+      expect(changeDevice).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(window, { service, observables });
+    }
+  });
+
+  it('distinguishes following a device from pinning its literal default Wiki', () => {
+    const select = vi.fn().mockResolvedValue(undefined);
+    function Picker() {
+      const remote = { value: { kind: 'remote', peerId: 'other' }, label: 'Laptop' } as const;
+      const selectors = useDesktopContextSelectors(
+        {
+          workspaces: [{ id: 'default', name: 'default' }, { id: '/project/default', name: 'Project' }],
+          pickerWorkspaceId: 'default',
+          loading: false,
+          select,
+        },
+        { executionTargets: [remote], activeExecutionTarget: remote.value, isReady: true, setExecutionTarget: vi.fn() },
+        true,
+        false,
+      );
+      return <SelectorRings>{selectors}</SelectorRings>;
+    }
+    render(<Picker />);
+    expect(trigger()).toHaveTextContent('LaptopChat.Workspace.ExecutionDefault');
+    fireEvent.click(trigger());
+    const wiki = within(screen.getByTestId('conversation-workspace-select-wheel'));
+    expect(wiki.getByRole('option', { selected: true })).toHaveTextContent('Chat.Workspace.ExecutionDefault');
+    expect(wiki.getByText('Project')).toBeVisible();
+    expect(wiki.queryByText('default')).toBeNull();
+    fireEvent.click(wiki.getByText('Chat.Workspace.FollowDevice'));
+    expect(select).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it('shows only the executing peer’s Wikis, distinguishes identical IDs and clears on that peer', async () => {
+    const { service, observables } = window;
+    const changeDevice = vi.fn();
+    const setConversationWorkspace = vi.fn();
+    const listConversationWikis = vi.fn().mockResolvedValue([{ workspaceId: 'same', title: 'Remote notes' }]);
+    let wiki: { workspaceId: string; nodeId: string } | null = { workspaceId: 'same', nodeId: 'local' };
+    const setConversationLocation = vi.fn(async (_id: string, nodeId: string, change: { wiki: string | null }) => {
+      wiki = change.wiki ? { nodeId, workspaceId: change.wiki } : null;
+    });
+    Object.assign(window, {
+      service: {
+        workspace: { getWorkspacesAsList: async () => [{ id: 'same', name: 'Local notes', workspaceType: 'folder', wikiFolderLocation: 'dir' }] },
+        agentInstance: {
+          getConversationWorkspace: async () => 'same',
+          getConversationLocations: async () => ({ wiki }),
+          setConversationLocation,
+          setConversationWorkspace,
+          listConversationWikis,
+        },
+      },
+      observables: {
+        workspace: { workspaces$: NEVER },
+        wiki: { getWikiChangeObserver$: () => NEVER },
+        agentInstance: { conversationWorkspaceChanged$: NEVER, conversationLocationsChanged$: NEVER },
+      },
+    });
+    try {
+      const view = render(<ContextPicker rings changeDevice={changeDevice} />);
+      await waitFor(() => expect(trigger()).toHaveTextContent('LaptopChat.Workspace.ExecutionDefault'));
+      expect(listConversationWikis).toHaveBeenCalledExactlyOnceWith('chat', 'other');
+      fireEvent.click(trigger());
+      const wheel = screen.getByRole('listbox', { name: 'Laptop · Chat.Workspace.Label' });
+      expect(within(wheel).queryByText('Local notes')).toBeNull();
+      fireEvent.click(within(wheel).getByRole('option', { name: 'Remote notes' }));
+      await waitFor(() => expect(trigger()).toHaveTextContent('LaptopRemote notes'));
+      fireEvent.click(within(wheel).getByRole('option', { name: 'Chat.Workspace.ExecutionDefault' }));
+      await waitFor(() => {
+        expect(setConversationLocation.mock.calls).toEqual([['chat', 'other', { wiki: 'same' }], ['chat', 'other', { wiki: null }]]);
+      });
+      expect(setConversationWorkspace).not.toHaveBeenCalled();
+      expect(changeDevice).not.toHaveBeenCalled();
+      await act(async () => {
+        view.rerender(<ContextPicker local rings changeDevice={changeDevice} />);
+      });
+      expect(trigger()).toHaveTextContent('DesktopLocal notes');
+    } finally {
+      Object.assign(window, { service, observables });
+    }
+  });
+
+  it('keeps the local Wiki after the device on rings and lets a second wheel gesture start from a pending clear', async () => {
+    const { service, observables } = window;
+    const clear = Promise.withResolvers<null>();
+    const changeDevice = vi.fn().mockResolvedValue(undefined);
+    const setConversationWorkspace = vi.fn().mockReturnValueOnce(clear.promise).mockResolvedValueOnce('b');
+    const wikis = ['a', 'b'].map(id => ({ id, name: id.toUpperCase(), workspaceType: 'folder', wikiFolderLocation: id }));
+    Object.assign(window, {
+      service: {
+        workspace: { getWorkspacesAsList: async () => wikis },
+        agentInstance: { getConversationWorkspace: async () => 'a', setConversationWorkspace, getConversationLocations: async () => ({}) },
+      },
+      observables: {
+        workspace: { workspaces$: NEVER },
+        agentInstance: { conversationWorkspaceChanged$: NEVER, conversationLocationsChanged$: NEVER },
+        wiki: { getWikiChangeObserver$: () => NEVER },
+      },
+    });
+    try {
+      const view = render(<ContextPicker local rings changeDevice={changeDevice} />);
+      await waitFor(() => expect(trigger()).toHaveTextContent('DesktopA'));
+      fireEvent.click(trigger());
+      const [device, wiki] = screen.getAllByRole('listbox');
+      expect(device).toHaveAttribute('aria-label', 'Chat.ExecutionTarget.Label');
+      expect(wiki).toHaveAttribute('aria-label', 'Chat.ExecutionTarget.ThisDevice · Chat.Workspace.Label');
+      expect(within(device).queryByText('Chat.Workspace.ExecutionDefault')).toBeNull();
+      const active = () => document.getElementById(wiki.getAttribute('aria-activedescendant')!);
+      fireEvent.wheel(active()!, { deltaY: -100 });
+      await waitFor(() => {
+        expect(setConversationWorkspace).toHaveBeenCalledExactlyOnceWith('chat', null);
+      });
+      expect(active()).toHaveTextContent('Chat.Workspace.ExecutionDefault');
+      await waitFor(() => expect(screen.getByRole('combobox', { name: /Chat.Workspace.Label/ })).toHaveValue('Chat.Workspace.ExecutionDefault'));
+      fireEvent.wheel(active()!, { deltaY: -100 });
+      await waitFor(() => expect(trigger()).toHaveTextContent('DesktopB'));
+      await act(async () => {
+        clear.resolve(null);
+      });
+      expect(setConversationWorkspace.mock.calls).toEqual([['chat', null], ['chat', 'b']]);
+      expect(active()).toHaveTextContent('B');
+      expect(changeDevice).not.toHaveBeenCalled();
+      view.rerender(<ContextPicker local rings={false} changeDevice={changeDevice} />);
+      const [classicWiki, classicDevice] = screen.getAllByRole('combobox');
+      expect(classicWiki).toHaveValue('B');
+      expect(classicDevice).toHaveValue('Desktop');
+      fireEvent.keyDown(classicWiki, { key: 'ArrowDown' });
+      expect(await screen.findByRole('option', { name: 'Chat.Workspace.ExecutionDefault' })).toBeVisible();
+      fireEvent.keyDown(classicWiki, { key: 'Escape' });
+      setConversationWorkspace.mockResolvedValueOnce(null);
+      fireEvent.click(within(screen.getByTestId('conversation-workspace-select')).getByTitle('translation:KeyboardShortcut.Clear'));
+      await waitFor(() => {
+        expect(setConversationWorkspace).toHaveBeenLastCalledWith('chat', null);
+      });
+      expect(classicWiki).toHaveValue('Chat.Workspace.ExecutionDefault');
+    } finally {
+      Object.assign(window, { service, observables });
+    }
   });
 
   it.each([true, false])('searches distinct workflows and switches only the script, preserving identity and prompts (rings: %s)', async rings => {

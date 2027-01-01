@@ -1,3 +1,5 @@
-import { install } from 'v8-compile-cache-lib';
+import { enableCompileCache, flushCompileCache } from 'node:module';
 
-export const uninstall = install();
+// Node handles ESM and CommonJS without replacing Module._compile.
+enableCompileCache();
+export { flushCompileCache };

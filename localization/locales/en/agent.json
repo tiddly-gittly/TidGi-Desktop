@@ -108,14 +108,51 @@
     },
     "Continue": "Continue generating",
     "RunStatus": {
+      "Waiting": "Waiting for first output",
+      "Generating": "Generating",
+      "Tool": "Running tools",
+      "OutputTokens": "Output tokens this call: {{tokens}}",
       "Working": "Working…",
       "Queued": "Preparing request…",
       "Cancelling": "Cancelling…"
     },
     "Workspace": {
-      "Label": "Workspace",
-      "Active": "Active workspace",
-      "None": "No workspace"
+      "FollowDevice": "Follow device settings",
+      "Label": "Knowledge base",
+      "ExecutionDefault": "Default knowledge base"
+    },
+    "Location": {
+      "Device": "Device",
+      "ChooseFolder": "Choose folder",
+      "AttachFolder": "Attach folder",
+      "AttachWiki": "Attach knowledge base",
+      "Attached": "Resources attached to this conversation",
+      "Remove": "Remove {{resource}} from this conversation",
+      "AttachHint": "This resource will also be available for future messages in this conversation.",
+      "DefaultHint": "Attach this resource and make it the default of its kind for this conversation.",
+      "Unavailable": "Cannot reach {{device}}.",
+      "LoadFailed": "Could not load or update conversation locations on {{device}}.",
+      "BrowseFailed": "Could not open this folder. Check the device connection and access permissions.",
+      "ParentFolder": "Parent folder",
+      "MoreFolders": "Load more folders",
+      "NoSubfolders": "No subfolders",
+      "DefaultWiki": "Default knowledge base for this conversation",
+      "SetDefault": "Set as default for this conversation",
+      "DefaultFolder": "Default folder for this conversation",
+      "ClearDefault": "Clear conversation default",
+      "Attach": "Attach to conversation"
+    },
+    "RemoteTools": {
+      "Show": "View tool calls",
+      "More": "Load more calls",
+      "Hide": "Hide tool calls",
+      "Empty": "No tool calls in this turn",
+      "Retry": "Could not load tool calls. Retry"
+    },
+    "WikiReader": {
+      "Open": "Open Wiki side by side",
+      "Default": "Default Wiki",
+      "Failed": "Could not open this Wiki. Check the device connection and refresh to try again."
     },
     "Rendering": {
       "Source": "Source",
@@ -747,7 +784,10 @@
       "conversation-read-messages": "Read conversation messages",
       "conversation-send": "Message other conversations",
       "conversation-set-avatar": "Update avatar",
-      "conversation-set-identity": "Set conversation title and short name",
+      "conversation-get": "Inspect conversation settings",
+      "conversation-update": "Update conversation settings",
+      "folder-list": "Browse folders",
+      "wiki-create": "Create a Wiki",
       "conversation-trash": "View and restore conversations in the trash",
       "conversationTrash": "View and restore conversations in the trash",
       "edit-heartbeat": "Edit periodic check-ins",
@@ -799,22 +839,22 @@
       "web-screenshot": "Capture a web page",
       "web-search": "Search the web",
       "webFetch": "Fetch web pages",
-      "wiki-backlinks": "Find wiki backlinks",
+      "tiddler-backlinks": "Find wiki backlinks",
       "wiki-catalog": "Read wiki plugin guides",
-      "wiki-delete": "Delete a wiki tiddler",
-      "wiki-errors": "View wiki errors",
-      "wiki-list": "List wiki tiddlers",
+      "tiddler-delete": "Delete a wiki tiddler",
+      "tiddler-errors": "View wiki errors",
+      "tiddler-list": "List wiki tiddlers",
       "wiki-list-plugins": "List wiki plugins",
-      "wiki-list-workspaces": "List wiki workspaces",
-      "wiki-patch": "Replace text in a wiki tiddler",
-      "wiki-put": "Create or replace a wiki tiddler",
-      "wiki-read": "Read a wiki tiddler",
-      "wiki-recent": "View recent wiki changes",
+      "wiki-list": "List Wikis",
+      "tiddler-patch": "Replace text in a wiki tiddler",
+      "tiddler-put": "Create or replace a wiki tiddler",
+      "tiddler-read": "Read a wiki tiddler",
+      "tiddler-recent": "View recent wiki changes",
       "wiki-reindex": "Refresh the wiki search index",
       "wiki-run-action": "Run a wiki action",
       "wiki-run-query": "Query a wiki data source",
-      "wiki-search": "Search the wiki",
-      "wiki-tree": "View wiki contents",
+      "tiddler-search": "Search the wiki",
+      "tiddler-tree": "View wiki contents",
       "wikiOperation": "Modify wiki content",
       "wikiSearch": "Search the wiki",
       "workspacesList": "List workspaces",
@@ -959,7 +999,7 @@
             "Title": "Until"
           },
           "workspaceId": {
-            "Description": "Use the exact workspaceId from wiki-list-workspaces, not the display name.",
+            "Description": "Use the exact workspaceId from wiki-list, not the display name.",
             "Title": "Workspace ID"
           }
         }
@@ -1075,7 +1115,7 @@
       "SourceTypeTitle": "source type",
       "Title": "Wiki Search",
       "Tool": {
-        "Description": "Search tiddlers by keyword (default), TiddlyWiki filter or vector similarity. Use wiki-read to read a match.",
+        "Description": "Search tiddlers by keyword (default), TiddlyWiki filter or vector similarity. Use tiddler-read to read a match.",
         "Parameters": {
           "filter": {
             "Description": "TiddlyWiki Filter Expressions",
@@ -1098,7 +1138,7 @@
             "Title": "threshold"
           },
           "workspaceId": {
-            "Description": "Exact ID from wiki-list-workspaces. Omit to use the conversation's Wiki or the only available Wiki.",
+            "Description": "Exact ID from wiki-list. If omitted, use the conversation's Wiki, or the private default Wiki if none is selected.",
             "Title": "Workspace ID"
           }
         },
@@ -1124,7 +1164,7 @@
       "List": "List tiddlers matching all supplied constraints, with pagination and selected fields.",
       "ListPlugins": "List plugins installed in this Wiki.",
       "Patch": "Replace one unique literal occurrence of oldString with newString, preserving other fields.",
-      "Put": "Create or replace a complete tiddler. Supply the full text; use wiki-patch for a partial edit.",
+      "Put": "Create or replace a complete tiddler. Supply the full text; use tiddler-patch for a partial edit.",
       "Read": "Read the text and fields of a tiddler by its exact title.",
       "Recent": "List recently modified tiddlers, newest first.",
       "Tree": "Follow tags from the root tiddler to build a table of contents.",
@@ -1229,7 +1269,7 @@
     },
     "Git": {
       "Error": {
-        "WorkspaceNotFound": "No Wiki workspace has the ID “{{workspaceId}}”. Use wiki-list-workspaces to find a valid workspaceId."
+        "WorkspaceNotFound": "No Wiki workspace has the ID “{{workspaceId}}”. Use wiki-list to find a valid workspaceId."
       }
     },
     "Schema": {

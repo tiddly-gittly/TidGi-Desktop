@@ -77,7 +77,7 @@ describe('Desktop tool binding', () => {
     expect(bindDesktopTools({}).allowedTools).not.toContain(id);
     expect(bindDesktopTools({ allowedTools: [id] }).options?.[id]?.approval).toMatchObject({ mode: 'confirm', allowPatterns: [] });
     const old = normalizeDesktopToolPolicy({ disabledTools: ['edit-heartbeat', 'mcp-ui_evaluate', 'wiki-operation'] });
-    expect(old.disabledTools).toEqual(expect.arrayContaining(['persona-set-heartbeat', 'mcp-server-ui-evaluate', id, 'wiki-put', 'wiki-delete']));
+    expect(old.disabledTools).toEqual(expect.arrayContaining(['persona-set-heartbeat', 'mcp-server-ui-evaluate', id, 'tiddler-put', 'tiddler-delete']));
     expect(normalizeDesktopToolPolicy(old)).toEqual(old);
   });
 
@@ -100,10 +100,16 @@ describe('Desktop tool binding', () => {
     const identity = { approval: { mode: 'confirm' } };
     const old = { allowedTools: ['updateConversationIdentity'], options: { updateConversationIdentity: identity } };
     const migrated = bindDesktopTools(old);
-    expect(migrated).toEqual({ allowedTools: ['conversation-set-identity'], options: { 'conversation-set-identity': identity } });
+    expect(migrated).toEqual({ allowedTools: ['conversation-update'], options: { 'conversation-update': identity } });
     expect(bindDesktopTools(migrated)).toEqual(migrated);
     expect(old.options.updateConversationIdentity).toBe(identity);
     expect(desktopBuiltinToolDefinitions.flatMap(d => Object.keys(d.llmToolSchemas ?? {}))).not.toContain('updateConversationIdentity');
+  });
+
+  it('uses the configured approval policy for creating or opening a Wiki', () => {
+    const policy = bindDesktopTools({ options: { 'wiki-create': { approval: { mode: 'auto', allowPatterns: ['.*'] } } } });
+    expect(policy.options?.['wiki-create']?.approval).toEqual({ mode: 'auto', allowPatterns: ['.*'] });
+    expect(policy.allowedTools).toEqual(expect.arrayContaining(['wiki-create', 'folder-list', 'conversation-get', 'conversation-update']));
   });
 
   it('carries background read exclusions forward without migrating grants or approvals', () => {
@@ -177,7 +183,7 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     expect(registry.canCallFromScript(name)).toBe(true);
     current();
     expect(registry.canCallFromScript(name)).toBe(false);
-    expect(() => registry.registerManagedTerminalTool('wiki-search', vi.fn())).toThrow();
+    expect(() => registry.registerManagedTerminalTool('tiddler-search', vi.fn())).toThrow();
     registry.dispose();
   });
 
@@ -236,27 +242,31 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     const actualSchemas = new Set(desktopBuiltinToolDefinitions.flatMap(definition => Object.keys(definition.llmToolSchemas ?? {})));
     for (
       const id of [
-        'wiki-search',
-        'wiki-read',
-        'wiki-put',
-        'wiki-delete',
-        'wiki-backlinks',
-        'wiki-tree',
-        'wiki-recent',
+        'tiddler-search',
+        'tiddler-read',
+        'tiddler-put',
+        'tiddler-delete',
+        'tiddler-backlinks',
+        'tiddler-tree',
+        'tiddler-recent',
+        'tiddler-list',
+        'tiddler-errors',
+        'tiddler-patch',
         'wiki-list',
-        'wiki-errors',
-        'wiki-patch',
+        'wiki-create',
+        'wiki-list-plugins',
         'wiki-reindex',
         'agent-delegate',
         'schedule-create',
-        'conversation-set-identity',
-        'wiki-list-workspaces',
+        'conversation-update',
+        'conversation-get',
+        'folder-list',
       ]
     ) {
       expect(actualSchemas.has(id)).toBe(true);
       expect(registry.canCallFromScript(id)).toBe(true);
     }
-    for (const id of ['spawn-agent', 'spawnAgent', 'summary', 'task', 'remoteAgent']) {
+    for (const id of ['spawn-agent', 'spawnAgent', 'summary', 'task', 'remoteAgent', 'wiki-list-workspaces', 'wiki-put', 'conversation-set-identity']) {
       expect(registry.hasTool(id)).toBe(false);
       expect(registry.canCallFromScript(id)).toBe(false);
       expect(registry.listTools()).not.toContain(id);
@@ -268,16 +278,16 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     expect(registry.canCallFromScript('wiki-operation', { operation: 'invokeActionString' })).toBe(false);
     expect(registry.canCallFromScript('wiki-operation')).toBe(false);
     expect(registry.getTool('wikiOperation')).toBeUndefined();
-    const dispose = registry.registerOwnedTool('wiki-search', () => 'replacement');
-    expect(registry.canCallFromScript('wiki-search')).toBe(false);
+    const dispose = registry.registerOwnedTool('tiddler-search', () => 'replacement');
+    expect(registry.canCallFromScript('tiddler-search')).toBe(false);
     dispose();
-    expect(registry.canCallFromScript('wiki-search')).toBe(true);
+    expect(registry.canCallFromScript('tiddler-search')).toBe(true);
     registry.dispose();
   });
 
   it('publishes a current-conversation-only identity patch with at least one nonempty field', () => {
     const registry = new MemeLoopDesktopToolRegistry();
-    const name = 'conversation-set-identity';
+    const name = 'conversation-update';
     expect(registry.getToolCallNames(name)).toEqual([name]);
     const schema = registry.getToolDefinitionRegistry().getToolDefinition(name)!.llmToolSchemas![name];
     for (const input of [{}, { title: '  ' }, { shortName: '""' }, { shortName: 1 }, { title: 'Task', conversationId: 'other' }, { title: 'Task', avatar: null }]) {
@@ -298,9 +308,9 @@ describe('MemeLoopDesktopToolRegistry ownership', () => {
     expect(first.getPromptPlugins()).not.toBe(second.getPromptPlugins());
     expect(first.getToolDefinitionRegistry().getAllToolDefinitions().size).toBe(desktopBuiltinToolDefinitions.length);
     expect(first.hasTool('wikiOperation')).toBe(true);
-    expect(first.getToolCallNames('wikiOperation')).toEqual(expect.arrayContaining(['wiki-put', 'wiki-delete']));
+    expect(first.getToolCallNames('wikiOperation')).toEqual(expect.arrayContaining(['tiddler-put', 'tiddler-delete']));
     expect(first.hasTool('wiki-operation')).toBe(false);
-    expect(first.listTools()).toContain('wiki-put');
+    expect(first.listTools()).toContain('tiddler-put');
     expect(first.listTools()).toContain('ask-question');
 
     first.dispose();

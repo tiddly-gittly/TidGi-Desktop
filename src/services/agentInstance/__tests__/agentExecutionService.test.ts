@@ -304,13 +304,14 @@ describe('AgentInstanceService durable execution IPC', () => {
     const provenance = { conversationId: 'synced', definitionId: 'personal-mjs', requestId: 'continue', turnId: 'next' };
     Object.assign(service, {
       getAgentMetadata: vi.fn().mockResolvedValue({ id: 'synced', agentDefId: 'personal-mjs', executionPeerId: 'MWC' }),
+      preferenceService: { getPreferences: () => ({ agentMessageFormat: 'wikitext' }) },
       agentDefinitionService: { getAgentDef },
       dataSource: { getRepository: () => ({ findOne: async () => null }) },
       getDurableAgentRuntime,
     });
     const modelConfig = { ownerPeerId: 'provider-host', providerId: 'shared', modelId: 'test' };
     const request = await service.prepareAgentDeviceRpcRunTurn({ target: { kind: 'remote', peerId: 'MWC' }, provenance, message: 'continue here', modelConfig });
-    expect(request).toMatchObject({ ...provenance, modelConfig, message: 'continue here', userMessage: { content: 'continue here' } });
+    expect(request).toMatchObject({ ...provenance, modelConfig, message: 'continue here', userMessage: { content: 'continue here', metadata: { replyFormat: 'wikitext' } } });
     expect(getAgentDef).not.toHaveBeenCalled();
     await expect(service.executeAgentRun(request)).rejects.toThrow('agent definition not found');
     expect(getDurableAgentRuntime).not.toHaveBeenCalled();

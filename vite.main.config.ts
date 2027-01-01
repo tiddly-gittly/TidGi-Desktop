@@ -41,6 +41,8 @@ export default defineConfig({
         'registry-js',
         'dugite',
         'tiddlywiki',
+        // Preserve createRequire(import.meta.url) for the adapter's TiddlyWiki peer.
+        '@memeloop/tiddlywiki/node',
         'zx',
         'esbuild',
         '@modelcontextprotocol/sdk',

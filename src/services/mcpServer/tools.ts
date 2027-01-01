@@ -110,6 +110,7 @@ function getWindowState(windowService: IWindowService, windowName: WindowNames) 
     target: TARGET_WINDOW_NAMES.get(windowName) ?? null,
     isOpen,
     isVisible: isOpen ? win.isVisible() : false,
+    isCrashed: isOpen ? win.webContents?.isCrashed?.() ?? null : null,
     title: isOpen ? win.getTitle() : null,
   };
 }
@@ -349,7 +350,7 @@ export const TOOLS: McpToolDefinition[] = [
   {
     name: 'ui-screenshot',
     description:
-      'Take a screenshot. workspaceId targets a wiki webview; use "main-window" for the main React UI or "preferences-window" for Settings. Omit to use active workspace. Returns base64-encoded PNG.',
+      'Capture a PNG image. workspaceId targets a wiki webview; use "main-window" for the main React UI or "preferences-window" for Settings. Omit to use active workspace. On high-DPI displays PNG pixels may differ from the ui-snapshot viewport. For ui-click use x = round(pixelX * viewport.width / PNG width), y = round(pixelY * viewport.height / PNG height) for the same target and size.',
     inputSchema: {
       workspaceId: z.string().optional().describe('Workspace ID, or "main-window" / "preferences-window" for app windows. Omit to use active workspace.'),
     },
@@ -358,8 +359,8 @@ export const TOOLS: McpToolDefinition[] = [
     name: 'ui-click',
     description: 'Click at (x, y). workspaceId targets a wiki webview; use "main-window" for the main React UI or "preferences-window" for Settings. Omit to use active workspace.',
     inputSchema: {
-      x: z.number().describe('X coordinate (pixels from left)'),
-      y: z.number().describe('Y coordinate (pixels from top)'),
+      x: z.number().describe('X coordinate from the left in ui-snapshot viewport pixels, not raw screenshot pixels.'),
+      y: z.number().describe('Y coordinate from the top in ui-snapshot viewport pixels, not raw screenshot pixels.'),
       workspaceId: z.string().optional().describe('Workspace ID, or "main-window" / "preferences-window" for app windows. Omit to use active workspace.'),
       button: z.enum(['left', 'right', 'middle']).optional().describe('Mouse button (default: left)'),
       clickCount: z.number().optional().describe('Number of clicks: 1=single, 2=double. Default: 1.'),
@@ -367,7 +368,8 @@ export const TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'ui-type',
-    description: 'Type text into the currently focused element. workspaceId targets a wiki webview; use "main-window" for the main React UI or "preferences-window" for Settings.',
+    description:
+      'Type text into the currently focused element. workspaceId targets a wiki webview; use "main-window" for the main React UI or "preferences-window" for Settings. A timed-out insertion may still complete; verify the field before retrying.',
     inputSchema: {
       text: z.string().describe('Text to type'),
       workspaceId: z.string().optional().describe('Workspace ID, or "main-window" / "preferences-window" for app windows. Omit to use active workspace.'),
@@ -715,6 +717,24 @@ function waitForInputDispatch(): Promise<void> {
   return new Promise(resolve => setImmediate(resolve));
 }
 
+// Electron's sendInputEvent targets only the host renderer. Chromium's input
+// router performs hit testing across process boundaries (e.g. a Wiki split).
+async function clickAcrossFrames(contents: WebContents, x: number, y: number, button: string, count: number) {
+  const client = contents.debugger;
+  const owned = !client.isAttached();
+  if (owned) client.attach();
+  try {
+    await client.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    for (let clickCount = 1; clickCount <= count; clickCount++) {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await client.sendCommand('Input.dispatchMouseEvent', { type, x, y, button, clickCount });
+      }
+    }
+  } finally {
+    if (owned && client.isAttached()) client.detach();
+  }
+}
+
 const KEY_ALIASES: Record<string, string> = {
   esc: 'Escape',
   escape: 'Escape',
@@ -836,8 +856,10 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
     case 'ui-screenshot': {
       const { workspaceId } = input as { workspaceId?: string };
       const { webContents } = await getWebContents(workspaceId);
-      const image = await withTimeout(webContents.capturePage(), 10_000, 'ui-screenshot');
-      return { mimeType: 'image/png', base64: image.toPNG().toString('base64') };
+      const image = await withTimeout(webContents.capturePage(), RENDERER_COMMAND_TIMEOUT_MS, 'ui-screenshot');
+      const png = image.isEmpty() ? undefined : image.toPNG();
+      if (!png?.length) throw new Error('ui-screenshot returned an empty image. Check that the target is visible and its renderer is responsive.');
+      return { type: 'image', mimeType: 'image/png', data: png.toString('base64') };
     }
 
     case 'ui-click': {
@@ -859,6 +881,11 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       }
       invalidateSnapshotCache(webContents);
       focusInputTarget(target);
+      const main = webContents.mainFrame;
+      if (main?.framesInSubtree.some(frame => frame.processId !== main.processId)) {
+        await runRendererCommand(webContents, 'ui-click', RENDERER_COMMAND_TIMEOUT_MS, () => clickAcrossFrames(webContents, x, y, button, clickCount));
+        return { success: true, x, y };
+      }
       // Move first so Chromium updates its hit-test/hover target before MUI's
       // ButtonBase receives the press. This also mirrors a real pointer click.
       webContents.sendInputEvent({ type: 'mouseMove', x, y });
@@ -874,9 +901,20 @@ export async function callTool(name: string, input: ToolInput): Promise<unknown>
       const { workspaceId, text } = input as { workspaceId?: string; text: string };
       const target = await getWebContents(workspaceId, true);
       const { webContents } = target;
-      invalidateSnapshotCache(webContents);
-      focusInputTarget(target);
-      await webContents.insertText(text);
+      await runRendererCommand(webContents, 'ui-type', RENDERER_COMMAND_TIMEOUT_MS, async () => {
+        if (webContents.isCrashed?.()) throw new Error('ui-type: the target renderer has crashed. Reload the window before typing.');
+        // Capture the clicked frame before focusing the host can move focus back to the main page.
+        const frame = webContents.focusedFrame;
+        invalidateSnapshotCache(webContents);
+        focusInputTarget(target);
+        if (frame && frame !== webContents.mainFrame) {
+          // insertText can silently miss a cross-origin iframe. Never replay its input in the host.
+          const inserted: unknown = await frame.executeJavaScript(`document.execCommand('insertText', false, ${JSON.stringify(text)})`, true);
+          if (inserted !== true) throw new Error('ui-type: the focused iframe rejected text insertion. Click an editable field inside that frame first.');
+          return;
+        }
+        await webContents.insertText(text);
+      });
       await waitForInputDispatch();
       return { success: true, length: text.length };
     }

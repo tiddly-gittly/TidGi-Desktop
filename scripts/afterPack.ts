@@ -4,7 +4,8 @@
  * Adapted for electron forge https://github.com/electron-userland/electron-forge/issues/2248
  */
 import fs from 'fs-extra';
-import { findPackageJSON } from 'node:module';
+import { createRequire, findPackageJSON } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import path from 'path';
 
 // Packages whose absence makes the app non-functional at runtime.
@@ -125,6 +126,37 @@ export function copyPackageDependencyClosure(
   }
 }
 
+// boot.js discovers these directories at runtime, outside the Vite graph.
+const wikiRuntime = [
+  'package.json',
+  'tiddlywiki.js',
+  'boot',
+  'core',
+  'plugins/tiddlywiki/filesystem',
+  'plugins/tiddlywiki/tiddlyweb',
+  'themes/tiddlywiki/vanilla',
+  'themes/tiddlywiki/snowwhite',
+];
+
+async function copyWikiAdapter(source: string, desktopWiki: string, modules: string): Promise<void> {
+  const adapter = path.join(modules, '@memeloop/tiddlywiki');
+  for (const file of ['package.json', 'dist']) {
+    fs.copySync(path.join(source, file), path.join(adapter, file), { dereference: true });
+  }
+  // A workspace adapter can resolve a different peer (5.3.x has no core-server).
+  const peer = fs.realpathSync(resolvePackageDirectory('tiddlywiki', source));
+  if (peer !== fs.realpathSync(desktopWiki)) {
+    const nested = path.join(adapter, 'node_modules/tiddlywiki');
+    const files = fs.existsSync(path.join(peer, 'core-server')) ? [...wikiRuntime, 'core-server'] : wikiRuntime;
+    for (const file of files) fs.copySync(path.join(peer, file), path.join(nested, file), { dereference: true });
+  }
+  const entry = createRequire(path.join(modules, '../app.asar/.vite/build/main.js')).resolve('@memeloop/tiddlywiki/node');
+  const api = await import(pathToFileURL(entry).href) as Record<string, unknown>;
+  for (const name of ['bootWiki', 'openWikiFileSystem', 'serveWikiRequest', 'packWikiResponse', 'unpackWikiResponse', 'wikiWebRpc']) {
+    if (api[name] === undefined) throw new Error(`Missing ${name} in ${entry}; update @memeloop/tiddlywiki before packaging`);
+  }
+}
+
 /**
  * Running afterPack hook
  * @param buildPath /var/folders/qj/7j0zx32d0l75zmnrl1w3m3b80000gn/T/electron-packager/darwin-x64/TidGi-darwin-x64/Electron.app/Contents/Resources/app
@@ -138,6 +170,7 @@ export default async (
   _electronVersion: string,
   platform: string,
   arch: string,
+  wikiAdapterSource?: string,
 ): Promise<void> => {
   const failures = new Set<string>();
   const copiedPackages = new Map<string, string>();
@@ -165,16 +198,11 @@ export default async (
       }
 
       const packagePathsToCopyDereferenced: Array<{ segments: string[]; critical: string | null; dereference?: boolean }> = [
-        { segments: ['tiddlywiki', 'package.json'], critical: 'tiddlywiki' },
-        { segments: ['tiddlywiki', 'boot'], critical: 'tiddlywiki' },
-        { segments: ['tiddlywiki', 'core'], critical: 'tiddlywiki' },
+        ...wikiRuntime.map(file => ({ segments: ['tiddlywiki', file], critical: 'tiddlywiki' })),
         // core-server: introduced in TiddlyWiki 5.4.0, contains Commander module ($tw.Commander) required by load-modules startup
         { segments: ['tiddlywiki', 'core-server'], critical: 'tiddlywiki' },
         // only copy plugins that is used in src/services/wiki/wikiWorker/startNodeJSWiki.ts, other plugins can be installed via JSON from online plugin library
         { segments: ['tiddlywiki', 'plugins', 'linonetwo'], critical: 'tiddlywiki' },
-        { segments: ['tiddlywiki', 'plugins', 'tiddlywiki', 'filesystem'], critical: 'tiddlywiki' },
-        { segments: ['tiddlywiki', 'plugins', 'tiddlywiki', 'tiddlyweb'], critical: 'tiddlywiki' },
-        { segments: ['tiddlywiki', 'tiddlywiki.js'], critical: 'tiddlywiki' },
         { segments: ['better-sqlite3', 'package.json'], critical: 'better-sqlite3' },
         { segments: ['better-sqlite3', 'lib'], critical: 'better-sqlite3' },
         // nsfw native module
@@ -212,6 +240,12 @@ export default async (
           copyWithTracking(source, destination, copyOptions, criticalPackage, failures);
         }
       }
+
+      await copyWikiAdapter(
+        wikiAdapterSource ?? resolvePackageDirectory('@memeloop/tiddlywiki', projectRoot),
+        path.join(sourceNodeModulesFolder, 'tiddlywiki'),
+        path.join(cwd, 'node_modules'),
+      );
 
       // better-sqlite3 v13 can use either an Electron source build (CI removes
       // prebuilds before electron-rebuild) or its N-API prebuilds (local

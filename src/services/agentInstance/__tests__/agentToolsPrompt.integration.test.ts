@@ -77,7 +77,7 @@ describe('default agent tools -> prompt integration', () => {
     const agent = await agentInstanceService.createAgent(definition.id, { id: nanoid() });
     const runtime = await agentInstanceService.getDurableAgentRuntime();
     const preview = await runtime.preparePromptPreview({ conversationId: agent.id, signal: new AbortController().signal });
-    expect(preview.prepared.executionTools.map(tool => tool.name)).toContain('conversation-set-identity');
+    expect(preview.prepared.executionTools.map(tool => tool.name)).toContain('conversation-update');
 
     const prepared = await agentInstanceService.preparePromptPreviewExecutionModelRequest({
       requestId: `agent-tools-prompt:${nanoid()}`,
@@ -102,7 +102,7 @@ describe('default agent tools -> prompt integration', () => {
     expect(allContent).not.toContain('<tool_use');
   }, 30_000);
 
-  it.each(['script', 'native'] as const)('offers wiki-list-workspaces without reading workspaces during preview (%s)', async mode => {
+  it.each(['script', 'native'] as const)('offers wiki-list without reading workspaces during preview (%s)', async mode => {
     const profile = await agentDefinitionService.getAgentDef('memeloop:general-assistant');
     if (!profile) throw new Error('Missing built-in general assistant profile');
     const listWorkspaces = vi.spyOn(container.get<IWorkspaceService>(serviceIdentifier.Workspace), 'getWorkspacesAsList').mockResolvedValue([
@@ -132,14 +132,14 @@ describe('default agent tools -> prompt integration', () => {
       if (mode === 'script') {
         expect(tools.map(tool => tool.name)).toEqual(['run-tool-script']);
       } else {
-        const workspaceTools = tools.filter(tool => tool.name === 'wiki-list-workspaces');
+        const workspaceTools = tools.filter(tool => tool.name === 'wiki-list');
         expect(workspaceTools).toHaveLength(1);
         expect(JSON.stringify(workspaceTools[0])).toContain(translations.t('Schema.WorkspacesList.Description'));
         expect(tools.map(tool => tool.name)).not.toContain('run-tool-script');
       }
       const runtime = await agentInstanceService.getDurableAgentRuntime();
       const { prepared } = await runtime.preparePromptPreview({ conversationId: agent.id, signal: new AbortController().signal });
-      expect(prepared.executionTools.filter(tool => tool.name === 'wiki-list-workspaces')).toHaveLength(1);
+      expect(prepared.executionTools.filter(tool => tool.name === 'wiki-list')).toHaveLength(1);
       expect(prepared.executionTools.map(tool => tool.name)).not.toContain('workspacesList');
       if (mode === 'script') expect(prepared.acceptsCall('workspacesList')).toBe(false);
       expect(listWorkspaces).not.toHaveBeenCalled();
@@ -148,7 +148,7 @@ describe('default agent tools -> prompt integration', () => {
     }
   });
 
-  it.each(['script', 'native'] as const)('returns only workspaceId and title in the current wiki-list-workspaces result (%s)', async mode => {
+  it.each(['script', 'native'] as const)('returns only workspaceId and title in the current wiki-list result (%s)', async mode => {
     const profile = await agentDefinitionService.getAgentDef('memeloop:general-assistant');
     if (!profile) throw new Error('Missing built-in general assistant profile');
     vi.spyOn(agentDefinitionService, 'getAgentDef').mockResolvedValue({
@@ -168,9 +168,9 @@ describe('default agent tools -> prompt integration', () => {
           { ...wikiWorkspaceDefaultValues, id: 'notes', name: 'Project notes', wikiFolderLocation: '/private/notes' },
           { id: 'help', name: 'Help', active: false, order: 2, picturePath: null },
         ]);
-        const source = `export default async function({ tools }) { return await tools.call('wiki-list-workspaces', {}); }`;
+        const source = `export default async function({ tools }) { return await tools.call('wiki-list', {}); }`;
         const input: Record<string, string> = mode === 'script' ? { source } : {};
-        yield { type: 'tool-call' as const, toolCallId: 'list', toolName: mode === 'script' ? 'run-tool-script' : 'wiki-list-workspaces', input };
+        yield { type: 'tool-call' as const, toolCallId: 'list', toolName: mode === 'script' ? 'run-tool-script' : 'wiki-list', input };
         yield { type: 'finish' as const, finishReason: 'tool-calls' };
       } else {
         yield { type: 'text-delta' as const, id: 'answer', text: 'Done' };
@@ -293,7 +293,7 @@ describe('default agent tools -> prompt integration', () => {
     await agentInstanceService.updateAgent(agent.id, { toolPolicy: { allowedTools: ['wikiSearch'], disabledTools: [] } });
     const runtime = await agentInstanceService.getDurableAgentRuntime();
     const preview = await runtime.preparePromptPreview({ conversationId: agent.id, signal: new AbortController().signal });
-    expect(preview.prepared.executionTools.map(tool => tool.name)).not.toContain('wiki-search');
+    expect(preview.prepared.executionTools.map(tool => tool.name)).not.toContain('tiddler-search');
 
     const prepared = await agentInstanceService.preparePromptPreviewExecutionModelRequest({
       requestId: `agent-tools-disabled:${nanoid()}`,
@@ -310,7 +310,7 @@ describe('default agent tools -> prompt integration', () => {
       });
     }
 
-    expect(allContent).not.toContain('wiki-search');
+    expect(allContent).not.toContain('tiddler-search');
   }, 30_000);
 
   it('keeps unchecked groups editable without exposing them or option-only handlers to the model', async () => {
@@ -329,18 +329,18 @@ describe('default agent tools -> prompt integration', () => {
     };
     await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: ['wikiSearch'], options } });
     expect(await runtime.getConversationToolGroups(id)).toEqual(['wikiSearch']);
-    expect(await tools()).not.toContain('wiki-search');
+    expect(await tools()).not.toContain('tiddler-search');
     await agentInstanceService.updateAgent(id, { toolPolicy: { disabledTools: [], options } });
     const enabled = await tools();
-    expect(enabled).toContain('wiki-search');
-    expect(enabled).toContain('wiki-read');
+    expect(enabled).toContain('tiddler-search');
+    expect(enabled).toContain('tiddler-read');
     expect(enabled).toContain('wiki-reindex');
-    expect(enabled).not.toContain('wiki-patch');
-    expect(enabled).not.toContain('wiki-list-workspaces');
+    expect(enabled).not.toContain('tiddler-patch');
+    expect(enabled).not.toContain('wiki-list');
     expect(enabled).not.toContain('git-log');
     await agentInstanceService.updateAgent(id, { toolPolicy: { allowedTools: [], options } });
     expect(await runtime.getConversationToolGroups(id)).toEqual([]);
-    expect(await tools()).not.toContain('wiki-search');
+    expect(await tools()).not.toContain('tiddler-search');
   });
 
   it.each(['en', 'zh-Hans'])('keeps shared Wiki schemas and descriptions in the local script catalog only (%s)', async language => {
@@ -370,7 +370,7 @@ describe('default agent tools -> prompt integration', () => {
       const host = agentInstanceService as unknown as { getMemeLoopRuntime(): MemeLoopDesktopRuntime };
       const runtime = await host.getMemeLoopRuntime().getCoreRuntime();
       const { prepared } = await runtime.preparePromptPreview({ conversationId: agent.id, signal: new AbortController().signal });
-      const search = prepared.executionTools.find(tool => tool.name === 'wiki-search');
+      const search = prepared.executionTools.find(tool => tool.name === 'tiddler-search');
       expect(search?.inputSchema).toMatchObject({
         description: searchTool.Description,
         properties: {
@@ -381,7 +381,7 @@ describe('default agent tools -> prompt integration', () => {
         additionalProperties: false,
       });
       expect(JSON.stringify(search)).not.toMatch(/Schema\.WikiSearch\.|workspaceName|searchType/u);
-      expect(prepared.executionTools.find(tool => tool.name === 'wiki-list-workspaces')?.inputSchema).toMatchObject({
+      expect(prepared.executionTools.find(tool => tool.name === 'wiki-list')?.inputSchema).toMatchObject({
         description: resources.WorkspacesList.Description,
         properties: {},
         additionalProperties: false,

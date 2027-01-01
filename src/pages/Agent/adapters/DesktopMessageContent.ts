@@ -8,19 +8,35 @@ import {
   validateMessageDetailPage,
 } from '@memeloop/react-ui/chat';
 import { assertCanonicalChatMessageProjection, type ChatMessage, type ConversationMessageIdentity, type ConversationMessageListProjection } from 'memeloop';
+import { createAgentDeviceRpcClient, readAgentRpcMessageDetailPage } from 'memeloop/device-network';
+import { createSecureBrowserUuid } from './createSecureBrowserUuid';
+import { sendDesktopDeviceRpc } from './sendDesktopDeviceRpc';
+
+export function remoteMessageClient(peerId: string): ReturnType<typeof createAgentDeviceRpcClient> {
+  return createAgentDeviceRpcClient({
+    peerId,
+    createRequestId: createSecureBrowserUuid,
+    sendRpc: sendDesktopDeviceRpc,
+  });
+}
+
 export async function loadDesktopMessageDetail(
   projection: ConversationMessageListProjection,
   request: MemeLoopMessageDetailRequest,
+  peerId?: string,
 ): Promise<MemeLoopMessageDetailPage | null> {
   request.signal.throwIfAborted();
-  const page = await window.service.agentInstance.readAgentMessageDetailPage({
+  const parameters = {
     identity: messageHydrationIdentity(projection),
     maxBytes: request.maxBytes,
     ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
     ...(request.toolInput === undefined ? {} : { toolInput: request.toolInput }),
     ...(request.toolResult === undefined ? {} : { toolResult: request.toolResult }),
     omittedFields: getDisplayTruncation(projection)?.omittedFields ?? [],
-  });
+  };
+  const page = peerId
+    ? await readAgentRpcMessageDetailPage(remoteMessageClient(peerId), parameters, { signal: request.signal })
+    : await window.service.agentInstance.readAgentMessageDetailPage(parameters);
   request.signal.throwIfAborted();
   return page === null ? null : validateMessageDetailPage(page, request.maxBytes);
 }

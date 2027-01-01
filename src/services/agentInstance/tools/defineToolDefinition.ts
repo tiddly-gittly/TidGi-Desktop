@@ -1,4 +1,4 @@
-import { evaluateApproval, type ToolDefinition, type ToolSchema } from 'memeloop';
+import { evaluateApproval, type ToolDefinition, type ToolInvocationContext, type ToolSchema } from 'memeloop';
 import { createNativeModelToolDefinitions } from './nativeModelTools';
 
 /** Core invokes this hook only for a bound tool. Dynamic hooks own discovery, including the decision to expose nothing. */
@@ -15,6 +15,35 @@ export function defineDesktopTool<
       for (const tool of createNativeModelToolDefinitions(llmToolSchemas)) registerModelTool(tool);
     },
   };
+}
+
+export type DesktopAction = (
+  name: string,
+  input: Record<string, unknown>,
+  invocation: ToolInvocationContext & { signal: AbortSignal },
+) => Promise<unknown>;
+
+/** The same action can run in a local turn or for a paired script without starting a turn. */
+export function defineDesktopAction<Config extends ToolSchema, Schemas extends Record<string, ToolSchema>>(
+  definition: ToolDefinition<Config, Schemas> & { llmToolSchemas: Schemas },
+  execute: DesktopAction,
+) {
+  const local = defineDesktopTool({
+    ...definition,
+    async onResponseComplete({ toolCall, executeToolCall, workflowContext, requestId }) {
+      if (!toolCall?.found || !Object.hasOwn(definition.llmToolSchemas, toolCall.toolId) || workflowContext.operationSignal?.aborted) return;
+      await executeToolCall(toolCall.toolId, async (input, signal) => {
+        const result = await execute(toolCall.toolId, input as Record<string, unknown>, {
+          signal,
+          conversationId: workflowContext.agent.id,
+          runId: requestId,
+          toolCallId: toolCall.toolCallId,
+        });
+        return { success: true, data: JSON.stringify(result) };
+      });
+    },
+  });
+  return { ...local, execute };
 }
 
 type DirectCallContext = Pick<

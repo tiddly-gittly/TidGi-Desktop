@@ -33,7 +33,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
   Scenario: A packaged tool script calls a real wiki tool and avatar generation stays a draft
     Given I add mock OpenAI responses:
       | response | stream | toolName | toolArguments |
-      | | false | run-tool-script | {"source":"export default async ({tools}) => { const workspaceId = {{wikiWorkspaceId}}; const raw = await tools.call('wiki-search', {workspaceId, mode:'filter', filter:'[title[Index]]'}); const result = typeof raw === 'string' ? JSON.parse(raw) : raw; if (result.workspaceId !== workspaceId) throw new Error('Unexpected Wiki'); return 'SCRIPT_EXECUTED_IN_PACKAGED_APP: ' + result.items[0].title; }"} |
+      | | false | run-tool-script | {"source":"export default async ({tools}) => { const workspaceId = {{wikiWorkspaceId}}; const raw = await tools.call('tiddler-search', {workspaceId, mode:'filter', filter:'[title[Index]]'}); const result = typeof raw === 'string' ? JSON.parse(raw) : raw; if (result.workspaceId !== workspaceId) throw new Error('Unexpected Wiki'); return 'SCRIPT_EXECUTED_IN_PACKAGED_APP: ' + result.items[0].title; }"} |
       | SCRIPT_FINAL_ANSWER | false | | |
     When I type "CAPABILITY_SCRIPT_REQUEST" in "chat input" element with selector "[data-testid='agent-message-input']"
     And I press "Enter" key
@@ -54,7 +54,7 @@ Feature: Desktop persistent conversations and portable tool capabilities
     Then I should see a "restored pinned source" element with selector "text='Capability Source'"
     Then I should see "SCRIPT_FINAL_ANSWER" text in "[data-testid='message-bubble']" or its frames
     When I click on a "persisted script tool" element with selector "[data-testid='tool-disclosure'] > summary"
-    Then I should see "wiki-search" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] > summary" or its frames
+    Then I should see "tiddler-search" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] > summary" or its frames
     When I click on a "persisted wiki tool" element with selector "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] > summary"
     Then I should see "Index" text in "[data-testid='tool-disclosure'] [data-testid='tool-disclosure'] [data-testid='tool-history-controls'] > div:last-child:has-text('items'):has-text('title')" or its frames
     And I capture the current window as "desktop-script-after-restart.png"

@@ -4,6 +4,7 @@ import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import AddIcon from '@mui/icons-material/Add';
 import ChatIcon from '@mui/icons-material/Chat';
 import CloseIcon from '@mui/icons-material/Close';
+import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined';
 import SplitscreenIcon from '@mui/icons-material/Splitscreen';
 import TabIcon from '@mui/icons-material/Tab';
 import WebIcon from '@mui/icons-material/Web';
@@ -40,6 +41,8 @@ const TabEntry = styled(ListItemButton, { shouldForwardProp: (p) => p !== 'activ
 
 function getTabIcon(type: TabType) {
   switch (type) {
+    case TabType.WIKI_EMBED:
+      return <LibraryBooksOutlinedIcon fontSize='small' />;
     case TabType.WEB:
       return <WebIcon fontSize='small' />;
     case TabType.CHAT:

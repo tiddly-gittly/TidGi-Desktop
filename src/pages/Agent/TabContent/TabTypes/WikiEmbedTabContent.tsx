@@ -9,7 +9,7 @@ import { IWikiEmbedTab } from '../../types/tab';
 /** Props for the wiki embed tab content component */
 interface WikiEmbedTabContentProps {
   /** Wiki embed tab data */
-  tab: IWikiEmbedTab;
+  tab: Pick<IWikiEmbedTab, 'workspaceId'>;
   /** Whether this is rendered in a split view (affects bounds calculation) */
   isSplitView?: boolean;
 }
@@ -44,11 +44,6 @@ export const WikiEmbedTabContent: React.FC<WikiEmbedTabContentProps> = ({ tab, i
   const containerReference = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Wake up the workspace if it was hibernated when navigation to the agent page triggered hibernation
-  useEffect(() => {
-    void window.service.workspaceView.wakeUpWorkspaceView(tab.workspaceId);
-  }, [tab.workspaceId]);
 
   useEffect(() => {
     let mounted = true;
@@ -120,13 +115,6 @@ export const WikiEmbedTabContent: React.FC<WikiEmbedTabContentProps> = ({ tab, i
       }
     };
 
-    // Wait for layout to complete before measuring
-    // Use requestAnimationFrame to ensure DOM has rendered
-    requestAnimationFrame(() => {
-      // Additional delay to ensure layout is stable
-      setTimeout(() => void updateBrowserViewBounds(), 50);
-    });
-
     // Update on resize
     const resizeObserver = new ResizeObserver(() => {
       try {
@@ -136,9 +124,14 @@ export const WikiEmbedTabContent: React.FC<WikiEmbedTabContentProps> = ({ tab, i
       }
     });
 
-    if (containerReference.current) {
+    // setViewBounds is a no-op until wake-up has created the WebContentsView.
+    void window.service.workspaceView.wakeUpWorkspaceView(tab.workspaceId).then(() => {
+      if (!mounted || !containerReference.current) return;
       resizeObserver.observe(containerReference.current);
-    }
+      void updateBrowserViewBounds();
+    }).catch((error_: unknown) => {
+      if (mounted) setError(String(error_));
+    });
 
     // Always clear custom bounds on unmount so the wiki view returns to normal
     // full-window layout.  showView() also clears them, but doing it here

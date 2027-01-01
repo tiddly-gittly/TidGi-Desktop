@@ -49,9 +49,17 @@ The declaration can instead reference a script via `entry` and JSON settings via
 3. The workflow controls iteration. With script discovery active, the default workflow advertises `run-tool-script` to the model. Its module can use `await tools.tree()` for groups and counts, `await tools.tree('wiki')` to browse a group or `await tools.search('wiki')` for ranked matches. Inspect arguments with `await tools.describe(name)` or call a known tool directly with `await tools.call(name, args)`. Native disclosure instead supplies individual schemas. The [host registry](../../src/services/agentInstance/runtime/toolRegistry.ts) and active Wiki supply operations; the executor checks access again at dispatch.
 4. Core records the user turn, structured tool calls, tool results and replies. Use the runtime's `runId` to follow [progress and terminal state](../../src/services/agentInstance/runtime/observeRun.ts). Streaming text is provisional. Stop the run on its owning executor; closing the view does not undo completed actions.
 
+## Conversation Wikis and folders (Desktop 0.23.0)
+
+Choose a default Wiki and working folder for a conversation, or attach additional Wikis and folders without changing either default. Each location keeps its device ID, so a Wiki or path on a paired device stays distinct from one with the same ID or path on this computer. Changing the location does not move execution to another device.
+
+Open a Wiki alongside the chat to read or edit it on its host. Opening another Wiki reuses the split. If the other pane held a different kind of tab, Desktop keeps that tab in the background.
+
+`conversation-get` reads these locations from conversation metadata, not message text. `conversation-update` can replace the attached `resources` list; pass `[]` to clear it without resetting the defaults.
+
 ## Hand off context through linked Wiki notes
 
-In workflow preferences, enable linked handoff notes and choose a writable main folder Wiki. Before resetting context, the agent uses the normal `wiki-search`, `wiki-read` and `wiki-put` tools to find, read and maintain linked notes. Each call must use the selected `workspaceId`. If the workflow cannot verify that it can recover context from those notes in that Wiki, it keeps a short summary in the active context (the **hot summary**). Desktop does not automatically save that summary to the Wiki. The notes follow the workspace's sharing and sync settings.
+In workflow preferences, enable linked handoff notes and choose a writable main folder Wiki. Before resetting context, the agent uses the normal `tiddler-search`, `tiddler-read` and `tiddler-put` tools to find, read and maintain linked notes. Each call must use the selected `workspaceId`. If the workflow cannot verify that it can recover context from those notes in that Wiki, it keeps a short summary in the active context (the **hot summary**). Desktop does not automatically save that summary to the Wiki. The notes follow the workspace's sharing and sync settings.
 
 The MJS declares `noteHandoff` as a boolean requiring `knowledge.readWrite` and `knowledgeWorkspaceId` as a `select` without static options. Desktop supplies the choices and [checks the saved ID and tool policy](../../src/services/agentInstance/workflowSettings.ts) when resolving settings. Persona and conversation settings can opt out, but cannot opt in or change the target. A missing, mismatched, hibernated or unwritable Wiki, a disabled tool or a required confirmation turns handoff off and withholds the ID. Never substitute the active, conversation-bound or only available Wiki.
 

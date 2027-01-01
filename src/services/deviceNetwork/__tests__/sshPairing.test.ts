@@ -23,13 +23,9 @@ describe('SSH CLI bootstrap', () => {
     expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     const ssh = mockSsh('{"peerId":"peer1"}\n123456\n');
     await expect(pairViaSsh('alice@build', 'test-invite')).resolves.toEqual({ peerId: 'peer1', code: '123456' });
-    expect(ssh.command()).toContain([
-      'if ! command -v memeloop >/dev/null; then',
-      `  PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund memeloop-cli@${version} </dev/null >&2`,
-      'fi',
-      'memeloop remote ensure </dev/null',
-      'exec memeloop device pair -',
-    ].join('\n'));
+    expect(ssh.command()).toContain('if ! command -v memeloop >/dev/null; then');
+    expect(ssh.command()).toContain(`npm install -g --prefix "$HOME/.memeloop/cli" --omit=dev --no-audit --no-fund memeloop-cli@${version} </dev/null >&2`);
+    expect(ssh.command()).toContain('memeloop remote ensure </dev/null\nexec memeloop device pair -');
     expect(ssh.command()).not.toContain('test-invite');
     expect(ssh.end).toHaveBeenCalledExactlyOnceWith('test-invite');
   });
@@ -38,6 +34,7 @@ describe('SSH CLI bootstrap', () => {
     const ssh = mockSsh('{"peerId":"peer1","multiaddrs":[]}');
     await wakeViaSsh('alice@build', 'peer1', new AbortController().signal);
     expect(ssh.command()).toContain('exec memeloop remote ensure --peer peer1');
+    expect(ssh.command()).toContain('$HOME/.memeloop/cli/bin');
     expect(ssh.command()).not.toMatch(/npm install|device pair/);
     expect(ssh.end).toHaveBeenCalledExactlyOnceWith('');
   });

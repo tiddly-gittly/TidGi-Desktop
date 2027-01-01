@@ -6,7 +6,7 @@ import { MockOpenAIServer } from '../supports/mockOpenAI';
 import { bindMockWikiWorkspace, lastWikiSearch } from './mockWiki';
 
 const workspaceId = '-VPTqPdNOEZHGO5vkwllY';
-const missingWiki = 'Wiki workspace not found. Use wiki-list-workspaces to choose a workspaceId.';
+const missingWiki = 'Wiki workspace not found. Use wiki-list to choose a workspaceId.';
 
 describe('Wiki provider fixtures', () => {
   it('binds native and scripted calls once, without changing negative cases or note text', async () => {
@@ -17,9 +17,9 @@ describe('Wiki provider fixtures', () => {
     const script = { source: `export default () => ({ workspaceId: ${slot} })` };
     const missing = { workspaceId: 'missing', mode: 'filter', filter: '[title[Index]]' };
     await bindMockWikiWorkspace([
-      { toolCall: { name: 'wiki-put', arguments: put } },
+      { toolCall: { name: 'tiddler-put', arguments: put } },
       { toolCall: { name: 'run-tool-script', arguments: script } },
-      { toolCall: { name: 'wiki-search', arguments: missing } },
+      { toolCall: { name: 'tiddler-search', arguments: missing } },
     ], resolve);
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(put).toEqual({ workspaceId: id, title: 'Note', text: slot });
@@ -29,7 +29,7 @@ describe('Wiki provider fixtures', () => {
 
   it('matches the latest vector result to its own call and rejects stale or unrelated results', () => {
     const input = { workspaceId, mode: 'vector', query: 'weather', threshold: 0.7 };
-    const call = { id: 'vector', function: { name: 'wiki-search', arguments: JSON.stringify(input) } };
+    const call = { id: 'vector', function: { name: 'tiddler-search', arguments: JSON.stringify(input) } };
     const result = { role: 'tool' as const, tool_call_id: call.id, content: JSON.stringify({ workspaceId, mode: 'vector', items: [] }) };
     const messages = [{ role: 'assistant' as const, content: null, tool_calls: [call] }, result];
     expect(lastWikiSearch({ messages }, workspaceId, 'vector')).toEqual({ items: [], threshold: 0.7 });
@@ -47,7 +47,7 @@ describe('Mock OpenAI Server', () => {
       {
         stream: false,
         toolCall: {
-          name: 'wiki-search',
+          name: 'tiddler-search',
           arguments: { workspaceId, mode: 'filter', filter: '[title[Index]]' },
         },
       },
@@ -59,7 +59,7 @@ describe('Mock OpenAI Server', () => {
       // Call 3: Missing workspace (will fail)
       {
         toolCall: {
-          name: 'wiki-put',
+          name: 'tiddler-put',
           arguments: { workspaceId: 'test-expected-to-fail', title: 'testNote', text: 'test' },
         },
         stream: false,
@@ -67,7 +67,7 @@ describe('Mock OpenAI Server', () => {
       // Call 4: Wiki operation with wiki workspace (will succeed)
       {
         toolCall: {
-          name: 'wiki-put',
+          name: 'tiddler-put',
           arguments: { workspaceId, title: 'test', text: '这是测试内容' },
         },
         stream: false,
@@ -129,7 +129,7 @@ describe('Mock OpenAI Server', () => {
     expect(data.choices[0].message.tool_calls).toEqual([expect.objectContaining({
       type: 'function',
       function: {
-        name: 'wiki-search',
+        name: 'tiddler-search',
         arguments: JSON.stringify({ workspaceId, mode: 'filter', filter: '[title[Index]]' }),
       },
     })]);
@@ -162,7 +162,7 @@ describe('Mock OpenAI Server', () => {
               id: 'call_wiki_search',
               type: 'function',
               function: {
-                name: 'wiki-search',
+                name: 'tiddler-search',
                 arguments: JSON.stringify({ workspaceId, mode: 'filter', filter: '[title[Index]]' }),
               },
             }],
@@ -214,10 +214,10 @@ describe('Mock OpenAI Server', () => {
     const data = await response.json();
     expect(data.model).toBe('custom-model-name');
     expect(data.choices[0].message.role).toBe('assistant');
-    // First call returns a native wiki-search tool call, not the Hello response.
+    // First call returns a native tiddler-search tool call, not the Hello response.
     expect(data.choices[0].message.content).toBeNull();
     expect(data.choices[0].message.tool_calls[0].function).toEqual({
-      name: 'wiki-search',
+      name: 'tiddler-search',
       arguments: JSON.stringify({ workspaceId, mode: 'filter', filter: '[title[Index]]' }),
     });
   });
@@ -262,12 +262,12 @@ describe('Mock OpenAI Server', () => {
     expect(chunks).toContain('data:');
     expect(chunks).toContain('[DONE]');
     expect(chunks).toContain('chat.completion.chunk');
-    // First call returns wiki-search tool use (check for JSON-escaped content)
-    expect(chunks).toContain('wiki-search');
+    // First call returns tiddler-search tool use (check for JSON-escaped content)
+    expect(chunks).toContain('tiddler-search');
   });
 
   it('should reproduce exact three-call conversation (wiki search + wiki operation)', async () => {
-    // Call 1: First API call returns a native wiki-search tool call.
+    // Call 1: First API call returns a native tiddler-search tool call.
     let res = await fetch(`${server.baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-key' },
@@ -278,7 +278,7 @@ describe('Mock OpenAI Server', () => {
     let data = await res.json();
     expect(data.choices[0].message.content).toBeNull();
     expect(data.choices[0].message.tool_calls[0].function).toEqual({
-      name: 'wiki-search',
+      name: 'tiddler-search',
       arguments: JSON.stringify({ workspaceId, mode: 'filter', filter: '[title[Index]]' }),
     });
 
@@ -297,7 +297,7 @@ describe('Mock OpenAI Server', () => {
               id: 'call_wiki_search',
               type: 'function',
               function: {
-                name: 'wiki-search',
+                name: 'tiddler-search',
                 arguments: JSON.stringify({ workspaceId, mode: 'filter', filter: '[title[Index]]' }),
               },
             }],
@@ -329,7 +329,7 @@ describe('Mock OpenAI Server', () => {
     data = await res.json();
     expect(data.choices[0].message.content).toBeNull();
     expect(data.choices[0].message.tool_calls[0].function).toEqual({
-      name: 'wiki-put',
+      name: 'tiddler-put',
       arguments: JSON.stringify({ workspaceId: 'test-expected-to-fail', title: 'testNote', text: 'test' }),
     });
   });

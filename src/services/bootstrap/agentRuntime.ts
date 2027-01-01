@@ -15,7 +15,7 @@ import serviceIdentifier from '@services/serviceIdentifier';
 import type { IWikiService } from '@services/wiki/interface';
 import { isWikiWorkspace, type IWorkspaceService } from '@services/workspaces/interface';
 import { createAgentRuntimeDeviceRpcHandler, type DeviceCapabilities } from 'memeloop';
-import { isConversationToolsRpcMethod, listExecutionModelAccounts } from 'memeloop/device-network';
+import { isConversationToolsRpcMethod, isScriptToolsRpcMethod, listExecutionModelAccounts } from 'memeloop/device-network';
 import { createDesktopConversationModelParameters } from './conversationModelParameters';
 import { createDesktopScheduledTaskRpcHandler } from './scheduledTaskRpcStore';
 import { getWorkspaceImportBaseUrl } from './workspaceImportAddress';
@@ -120,7 +120,11 @@ export async function initializeAgentServices(options: InitializeAgentServicesOp
       authorize: request => deviceNetworkService.authorizeAgentRpc(request),
       getBaseUrl: (workspace, request) => getWorkspaceImportBaseUrl(workspace, request.remoteMultiaddr, request.signal),
       getUserName: workspace => container.get<IAuthenticationService>(serviceIdentifier.Authentication).getUserName(workspace),
-    }, request => isConversationToolsRpcMethod(request.method) ? agentInstanceService.getWikiToolRpcHandler()(request) : agentRpcHandler(request)),
+    }, request => {
+      if (isScriptToolsRpcMethod(request.method)) return agentInstanceService.getPairedToolRpcHandler()(request);
+      if (isConversationToolsRpcMethod(request.method)) return agentInstanceService.getWikiToolRpcHandler()(request);
+      return agentRpcHandler(request);
+    }),
   });
 
   await initializeTemplateBackends(agentDefinitionService, wikiService, workspaceService);

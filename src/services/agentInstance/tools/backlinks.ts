@@ -14,7 +14,7 @@ export const backlinksDefinition = defineWikiGroup({
   description: 'Find tiddlers that link to a given tiddler',
   configSchema: BacklinksParameterSchema,
 }, {
-  async 'wiki-backlinks'({ workspaceId, title, limit = 20 }, invocation) {
+  async 'tiddler-backlinks'({ workspaceId, title, limit = 20 }, invocation) {
     const { workspace, filter } = await resolveWiki(workspaceId, invocation);
     // backlinks[] operates on the incoming titles, not on an operand.
     const items = await filter(`${wikiLiteral(title)} +[backlinks[]limit[${limit}]]`);
