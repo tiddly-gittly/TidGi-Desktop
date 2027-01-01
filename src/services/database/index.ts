@@ -15,7 +15,7 @@ import { DEBOUNCE_SAVE_SETTING_BACKUP_FILE, DEBOUNCE_SAVE_SETTING_FILE } from '@
 import { SQLITE_BINARY_PATH } from '@/constants/paths';
 import { logger } from '@services/libs/log';
 import { BaseDataSourceOptions } from 'typeorm/data-source/BaseDataSourceOptions.js';
-import { ensureSettingFolderExist, fixSettingFileWhenError, readTidgiConfig } from './configSetting';
+import { ensureSettingFolderExist, readTidgiConfig } from './configSetting';
 import type { DatabaseInitOptions, IDatabaseService, ISettingFile } from './interface';
 import { initializePersonaDatabase } from './personaSchema';
 import { AgentDefinitionEntity, AgentInstanceEntity, AgentInstanceMessageEntity, ScheduledTaskEntity } from './schema/agent';
@@ -536,17 +536,8 @@ export class DatabaseService implements IDatabaseService {
       logger.error('immediatelyStoreSettingsToFile called before initializeForApp()');
       return;
     }
-    await this.settingsWriteQueue.enqueue(async () => {
-      try {
-        // Serialize the full in-memory object at write time. This preserves
-        // fields introduced by newer versions that this process does not know.
-        await writeSettingsFile(settings.file(), this.settingFileContent, process.platform);
-      } catch (error) {
-        logger.error('Setting file format bad in debouncedSetSettingFile, will try force writing', { error });
-        ensureSettingFolderExist();
-        fixSettingFileWhenError(error as Error);
-        await writeSettingsFile(settings.file(), this.settingFileContent, process.platform);
-      }
-    });
+    // A failed write is not evidence of invalid JSON. Startup validation
+    // handles damaged files; do not rewrite a valid snapshot in place here.
+    await this.settingsWriteQueue.enqueue(() => writeSettingsFile(settings.file(), this.settingFileContent));
   }
 }
