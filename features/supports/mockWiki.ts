@@ -44,11 +44,11 @@ export function lastWikiSearch(request: ReturnType<MockOpenAIServer['getLastRequ
   assert(call, 'Unpaired Wiki tool result');
   assert.equal(call.function.name, 'tiddler-search');
   const input = JSON.parse(call.function.arguments) as { workspaceId: string; mode: string; threshold?: number };
-  const result = JSON.parse(message.content) as { workspaceId: string; mode: string; items: Array<{ title: string; similarity?: number }> };
+  const result = JSON.parse(message.content) as { workspaceId: string; mode: string; tiddlers: Array<{ title: string; similarity?: number }> };
   for (const value of [input, result]) {
     assert.equal(value.workspaceId, workspaceId);
     assert.equal(value.mode, mode);
   }
-  assert(Array.isArray(result.items), 'Expected a Wiki search result list');
-  return { items: result.items, threshold: input.threshold };
+  assert(Array.isArray(result.tiddlers), 'Expected a Wiki search result list');
+  return { items: result.tiddlers, threshold: input.threshold };
 }

@@ -30,7 +30,7 @@ describe('Wiki provider fixtures', () => {
   it('matches the latest vector result to its own call and rejects stale or unrelated results', () => {
     const input = { workspaceId, mode: 'vector', query: 'weather', threshold: 0.7 };
     const call = { id: 'vector', function: { name: 'tiddler-search', arguments: JSON.stringify(input) } };
-    const result = { role: 'tool' as const, tool_call_id: call.id, content: JSON.stringify({ workspaceId, mode: 'vector', items: [] }) };
+    const result = { role: 'tool' as const, tool_call_id: call.id, content: JSON.stringify({ workspaceId, mode: 'vector', tiddlers: [] }) };
     const messages = [{ role: 'assistant' as const, content: null, tool_calls: [call] }, result];
     expect(lastWikiSearch({ messages }, workspaceId, 'vector')).toEqual({ items: [], threshold: 0.7 });
     expect(() => lastWikiSearch({ messages }, 'another-wiki', 'vector')).toThrow();
@@ -302,7 +302,7 @@ describe('Mock OpenAI Server', () => {
               },
             }],
           },
-          { role: 'tool', tool_call_id: 'call_wiki_search', content: JSON.stringify({ workspaceId, mode: 'filter', items: [{ title: 'Index' }] }) },
+          { role: 'tool', tool_call_id: 'call_wiki_search', content: JSON.stringify({ workspaceId, mode: 'filter', tiddlers: [{ title: 'Index' }] }) },
         ],
       }),
     });
